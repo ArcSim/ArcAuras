@@ -9,6 +9,28 @@ NS.ItemFinds = F
 local SUB, FULL = "ArcAuras_Finds", "ForeverItemFinder"
 local BOOT = "aditemfinds_boot"
 
+-- The finder's sharing channel stays out of every chat window whether this module is on or off: a player can be in the
+-- channel without the engine loaded. Its lines also match by their text, since a chat add-on can deliver them without
+-- the channel's name.
+local CHANNEL, LINE = "ForeverItemFinder", "FIF1 "
+local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+local function Ours(name)
+    return type(name) == "string" and not Secret(name) and name:find(CHANNEL, 1, true) ~= nil
+end
+local function HideFinderChat(_, event, text, _, _, channelString, _, _, _, _, channelName)
+    if Ours(channelName) or Ours(channelString) then return true end
+    if event == "CHAT_MSG_CHANNEL" and type(text) == "string" and not Secret(text) and text:sub(1, #LINE) == LINE then
+        return true
+    end
+end
+local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+if addFilter then
+    for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER",
+        "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
+        addFilter(event, HideFinderChat)
+    end
+end
+
 local function Loaded(name)
     local A = C_AddOns
     return A ~= nil and A.IsAddOnLoaded ~= nil and A.IsAddOnLoaded(name) == true

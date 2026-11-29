@@ -1010,6 +1010,18 @@ Factory.ApplySwipeAlpha = ApplySwipeAlpha
 local function PaintText(fs, ta)
     if ta ~= nil then fs._adTextA = ta end
     local c = fs._adTextRGBA
+    local B = fs._adBands
+    if B and B.on then
+        -- the charge bands' copies show the number (Factory.ApplyChargeBands)
+        local k = fs._adTextA or 1
+        for i = 1, B.n do
+            local cl = B.clips[i]
+            local cc = cl.col or c or { 1, 1, 1, 1 }
+            cl.fs:SetTextColor(cc[1], cc[2], cc[3], (cc[4] or 1) * k)
+        end
+        if c then fs:SetTextColor(c[1], c[2], c[3], 0) else fs:SetAlpha(0) end
+        return
+    end
     if c then
         fs:SetTextColor(c[1], c[2], c[3], (c[4] or 1) * (fs._adTextA or 1))
     else
@@ -1076,6 +1088,17 @@ end
 -- A text's colour with the timed dim, as PaintText does with a plain one.
 local function TimedText(f, fs, T)
     local c = fs._adTextRGBA
+    local B = fs._adBands
+    if B and B.on then
+        for i = 1, B.n do
+            local cl = B.clips[i]
+            local cc = cl.col or c or { 1, 1, 1, 1 }
+            local k = cc[4] or 1
+            cl.fs:SetTextColor(cc[1], cc[2], cc[3], TimedValue(f, k * T.tLate, k * T.tBefore))
+        end
+        if c then fs:SetTextColor(c[1], c[2], c[3], 0) else fs:SetAlpha(0) end
+        return
+    end
     if c then
         local k = c[4] or 1
         fs:SetTextColor(c[1], c[2], c[3], TimedValue(f, k * T.tLate, k * T.tBefore))
@@ -2796,6 +2819,8 @@ function Factory.ApplyStyle(f, rec)
     end
     Factory.TextStrata(f, f.stackText, "stack",
         (stacks and rec.kind ~= "aura") and R("text", "stackStrata") or nil, f.textHost)
+    -- after the strata: the bands live with the text
+    Factory.ApplyChargeBands(f, rec)
 
     -- Ammo text: styled and shown here, filled by the driver.
     local ammo = NS.Schema.Applies(NS.Schema.icon.text.fields.ammoText, NS.Schema.icon.text, rec.kind)
@@ -4057,7 +4082,9 @@ function Factory.StyleAuraButton(b, rec, px, opts)
         Pct.Button(b, rec, kS, sw, textA)
         local cfs = sw.GetCountdownFontString and sw:GetCountdownFontString()
         if cfs then
-            StyleCountdownText(cfs, rec, kS, b, STANDARD_TEXT_FONT)
+            -- the countdown's own font, as on spell icons; read before our first SetFont
+            cfs._adOwnFont = cfs._adOwnFont or select(1, cfs:GetFont()) or STANDARD_TEXT_FONT
+            StyleCountdownText(cfs, rec, kS, b, cfs._adOwnFont)
             PaintText(cfs, textA)
         end
     end
@@ -6893,10 +6920,170 @@ function Factory.SetStack(f, count)
     end
 end
 
+-- Charges colored by count (text.chargeColorBands). The count is secret in
+-- combat, so it only feeds a hidden bar of ours. Each color has its own copy
+-- of the number on a clipping frame hung on the bar's fill edge (the charges
+-- state's geometry), which shows that copy only at its own counts; the stack
+-- text itself stays in place, see-through, and the copies sit on it.
+Factory.CHARGE_BANDS = 4
+
+-- The count windows the bands make, lowest first: { lo, hi, c }, the stack
+-- text's own color (c nil) under the lowest band. top = the plain charge cap.
+function Factory.ChargeBandWindows(rec, top)
+    local R = function(k) return Store.Resolve(rec, "text", k) end
+    local n = math.max(1, math.min(Factory.CHARGE_BANDS, math.floor(tonumber(R("chgBandCount")) or 1)))
+    local colOf, mins = {}, {}
+    for i = 1, n do
+        local m = math.max(0, math.floor(tonumber(R("chgBand" .. i .. "Min")) or 0))
+        -- two bands at one count: the first one listed keeps it
+        if colOf[m] == nil then
+            colOf[m] = R("chgBand" .. i .. "Color") or { 1, 1, 1, 1 }
+            mins[#mins + 1] = m
+        end
+    end
+    table.sort(mins)
+    local W = {}
+    if mins[1] > 0 then W[1] = { lo = 0, hi = math.min(top, mins[1] - 1) } end
+    for i, m in ipairs(mins) do
+        if m <= top then
+            local nx = mins[i + 1]
+            W[#W + 1] = { lo = m, hi = nx and math.min(top, nx - 1) or top, c = colOf[m] }
+        end
+    end
+    return W
+end
+
+-- A window as a count rule for Factory.CountGeom (one bar shared: zero).
+function Factory.ChargeBandRule(win, top)
+    local g = { max = top, inside = true, zero = true }
+    if win.hi >= top then
+        g.kind, g.a = "least", win.lo
+    elseif win.lo == 0 then
+        g.kind, g.a = "most", win.hi
+    else
+        g.kind, g.a, g.b = "between", win.lo, win.hi
+    end
+    return g
+end
+
+-- The plain count a preview or a plain read shows, or the secret one: it
+-- only goes to SetText and SetValue.
+local function BandsShow(f, text, value)
+    local B = f._adChgBands
+    if not (B and B.on) then return end
+    for i = 1, B.n do B.clips[i].fs:SetText(text) end
+    if value ~= nil then B.bar:SetValue(value) end
+end
+
+-- The style pass (after the stack text's style and strata). top = the spell's
+-- charge cap if known; nil asks the cooldown driver. True while on.
+function Factory.ApplyChargeBands(f, rec, top)
+    local fs = f.stackText
+    local B = f._adChgBands
+    local on = fs ~= nil and rec ~= nil and rec.kind == "spell"
+        and Store.Resolve(rec, "text", "chargeColorBands") == true
+        and Store.Resolve(rec, "text", "stackText") ~= false
+    if on and top == nil then
+        local DC = NS.DriverCooldown
+        top = DC and DC.ChargeMax and DC.ChargeMax(rec)
+    end
+    on = on and type(top) == "number" and top >= 2
+    if not on then
+        if B and B.on then
+            B.on = false
+            B.root:Hide()
+            PaintText(fs)
+        end
+        return false
+    end
+    local host = fs:GetParent()
+    if not B then
+        local root = CreateFrame("Frame", nil, host)
+        root:EnableMouse(false)
+        local bar = CreateFrame("StatusBar", nil, root)
+        bar:SetStatusBarTexture(WHITE)
+        bar:SetStatusBarColor(1, 1, 1, 0)
+        bar:EnableMouse(false)
+        B = { root = root, box = CreateFrame("Frame", nil, root), bar = bar, clips = {}, n = 0 }
+        f._adChgBands = B
+    end
+    fs._adBands = B
+    -- with the text: its parent may be a strata host (Factory.TextStrata)
+    if B.root:GetParent() ~= host then B.root:SetParent(host) end
+    B.root:ClearAllPoints()
+    B.root:SetAllPoints(host)
+    local lvl = host:GetFrameLevel()
+    if type(lvl) == "number" and not (issecretvalue and issecretvalue(lvl)) then B.root:SetFrameLevel(lvl + 1) end
+    -- the box the number stays inside, round its middle: three letters wide
+    local font, size, flags = fs:GetFont()
+    size = tonumber(size) or 14
+    local w, h = math.ceil(size * 3), math.ceil(size * 1.6)
+    B.box:ClearAllPoints()
+    B.box:SetPoint("CENTER", fs, "CENTER", 0, 0)
+    B.box:SetSize(w, h)
+    if B.top ~= top then
+        B.top = top
+        B.bar:SetMinMaxValues(0, top + 1)
+    end
+    local fill = B.bar:GetStatusBarTexture()
+    local sr, sg, sb, sa = fs:GetShadowColor()
+    local sx, sy = fs:GetShadowOffset()
+    local W = Factory.ChargeBandWindows(rec, top)
+    for i, win in ipairs(W) do
+        local G = Factory.CountGeom(Factory.ChargeBandRule(win, top), w, h, 0)
+        if i == 1 then
+            B.bar:ClearAllPoints()
+            B.bar:SetSize(G.barW, G.gh)
+            B.bar:SetPoint("TOPLEFT", B.box, "TOPLEFT", G.barX, G.m)
+        end
+        local cl = B.clips[i]
+        if not cl then
+            cl = CreateFrame("Frame", nil, B.root)
+            cl:SetClipsChildren(true)
+            cl:EnableMouse(false)
+            cl.fs = cl:CreateFontString(nil, "OVERLAY")
+            cl.fs:SetWordWrap(false)
+            B.clips[i] = cl
+        end
+        cl:ClearAllPoints()
+        cl:SetPoint("TOPLEFT", fill, "TOPRIGHT", G.low.x, 0)
+        cl:SetSize(G.low.w, G.gh)
+        cl.fs:SetFont(font or STANDARD_TEXT_FONT, size, flags or "")
+        cl.fs:SetShadowColor(sr or 0, sg or 0, sb or 0, sa or 0)
+        cl.fs:SetShadowOffset(sx or 0, sy or 0)
+        cl.fs:ClearAllPoints()
+        cl.fs:SetPoint("CENTER", fs, "CENTER", 0, 0)
+        cl.col = win.c
+        cl:Show()
+    end
+    for i = #W + 1, #B.clips do
+        B.clips[i].fs:SetText("")
+        B.clips[i]:Hide()
+    end
+    B.n = #W
+    B.bar:Show()
+    B.root:Show()
+    B.on = true
+    PaintText(fs)
+    -- what the text shows now, and the count under it
+    local ch
+    local sid = f._adEffSid or Store.RecordSpellID(rec.driver)
+    if sid and C_Spell.GetSpellCharges then ch = C_Spell.GetSpellCharges(sid) end
+    BandsShow(f, fs:GetText(), ch and ch.currentCharges)
+    return true
+end
+
+-- A preview's count (Options): the text and the bands from one plain sample.
+function Factory.ShowChargeSample(f, sample)
+    f.stackText:SetText(sample)
+    BandsShow(f, sample, tonumber(sample) or 0)
+end
+
 -- Charges can read secret: SetText only, never compared or zero-tested.
 function Factory.SetChargeText(f, rec, sid, isCharge)
     if not isCharge then
         f.stackText:SetText("")
+        BandsShow(f, "")
         return
     end
     if sid and C_Spell.GetSpellCharges then
@@ -6909,6 +7096,14 @@ function Factory.SetChargeText(f, rec, sid, isCharge)
                 count = C_StringUtil.TruncateWhenZero(count)
             end
             f.stackText:SetText(count)
+            -- the bands follow a new cap (maxCharges is never secret)
+            local B = f._adChgBands
+            local cap = ch.maxCharges
+            if B and B.on and rec and type(cap) == "number" and not (issecretvalue and issecretvalue(cap))
+                and cap ~= B.top then
+                Factory.ApplyChargeBands(f, rec, cap)
+            end
+            BandsShow(f, count, ch.currentCharges)
             -- the charges state's bar, every charge update
             if f._adChargeBar then Factory.FeedChargeGate(f, ch) end
         end

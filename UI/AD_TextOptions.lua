@@ -1077,7 +1077,22 @@ function Options.TextTrackRows(pg, ctx, trackVis, owner, kit)
     end
     AT.RowDropdown(pg, owner, "Time left in",
         function() return Secs() and "sec" or "pct" end,
-        function(v) Set("timeUnit", (v == "sec") and "sec" or nil) end,
+        function(v)
+            Set("timeUnit", (v == "sec") and "sec" or nil)
+            -- no length yet: the spell's tooltip guesses it
+            local r = Rec()
+            if v == "sec" and r and Store.FillAuraLength then
+                Store.FillAuraLength(r.driver, function() return r.driver.auraLen end, function(n, late)
+                    if Rec() ~= r then
+                        r.driver.auraLen = math.min(600, n)
+                        Store.Dirty("style", r.id)
+                        return
+                    end
+                    Set("auraLen", math.min(600, n))
+                    if late and NS.Options and NS.Options.RefreshAll then NS.Options.RefreshAll() end
+                end)
+            end
+        end,
         function() return { { value = "pct", text = "Percent of the aura" }, { value = "sec", text = "Seconds" } } end,
         TimeVis, relayout)
     AT.RowSlider(pg, "Show under this % left",
@@ -1100,7 +1115,7 @@ function Options.TextTrackRows(pg, ctx, trackVis, owner, kit)
             Set("timeSec", (v ~= 5) and v or nil)
         end,
         0.5, 120, 0.5, false, function() return TimeVis() and Secs() end)
-    AT.RowSlider(pg, "The aura lasts (seconds)",
+    AT.RowSlider(pg, "Full length of the aura (sec)",
         function()
             local r = Rec()
             return (r and tonumber(r.driver.auraLen)) or 0
@@ -1110,7 +1125,7 @@ function Options.TextTrackRows(pg, ctx, trackVis, owner, kit)
             Set("auraLen", (v > 0) and v or nil)
         end,
         0, 600, 1, false, function() return TimeVis() and Secs() end)
-    AT.RowDesc(pg, "The game keeps the aura's length from addons: 0 shows the words the whole time it is up.", 20,
+    AT.RowDesc(pg, "How long the aura lasts from a fresh cast, such as 24. At 0 the words show the whole time it is up.", 20,
         function() return TimeVis() and Secs() end)
     -- rules a text was given before it had a type keep their own Show while
     AT.RowDropdown(pg, owner, "Show while",

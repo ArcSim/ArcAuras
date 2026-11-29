@@ -1,5 +1,26 @@
 # Arc Auras
 
+## 3.3.9
+
+A Trinket Group, trigger copying, charge counts that change color, and bars you can drag into Bar Groups.
+
+### New Features
+
+- **Trinket Group** - A new group shows your two trinket slots and the bag trinkets you pick: click one to wear it, or let it swap in on its own when the worn one is on cooldown.
+- **Copy a trigger** - Copy to... on a trigger gives its effects to the icons you tick, and Undo puts them back.
+- **Color by charges** - A charge spell's count can now change color with the charges you have.
+
+### Improvements
+
+- **Drag bars into Bar Groups** - With the options open, drag a bar onto a Bar Group to put it in, within it to move it, or away to free it.
+- **Aura length** - Seconds thresholds now ask for the aura's full length and fill it in from the spell's tooltip.
+- **Item Finds** - Behind-the-scenes improvements and Forever's latest item data.
+
+### Bug Fixes
+
+- **Aura timers** - An aura icon's time left now uses the same font as a spell icon's.
+- **Item Finds chat** - The item sharing channel's lines no longer show in chat windows.
+
 ## 3.3.8
 
 Combined triggers, glows and sounds for every trigger, and proc glows that keep up with a spell that turns into another.

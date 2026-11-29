@@ -341,6 +341,7 @@ local function GroupPill(pill, groupKind)
     if groupKind == "aura" then pill:Set("Aura Group", PURPLE)
     elseif groupKind == "reminder" then pill:Set("Reminder Group", Options.GROUP_COLORS.reminder)
     elseif groupKind == "bar" then pill:Set("Bar Group", YELLOW)
+    elseif groupKind == "trinket" then pill:Set("Trinket Group", YELLOW)
     else pill:Set("Icon Group", YELLOW) end
 end
 
@@ -405,6 +406,7 @@ function Options.RecPillText(rec)
         if rec.groupKind == "aura" then return "Aura Group", PURPLE end
         if rec.groupKind == "reminder" then return "Reminder Group", Options.GROUP_COLORS.reminder end
         if rec.groupKind == "bar" then return "Bar Group", YELLOW end
+        if rec.groupKind == "trinket" then return "Trinket Group", YELLOW end
         return "Icon Group", YELLOW
     end
     if rec.type == "bar" then return BarPillText(rec.barKind, rec.barMode) end
@@ -8392,7 +8394,8 @@ local function PreviewRestyle(rec, f)
         elseif rec.kind == "ammo" then
             sample = GetInventoryItemCount("player", NS.AMMO_SLOT or 0) or 0
         end
-        f.stackText:SetText(sample)
+        -- a charge count's colors follow the sample too
+        NS.Factory.ShowChargeSample(f, sample)
     end
     -- the preview shows the real count so the styling reads true
     if f.ammoText and f.ammoText:IsShown() then
@@ -8616,7 +8619,7 @@ local function PreviewApplyMode(rec, f)
         Factory.SetState(f, rec, false, false)
         Factory.StopGlow(f)
     end
-    if charge and f.stackText:IsShown() then f.stackText:SetText(Options.PreviewChargeSample(rec)) end
+    if charge and f.stackText:IsShown() then NS.Factory.ShowChargeSample(f, Options.PreviewChargeSample(rec)) end
     if f == prevIcon then PreviewSyncHandles() end
 end
 
@@ -10986,6 +10989,18 @@ local function BuildIconEditor(parent)
         "stkBand6Min", "stkBand6Color",
         "stkBandCount",
     })
+    -- a charge spell's count by its charges (the aura's stacks keep the rows above)
+    Sub(stackDef, "Color by charges", "text", {
+        "chargeColorBands",
+        "chgBand1Min", "chgBand1Color", "chgBand2Min", "chgBand2Color",
+        "chgBand3Min", "chgBand3Color", "chgBand4Min", "chgBand4Color",
+        "chgBandCount",
+    }, { vis = function()
+        local r = SelIcon()
+        local DC = NS.DriverCooldown
+        return stackDef.vis() and r ~= nil and r.kind == "spell" and DC ~= nil and DC.IsCharge ~= nil
+            and DC.IsCharge(r) == true
+    end })
     -- The ammo count's thresholds sit with the text that shows it: the ammo
     -- icon's stack text, a spell icon's ammo text.
     local AMMO_COLORS = {
@@ -11200,7 +11215,7 @@ local function RefreshGroupStrip()
     for i = #icons + 1, #stripPool do stripPool[i]:Hide() end
     -- a group showing every aura on a unit takes no icons; its strip holds
     -- the debuff type picks instead (UI\AD_UnitAuraOptions.lua)
-    groupStrip.add:SetShown(not Store.ShowsAll(group))
+    groupStrip.add:SetShown(not Store.ShowsAll(group) and group.groupKind ~= "trinket")
     Options.FlowStrip(groupStrip, shown, groupStrip.add)
     if Options.TypeLookStrip then Options.TypeLookStrip(group, groupStrip) end
 end
@@ -11219,7 +11234,7 @@ local function RefreshGroupPane()
     local addB = groupHeader._btns[2]
     -- the width is a floor: longer words widen it
     addB:SetLabel(rem and "+ Add Reminder" or "+ Add Icon", rem and 108 or 82)
-    addB:SetShown(not Store.ShowsAll(group))
+    addB:SetShown(not Store.ShowsAll(group) and group.groupKind ~= "trinket")
     -- an aura or reminder group never takes a spell/item icon either way
     groupHeader.fillBtn:SetShown(Store.GroupTakes(group, "spell") == true)
     Options.FitHeader(groupHeader)
@@ -11716,6 +11731,12 @@ local function BuildGroupPane()
     -- a Bar Group's Stack and Bars sub-tabs (UI\AD_BarGroupOptions.lua)
     if Options.BarGroupRows then
         Options.BarGroupRows(pg, SelGroup, function() return ui.grpTab end,
+            { SectionRows = SectionRows, PushBar = PushBar, win = win,
+                subFn = function() return ui.grpSec end })
+    end
+    -- a Trinket Group's Trinkets and Swapping tabs and its Icons sub-tab (UI\AD_TrinketGroupOptions.lua)
+    if Options.TrinketGroupRows then
+        Options.TrinketGroupRows(pg, SelGroup, function() return ui.grpTab end,
             { SectionRows = SectionRows, PushBar = PushBar, win = win,
                 subFn = function() return ui.grpSec end })
     end

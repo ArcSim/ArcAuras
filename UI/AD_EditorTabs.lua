@@ -256,7 +256,7 @@ end
 -- A glow card names its lane, so its rows take short words.
 local GLOW_WORDS = { Type = "Style", Native = "Game's own color", Color = "Color", CombatOnly = "Only in combat",
     For = "Glow for", When = "Glow when", TimeUnit = "Time left in", TimePct = "Under this % left",
-    TimeSec = "Under this many seconds left", AuraLength = "The aura lasts (seconds)",
+    TimeSec = "Under this many seconds left", AuraLength = "Full length of the aura (sec)",
     Speed = "Speed", Lines = "Lines", Thickness = "Thickness", Length = "Line length (0 = auto)",
     Backing = "Dark backing line", Particles = "Particles", Intensity = "Intensity", Scale = "Size",
     FadeOut = "Fade out (seconds)", XOffset = "X offset", YOffset = "Y offset", MoveX = "Move X", MoveY = "Move Y", Strata = "Strata",
@@ -2312,6 +2312,9 @@ function ET.TimePop(T)
         local t = Tm()
         Put(t.on, true)
         if t.unit then Put(t.unit, "sec") end
+        -- no length yet: the spell's tooltip guesses it
+        local Sch = NS.Schema
+        if t.len and Sch and Sch.FillTimeLength then Sch.FillTimeLength(Rec()) end
     end
     local l2 = Line(18)
     local r2 = Radio(l2, function()
@@ -2337,7 +2340,7 @@ function ET.TimePop(T)
     local l2l = Line(18)
     local wl = Words(l2l, 12, COL.dim)
     wl:SetPoint("LEFT", 22, 0)
-    wl:SetText(Tr("The aura lasts"))
+    wl:SetText(Tr("Full length of the aura"))
     local bl, blsync = NumberBox(l2l, 30, function()
         local v = tonumber(Get(TK("len"))) or 0
         return v > 0 and v or nil
@@ -2349,8 +2352,12 @@ function ET.TimePop(T)
     bl:SetPoint("LEFT", wl, "RIGHT", 6, 0)
     local wl2 = Words(l2l, 12, COL.dim)
     wl2:SetPoint("LEFT", bl, "RIGHT", 6, 0)
-    wl2:SetText(Tr("seconds"))
-    Tip(bl, "The aura lasts", "The game keeps an aura's length from addons, so seconds need it. A share needs none.")
+    wl2:SetText(Tr("sec"))
+    Tip(bl, "Full length of the aura", "How long the aura lasts from a fresh cast, such as 24. Picking seconds fills it from the spell's tooltip. A share needs none.")
+    -- what an empty or too short length does
+    local l2w = Line(18)
+    local ww = Words(l2w, 12, COL.dangerInk)
+    ww:SetPoint("LEFT", 22, 0)
 
     -- With [N] % of the aura left (30 % is a debuff's pandemic window)
     local function PickPct()
@@ -2405,7 +2412,7 @@ function ET.TimePop(T)
     -- its parts by name, as a row keeps its cells
     p._adParts = { title = title, close = close, right = r1, sec = r2, pct = r3, secBox = b2, lenBox = bl,
         pctBox = b3, before = s4, beforeBox = box4, lenLine = l2l, pctLine = l3, beforeLine = l4,
-        rightWords = w1, secWords = w2b, noteLine = l5, note = w5 }
+        rightWords = w1, secWords = w2b, noteLine = l5, note = w5, lenWarnLine = l2w, lenWarn = ww }
 
     -- Lays the lines out for the record and sizes the box to them.
     function p:Sync()
@@ -2436,6 +2443,15 @@ function ET.TimePop(T)
         local showLen = t.len ~= nil and on and unit == "sec"
         if showLen then lines[#lines + 1] = l2l end
         l2l:SetShown(showLen)
+        local len, secs = tonumber(Get(t.len)) or 0, tonumber(Get(t.sec)) or 3
+        local warn = showLen and ((len <= 0 and Tr("Type the aura's full length, or this shows the whole time."))
+            or (len <= secs and Tr("Longer than %s sec, or this shows the whole time."):format(secs))) or nil
+        ww:SetText(warn or "")
+        if warn then
+            lines[#lines + 1] = l2w
+            inner = math.max(inner, 22 + Measure(ww))
+        end
+        l2w:SetShown(warn ~= nil)
         if t.unit then
             lines[#lines + 1] = l3
             inner = math.max(inner, 22 + Measure(w3a) + 6 + 30 + 6 + Measure(w3b))

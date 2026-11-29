@@ -1392,6 +1392,7 @@ function Store.Normalize()
         if NS.BarSkins then NS.BarSkins.CleanRec(rec) end
         Store.CleanTypeLooks(rec)
         Store.CleanOwnLooks(rec)
+        Store.CleanTrinket(rec)
     end
     -- icon stacks, once every member list and member is clean; only a group
     -- has them
@@ -3610,6 +3611,78 @@ function Store.TrackedAuraIDs(d)
     return out
 end
 
+-- An aura's full length guessed from its spell's tooltip ("over 24 sec",
+-- "Lasts 30 min"), in whole seconds; the game keeps a live aura's length from
+-- addons. English tooltips only. Second answer: a spell whose text is not
+-- loaded yet (its ID), to try again once it is.
+local LEN_LEAD = { "for ", "over ", "lasts ", "" }
+local LEN_UNIT = { sec = 1, second = 1, seconds = 1, min = 60, minute = 60, minutes = 60,
+    hr = 3600, hour = 3600, hours = 3600 }
+local function LengthIn(text)
+    local low = text:lower()
+    for _, lead in ipairs(LEN_LEAD) do
+        local init = 1
+        while true do
+            local s, e, n, unit = low:find(lead .. "(%d+%.?%d*) (%a+)", init)
+            if not s then break end
+            init = e + 1
+            local k = LEN_UNIT[unit]
+            -- "every 3 sec" is a tick, not the length
+            if k and not (lead == "" and low:sub(math.max(1, s - 6), s - 1) == "every ") then
+                local v = math.floor(tonumber(n) * k + 0.5)
+                if v > 0 then return v end
+            end
+        end
+    end
+    return nil
+end
+Store.AuraLengthIn = LengthIn
+
+function Store.GuessAuraSeconds(d)
+    local loc = GetLocale and GetLocale()
+    if type(loc) ~= "string" or loc:sub(1, 2) ~= "en" then return nil end
+    local get = C_Spell and C_Spell.GetSpellDescription
+    if not get then return nil end
+    local waiting
+    for _, id in ipairs(Store.TrackedAuraIDs(d)) do
+        local text = get(id)
+        if type(text) == "string" and not (issecretvalue and issecretvalue(text)) then
+            if text ~= "" then
+                local v = LengthIn(text)
+                if v then return v end
+            elseif not waiting then
+                waiting = id
+            end
+        end
+    end
+    return nil, waiting
+end
+
+-- Fills an empty aura length with the tooltip's guess: get() reads the field,
+-- put(v, late) writes it. A spell whose text is still loading fills once it
+-- loads (late = true), if the field is still empty then.
+function Store.FillAuraLength(d, get, put)
+    local function Empty()
+        local cur = tonumber(get())
+        return not (cur and cur > 0)
+    end
+    if type(d) ~= "table" or not Empty() then return false end
+    local v, waiting = Store.GuessAuraSeconds(d)
+    if v then
+        put(v)
+        return true
+    end
+    local SP = waiting and Spell and Spell.CreateFromSpellID and Spell:CreateFromSpellID(waiting)
+    if SP and SP.ContinueOnSpellLoad then
+        SP:ContinueOnSpellLoad(function()
+            if not Empty() then return end
+            local v2 = Store.GuessAuraSeconds(d)
+            if v2 then put(v2, true) end
+        end)
+    end
+    return false
+end
+
 -- Two aura IDs name the same aura: the same ID, or (a buff's ranks share
 -- only a name) the same name. Never an override or base form: aura IDs are
 -- not cast IDs.
@@ -4640,7 +4713,8 @@ function Store.NewGroup(layoutId, name, groupKind)
     local layout = Store.Get(layoutId)
     if not layout or layout.type ~= "layout" then return nil end
     local id = NewId()
-    local kind = (groupKind == "aura" or groupKind == "reminder" or groupKind == "bar") and groupKind or "cooldown"
+    local kind = (groupKind == "aura" or groupKind == "reminder" or groupKind == "bar" or groupKind == "trinket")
+        and groupKind or "cooldown"
     local sx, sy
     if kind == "reminder" then
         sx, sy = PulseSpot(layoutId)
@@ -4680,8 +4754,46 @@ end
 function Store.GroupTakes(group, kind)
     if not group then return false end
     if group.groupKind == "aura" then return kind == "aura" and not Store.ShowsAll(group) end
-    if group.groupKind == "reminder" or group.groupKind == "bar" then return false end
+    if group.groupKind == "reminder" or group.groupKind == "bar" or group.groupKind == "trinket" then return false end
     return true
+end
+
+-- A Trinket Group's picks (Drivers\AD_TrinketGroup.lua), item IDs only: tracked = { [itemID] = true },
+-- slotOf = { [itemID] = "slot13" | "slot14" } (none = either slot), order = { slot13 = { itemID, ... },
+-- slot14 = { ... } } (each slot's swap order), fallback = { slot13 = itemID, slot14 = itemID },
+-- seeded (the first draw ticked what the player carried).
+function Store.CleanTrinket(rec)
+    local t = rec.trinket
+    if t == nil then return end
+    if rec.type ~= "group" or rec.groupKind ~= "trinket" or type(t) ~= "table" then
+        rec.trinket = nil
+        return
+    end
+    local function Id(v)
+        v = tonumber(v)
+        return (v and v > 0 and v == math.floor(v)) and v or nil
+    end
+    local out = { tracked = {}, slotOf = {}, order = {}, fallback = {}, seeded = t.seeded == true or nil }
+    for k, v in pairs(type(t.tracked) == "table" and t.tracked or {}) do
+        if v == true and Id(k) then out.tracked[Id(k)] = true end
+    end
+    for k, v in pairs(type(t.slotOf) == "table" and t.slotOf or {}) do
+        if Id(k) and (v == "slot13" or v == "slot14") then out.slotOf[Id(k)] = v end
+    end
+    for _, slot in ipairs({ "slot13", "slot14" }) do
+        local list, seen = {}, {}
+        local src = type(t.order) == "table" and t.order[slot]
+        for _, v in ipairs(type(src) == "table" and src or {}) do
+            local id = Id(v)
+            if id and not seen[id] and #list < 40 then
+                seen[id] = true
+                list[#list + 1] = id
+            end
+        end
+        out.order[slot] = list
+        out.fallback[slot] = type(t.fallback) == "table" and Id(t.fallback[slot]) or nil
+    end
+    rec.trinket = out
 end
 
 -- A Bar Group's bars, in its order.
@@ -7296,7 +7408,8 @@ local PART_OF_SECTION = {
         thresholds = "appearance", ticks = "appearance", wheel = "appearance" },
     iconGroup = { anchor = "position", arrangement = "arrange", audio = "sounds", frame = "position",
         keybind = "text", look = "appearance", mouse = "position", timers = "text", pulse = "appearance",
-        typeLook = "appearance", unitAuras = "tracking", barStack = "arrange" },
+        typeLook = "appearance", unitAuras = "tracking", barStack = "arrange",
+        trinketGroup = "appearance", trinketSwap = "tracking" },
     layout = { mouse = "position" },
     reminder = { pulse = "appearance" },
 }

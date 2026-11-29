@@ -101,6 +101,7 @@ local function FloorPx(v, k)
     return math.floor(v / px + TIE) * px
 end
 Engine.Snap, Engine.FloorPx, Engine.PixRound = Snap, FloorPx, PixRound
+Engine.UIPx = UIPx
 
 -- Pixel-exact placement. A CENTER anchor puts the edges on half pixels when the
 -- frame is an odd number of pixels across, and a whole-unit offset is a whole
@@ -967,6 +968,7 @@ local function RestGroupEdge(border)
     local a = (screenEditing or Engine.GroupEditFrames() == "none") and 0 or 0.9
     border:SetBackdropBorderColor(GROUP_GREEN[1], GROUP_GREEN[2], GROUP_GREEN[3], a)
 end
+Engine.RestGroupEdge = RestGroupEdge
 
 -- The fill inside the outline: the colour WireGroupEdit picked, clear while
 -- the on-screen mode runs.
@@ -1168,6 +1170,10 @@ local function WireBarDrag(f)
             self:StartMoving()
             -- a group anchored to it carries its pinned frames along
             if NS.Pins then NS.Pins.DragStart() end
+            -- over everything while it travels; a Bar Group under it shows where it lands
+            self._adOldStrata = self:GetFrameStrata()
+            self:SetFrameStrata("TOOLTIP")
+            if NS.BarGroups then NS.BarGroups.DragStart(self) end
         end
     end)
     f:SetScript("OnDragStop", function(self)
@@ -1176,8 +1182,31 @@ local function WireBarDrag(f)
         self._adMoving = nil
         self:StopMovingOrSizing()
         if NS.Pins then NS.Pins.DragStop() end
+        local BG = NS.BarGroups
+        local drop = BG and BG.DragStop(self)
+        if self._adOldStrata then
+            self:SetFrameStrata(self._adOldStrata)
+            self._adOldStrata = nil
+        end
         if self._adPlatePin then return end
         local rec = Store.Get(self._adRecId)
+        -- onto a Bar Group: into it at that spot (or to that spot inside its own); the group
+        -- places it from now on, so an anchor of its own goes
+        if rec and drop then
+            if NS.Anchor and NS.Anchor.IsEnabled(rec) then NS.Anchor.PickSet(rec, "none") end
+            if not Store.MoveBar(rec.id, drop.group.id, drop.index) then Engine.QueueRebuild() end
+            return
+        end
+        -- out of its Bar Group: a free bar where it was let go
+        if rec and BG and Store.BarGroupOf(rec.id) then
+            local lf = layoutFrames[rec.layoutId]
+            if lf then
+                self:SetParent(lf)
+                SaveRelativePosition(self, rec)
+            end
+            if not Store.MoveBar(rec.id, nil) then Engine.QueueRebuild() end
+            return
+        end
         if rec and NS.Anchor and NS.Anchor.IsEnabled(rec)
             and NS.Anchor.SaveOffsets(rec, self) then
             NS.Anchor.Apply(rec, self)
@@ -1208,7 +1237,8 @@ local function PlaceBar(rec, container)
         return
     end
     -- A bar in a drawn Bar Group sits in the group's frame, where the group
-    -- puts it (Drivers\AD_BarGroups.lua); it neither anchors nor drags.
+    -- puts it (Drivers\AD_BarGroups.lua); it anchors nothing, and a drag moves it
+    -- to another spot in the group or out of it.
     local BG = NS.BarGroups
     local gf = BG and BG.FrameFor(rec)
     if gf then
@@ -1227,7 +1257,7 @@ local function PlaceBar(rec, container)
     WireBarDrag(f)
     -- An anchored bar stays draggable: the drag edits its offsets, so it never
     -- detaches from its target.
-    f:SetMovable(CanMove(rec) and not gf)
+    f:SetMovable(CanMove(rec))
     f:EnableMouse(editMode)
     local ch = EnsureBarChrome(f)
     -- Settings "Edit buttons on screen" can keep the bars' chips away; the

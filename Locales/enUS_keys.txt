@@ -176,6 +176,7 @@
 %d required
 %d rule
 %d rules
+%d s or less left
 %d selected
 %d settings differ from the group; a cyan bar marks each.
 %d slots searched: %d upgrade
@@ -217,6 +218,7 @@
 %s (icon)
 %s (not on this client)
 %s (not on your bar)
+%s (this layout)
 %s (worn)
 %s + %d more
 %s Press Import again to bring it in.
@@ -367,6 +369,7 @@
 + New skin from this look
 +%.1f per hit, +%.1f DPS
 +%.1f per proc, +%.1f DPS on average
++%d can't take %s
 +%d for other classes
 +%d layout for other classes
 +%d layout not loaded here
@@ -447,6 +450,7 @@ A glow around the bar, with a trigger of its own. Works in combat.
 A grid of small tiles showing the art and the name. Click a tile to edit it. Hover it for its details, Edit and Delete.
 A group needs at least one column.
 A group needs at least one row.
+A group of your two trinket slots and the bag trinkets you pick: click one to wear it.
 A layout for 1 class
 A layout pack you use has a newer version.
 A line under item tooltips for each goal you tick: how far your gear is from it. The goals count either way.
@@ -496,6 +500,7 @@ A short word, like M
 A short word, like N
 A short word, like P
 A skin made from the default look. A bar's Skin dropdown makes one from that bar's look.
+A small 1 or 2 on the worn slots.
 A soft glow around the icon in this type's color. Glow size is under All.
 A sound
 A spare profile in Arc UI: its groups and icons come in switched off; turn them on in their Load tab.
@@ -537,6 +542,7 @@ A totem slot
 A totem was placed
 A totem with 14 of its 24 seconds left, standing still.
 A trinket or other gear reminds you only while you wear it.
+A trinket you just used stays on until its buff is gone.
 A unit's health, with incoming heals and shields.
 A weapon enchant
 A wheel loads by class, spec, talents and spells: its key cannot change during combat.
@@ -562,6 +568,7 @@ Above it
 Above the bar
 Above the group
 Above the pulse
+Above the slots
 Above, left
 Above, right
 Absorb Shields
@@ -657,6 +664,7 @@ Adds a filter button and panel to the Looking For Group window.
 Adds a spell that is not on your bars, by its ID. Give it its own key below to ping it.
 Adds how much better or worse than the piece you wear, in percent, beside each change on item tooltips.
 Adds spell, item, icon and Cooldown Manager IDs to game tooltips.
+Adds the Trinket Group to Add > Group. Off, no Trinket Group draws or swaps.
 Adds the finder's window: search every Forever item, see where it drops on your map, star favorites and get pop-ups for new finds.
 Adds the spell to your ping spells, or switches it off and keeps its settings.
 Adds this scale's line to gear tooltips for the talent group picked above.
@@ -683,14 +691,20 @@ All
 All %d ping slots are used: remove a spell first.
 All %d textures
 All %s icons
+All Arc Proc icons in %s
+All CD icons in %s
 All Casts
 All ammo icons
+All ammo icons in %s
 All aura icons
+All aura icons in %s
 All auras on a unit
 All bars
 All bars everywhere
 All bars in %s
+All custom icons in %s
 All enchant icons
+All enchant icons in %s
 All groupbuff icons
 All groups
 All groups everywhere
@@ -698,7 +712,10 @@ All groups in %s
 All icons
 All icons everywhere
 All icons in %s
+All icons like it in %s
 All item icons
+All item icons in %s
+All layouts
 All layouts everywhere
 All notes
 All of
@@ -714,17 +731,21 @@ All special icons
 All specs
 All spell icons
 All stance icons
+All stance icons in %s
 All the spells on your bars, only those that ping, or only those that do not.
 All things everywhere
 All timer icons
 All totem icons
+All totem icons in %s
 All trinket icons
+All trinket icons in %s
 All types
 Already in this layout
 Also
 Also count as empty
 Also finds the spells and items on your action bars and lets you pick which become icons. Out of combat only.
 Also in your collection
+Also lists the icons that can't take this trigger, greyed, with why.
 Also these spells
 Also watches the rank you know of each spell, so this keeps working when you train a new rank. The IDs you typed still count.
 Also while an ability is queued for your swing
@@ -1031,6 +1052,7 @@ BOTTOM
 BOTTOMLEFT
 BOTTOMRIGHT
 Back
+Back in %s
 Back to Arc's value for this row. It asks whether the items you have change too.
 Back to Arc's value for this row: %s. It asks whether the items you have change too.
 Back to the default speed: the game's own pace.
@@ -1042,9 +1064,15 @@ Background opacity
 Background texture
 Background while editing
 Badge only
+Bag Trinkets
+Bag icon size
+Bag trinkets
+Bag trinkets sit
+Bags
 Band
 Band %d
 Band %d color
+Band %d: from (charges)
 Band %d: from (stacks)
 Band %d: under (percent)
 Band %d: under (seconds)
@@ -1098,6 +1126,7 @@ Below it
 Below the bar
 Below the group
 Below the pulse
+Below the slots
 Below, left
 Below, right
 Berserker Stance
@@ -1137,6 +1166,7 @@ Border while active
 Border while missing
 Border while the aura is down
 Boss encounter
+Both slots
 Both: stacks (time left)
 Bottom
 Bottom left
@@ -1380,6 +1410,7 @@ Color %s from %s stacks
 Color Changes
 Color by
 Color by ammo count
+Color by charges
 Color by count
 Color by procs used
 Color by remaining time
@@ -1479,6 +1510,7 @@ Cooldown glow thickness
 Cooldown length (s, 0 = auto)
 Cooldown loop
 Cooldown markers
+Cooldown numbers
 Cooldown on this icon
 Cooldown swipe
 Cooldown text
@@ -1495,6 +1527,8 @@ Cooldown-start sound
 Cooldown: %s
 Cooldowns, Utility and Buffs groups under your character, ready to fill.
 Cooling down, %d s left
+Copied to %d icons
+Copied to 1 icon
 Copied: %s
 Copies one of the Cooldown Manager's Tracked Bars, its timer and all.
 Copies one of your macros into the box below as a start. It never takes that macro over.
@@ -1506,6 +1540,11 @@ Copies the selection to the picked place and leaves the originals. Each copy kee
 Copies this group's class and spec checks onto those icons, so they load wherever the group does.
 Copies this group's class checks onto those icons, so they load wherever the group does.
 Copy
+Copy %s's %s to %d icons in %d groups
+Copy %s's %s to %d icons in 1 group
+Copy %s's %s to 0 icons
+Copy %s's %s to 1 icon
+Copy %s's effects to...
 Copy a Tracked Bar
 Copy and turn off
 Copy as your own
@@ -1517,6 +1556,7 @@ Copy its bars into a new layout
 Copy link
 Copy this page to
 Copy to
+Copy to...
 Cost & Regen
 Cost Preview
 Cost color
@@ -1562,6 +1602,7 @@ Counting down: the spark starts at the bar's full end and moves back. Counting u
 Counting up
 Counts a spell's charges, an aura's stacks or custom stacks.
 Counts as
+Counts as ready with
 Counts down a spell's cooldown, an aura's time left or a custom timer.
 Counts down the spell's cooldown; blank while it is ready or only the global cooldown runs.
 Counts only this exact rank (this spell ID), not any rank of the spell.
@@ -1920,6 +1961,7 @@ Effects lists: %s.
 Effects order
 Effects that eat healing before it lands.
 Either choice
+Either slot
 Elemental Blast
 Elemental Blast (
 Emity's Discord
@@ -2213,6 +2255,9 @@ Full at (stacks)
 Full charges color
 Full charges color value
 Full health color
+Full length of the aura
+Full length of the aura (sec)
+Full length of the cooldown (sec)
 Full look per type
 Full opacity
 Full opacity only while EVERY checked condition is true; faded the rest of the time.
@@ -2254,6 +2299,7 @@ Gear value in tooltips
 Give the new icons the Cooldown Manager's look: its rounded corners, border and shadow?\n\nAny icon's Appearance > Look switches it later.
 Give this trigger a fill color or a text color.
 Give this trigger a look, a glow, a sound or an icon.
+Gives this trigger's effects to icons you pick. Their other triggers stay as they are.
 Global look (Arc UI profile '%s')
 Glow
 Glow 
@@ -2345,6 +2391,7 @@ Glows while the game's Assisted Highlight suggests this spell next. Turn that hi
 Goal
 Goal lines
 Goals
+Goes in
 Got
 Got it
 Gradient
@@ -2541,6 +2588,10 @@ How long a flash shows. A held button keeps the highlight at least this long, so
 How long after that rule last fired this one may fire (Not after: may not fire). Enter applies it.
 How long after your cast it may land and still light this in combat. One that flies in first needs longer.
 How long it shows after each cast.
+How long the aura lasts from a fresh cast, such as 24. At 0 the words show the whole time it is up.
+How long the aura lasts from a fresh cast, such as 24. Picking Seconds fills it from the spell's tooltip. Empty: always shown.
+How long the aura lasts from a fresh cast, such as 24. Picking seconds fills it from the spell's tooltip. A share needs none.
+How long the aura lasts from a fresh cast, such as 24. Seconds fill it from the tooltip. Empty or too short: it glows all the time.
 How long the bar takes to fade away when a cast ends (after the hold, when that is on). 0 = it goes at once.
 How long the button glow takes to fade when it stops. 0: it goes at once.
 How long the timer runs when a rule starts it with no seconds of its own. Enter applies it.
@@ -2827,6 +2878,7 @@ Keep the swipe bright while active
 Keep the swipe bright while dimmed
 Keep this texture under Favorites.
 Keep typing: at least 3 letters of the name
+Keep what is worn
 Keeps + and the eye on every sidebar row. Off: they show when the row is under the mouse, so names get more room.
 Keeps a mashed key from flooding the group. It counts presses, not time, and the cast always goes through.
 Keeps each spec's action bars and the profiles you make. When the game loads saved buttons empty, a box offers to put them back.
@@ -2900,6 +2952,7 @@ Left of it
 Left of the bar
 Left of the group
 Left of the pulse
+Left of the slots
 Left out of DPS: %s. Set DPS per point on its Weights tab.
 Left out, the group has one already: %s.
 Left to right
@@ -2966,6 +3019,7 @@ Log combat in instances
 Logging now. It stops after you leave the instance.
 Logging now. You started this log, so it keeps running.
 Logs combat in dungeons and raids, and asks first if you want it to.
+Longer than %s sec, or this shows the whole time.
 Look
 Look for
 Look per form or spec
@@ -3001,6 +3055,7 @@ Main Hand
 Main Hand Enchant
 Main hand
 Make a layout first.
+Make one from Add > Group > Trinket Group, inside any layout.
 Make them follow
 Makes a copy of each selected item right beside it (a group with its icons) and selects the copies.
 Makes a copy of this reminder, every trigger included, in the same group.
@@ -3218,6 +3273,7 @@ No gear with stats in your bags or worn.
 No hero talent trees on this character yet.
 No hero talents to show.
 No hero talents yet.
+No icon here matches.
 No icon with cooldown ID %s is shown, so it sits on its own spot.
 No items with an effect in your bags or worn gear.
 No key: a ping key cannot reach it.
@@ -3262,14 +3318,17 @@ No talent tree on this character: talent conditions do not apply.
 No target
 No text
 No texture has "%s" in its name.
+No time left
 No tooltip while the icon's art is hidden (Appearance).
 No totem you know for this slot gives you a buff.
+No trinkets worn or in your bags.
 No type
 No type border
 No type color
 No type color wash
 No type glow
 No type label
+No use trinket goes in this slot. Tick one on the Trinkets tab.
 No weapon
 No weapon grey out
 No weapon opacity
@@ -3381,6 +3440,9 @@ Not taken: %s
 Not taken: click to drop it.
 Not there
 Not this run
+Not while casting
+Not while dead
+Notes under the icons
 Nothing
 Nothing changed here yet.
 Nothing changes this icon yet. + Add a trigger picks what does.
@@ -3421,12 +3483,14 @@ Nothing ticked yet.
 Nothing to set here.
 Nothing to undo.
 Nothing would change; importing again brings in a second copy.
+Now
 Nudge down
 Nudge left
 Nudge right
 Nudge up
 Number format
 Number of ammo thresholds
+Number of charge bands
 Number of glows
 Number of health texts
 Number of resource texts
@@ -3474,6 +3538,7 @@ Offset X
 Offset Y
 On
 On %s.
+On Screen
 On a key, or by ear
 On a nameplate the bar hides while this window is open; the preview shows it.
 On a ready check
@@ -3613,6 +3678,7 @@ Out of %s
 Out of Range
 Out of Shadowform
 Out of combat
+Out of combat only: the game allows no trinket swap in combat.
 Out of range
 Out of range glow
 Out of range glow X offset
@@ -3722,6 +3788,7 @@ Party %d
 Party %s
 Party frames
 Party member %d
+Passive
 Paste a layout someone shared with you.
 Paste a skin string someone shared.
 Paste a string first.
@@ -4021,13 +4088,16 @@ Put it on your bars
 Puts a ready-made macro in the box below. Save to use it.
 Puts back what the update changed, added or removed. The layout's page offers it too, until its next update.
 Puts back what the update changed, added or removed. Your changes since to the items it changed go too.
+Puts back what those icons had before the copy.
 Puts each layout's bars and free icons in the sidebar under BARS and FREE ICONS folds. Off: they list in place among its groups.
 Puts it back at once when the game or another addon moves it. Off: it goes back the next time the group moves.
 Puts the layout's center point in the middle of your screen.
 Puts the middle of what's shown in the middle of your screen. Scale grows from there.
 Puts the picked template's spells on the wheel, in place of what is on it now.
 Puts the piece above back where it ships, with its color and size.
+Putting a use trinket on locks it for 30 s, so one that is nearly ready loses nothing.
 PvP flagged
+QUEUED
 Quest
 Quest ID
 Quest Lookup
@@ -4043,6 +4113,7 @@ Queue Max Length
 Queue tick color
 Queue tick width
 Queued color
+Queued for %s
 Queued marker
 Queued rides
 Queued rides the swing
@@ -4277,6 +4348,7 @@ Right of it
 Right of the bar
 Right of the group
 Right of the pulse
+Right of the slots
 Right to left
 Right-click clears it.
 Right-click: move layouts
@@ -4365,6 +4437,7 @@ Search
 Search all %d textures
 Search by name or ID
 Search everything...
+Search icons...
 Search talents
 Search your bars
 Search your spells
@@ -4482,6 +4555,7 @@ Show a scale for this talent group on the Gear Value page first.
 Show a test ping
 Show active art while toggled on
 Show after each update
+Show all
 Show an aura
 Show as active while
 Show at
@@ -4589,6 +4663,9 @@ Slim
 Slot
 Slot 
 Slot %d
+Slot %d only
+Slot icon size
+Slot numbers
 Slots in use
 Slots in use: First is the lowest totem slot, and the one left moves up. Order out: each keeps its icon until it ends.
 Smooth fill
@@ -4820,6 +4897,10 @@ Suggested glow strata
 Suggested glow style
 Suggested glow thickness
 Suggested: Sound
+Swap trinkets in a click
+Swap trinkets on their own
+Swapping
+Swaps in now
 Swimming
 Swing
 Swing Bar
@@ -4965,6 +5046,7 @@ The On cooldown look: the timer idle and its cooldown spell cooling down.
 The Ready look: the timer idle and its cooldown spell ready.
 The Timer running look, its timer frozen with its swipe and duration text. Drag any text on the icon to place it.
 The Tracked Bars entry this bar copies. Keep the Cooldown Manager's own bar on, and hide it with opacity 0 in Edit Mode.
+The Trinket Group module is off: switch it on in Modules to draw this group.
 The action bar's yellow check on the icon while it waits for your next swing.
 The amount to reach; hit counts your talents too. This scale counts the stat fully until then, nothing after.
 The art's spell
@@ -4973,11 +5055,7 @@ The aura at 3 stacks.
 The aura comes up with a fake duration (swipe and duration text), drops to its missing look, and comes back.
 The aura counts down, drops off, and comes back: threshold colours and the duration text.
 The aura icons in this group are kept for when you switch back.
-The aura lasts
-The aura lasts (seconds)
 The aura with 60% of its duration left.
-The aura's full length, which the game keeps from addons: seconds need it, percent does not. 0 = not set: always shown.
-The aura's full length. The game hides it from addons, so seconds thresholds need it. 0 = not set: the glow shows the whole time.
 The aura's icon
 The aura's spell ID, or the spell whose cooldown it follows: an ID, a link or the name of a spell you know. Enter applies it.
 The aura's spell IDs, comma separated.
@@ -5010,10 +5088,10 @@ The cast is split into this many even parts: 3 marks two spots.
 The chance climbs 1% per Riptide since the last proc.
 The chance climbs per qualifying harvest; needs the 2-piece set.
 The chance of a proc
+The charge count changes color with the charges you have.
 The charge count takes a spot of its own. The rows above then style the aura's stack count.
 The class this skin switches on for.
 The color %s.
-The cooldown lasts (seconds)
 The cooldown of the trinket you wear in a slot.
 The cooldown swipe keeps its own opacity while the icon dims, so only the art fades.
 The cooldown's number shows over the aura too, at its own spot. The rows above then style the aura's number.
@@ -5035,8 +5113,6 @@ The game draws bars 2 to 8 when the interface reloads.
 The game draws it with the aura, in combat too. Buffs work on you, your pet and friendly units; debuffs on a hostile target or focus.
 The game frame's name, as Pick Frame shows it. Enter applies it.
 The game holds this frame still in combat. It moves when combat ends.
-The game keeps an aura's length from addons, so seconds need it. A share needs none.
-The game keeps the aura's length from addons: 0 shows the words the whole time it is up.
 The game plays aura sounds itself, so they work in combat, for anyone's copy of the aura.
 The game plays it, in combat too; Load When and the gap between cues don't apply.
 The game protects %s, so it stays free.
@@ -5193,6 +5269,7 @@ The whole picture
 The window a ready check opens: your marker, a group message and macros to drag onto your bars.
 The window keeps the size for Max entries shown and stays on screen when empty, instead of growing with each ping.
 The windup as it fills, and a faint outline of its spot while you reload.
+Their other triggers stay as they are.
 Their own class and spec checks
 Their own class checks
 Then
@@ -5215,6 +5292,7 @@ This bar's name
 This bar's spell
 This character
 This frame stops moving with the group and goes back to where it was.
+This group
 This group doesn't load on this character (%s). Click its eye to show it while you edit.
 This group follows the cursor or a nameplate. A frame can't keep up with it.
 This group holds %d icons, and they would not fit. Move one out first.
@@ -5278,6 +5356,7 @@ Tick the trackers to bring over. They arrive in the same places with the same lo
 Tick thickness
 Tick thickness anchor
 Tick what to share above, then press Export selected. The string shows here.
+Ticked trinkets show by the slots while in your bags. Click one to wear it (in combat it waits); right-click: the other slot.
 Ticks
 Ticks in the cast
 Ticks them all, or unticks them all when all are ticked.
@@ -5407,10 +5486,13 @@ Trinket
 Trinket %d
 Trinket 1 (top)
 Trinket 2 (bottom)
+Trinket Group
 Trinket Icon
+Trinket groups
 Trinket icon
 Trinket icons
 Trinket slot
+Trinkets
 Trueshot Aura
 Try again in a moment
 Try part of a name, an ID, or an option's name.
@@ -5440,6 +5522,7 @@ Type order
 Type the aura's NAME and click a spell ID, or type IDs separated by commas or spaces. The first sets the icon's art and name.
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces and press Enter. Settings are kept.
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces. The first names the bar.
+Type the aura's full length, or this shows the whole time.
 Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them counts.
 Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them lights the glow.
 Type the buff's NAME to see the spell IDs that carry it, then click one (every rank comes along). Add the group version's too.
@@ -5459,9 +5542,11 @@ Under the name
 Under the time left you set, the picture takes this color and opacity.
 Under this % left
 Under this many seconds left
+Undo
 Undo the last update
 Undo the last update of '%s'? What it changed, added or removed goes back as it was.
 Undo the update
+Undone
 Unhappy
 Unit
 Units
@@ -5532,6 +5617,7 @@ Usable glow thickness
 Usable overrides dim
 Usable shows it at full opacity
 Usable sound
+Use
 Use Arc Pings
 Use English
 Use as center
@@ -5590,6 +5676,7 @@ WHEN THE SPELL IS
 WHERE IT GOES
 WORN BY
 Waist
+Wait for its buff to end
 Wait for its slot
 Waiting color
 Waiting on you
@@ -5650,6 +5737,7 @@ What drives it
 What else can change this bar's look or glow.
 What else can change this icon's look, glow or sound.
 What every type shares: wash strength, label size and spot, glow size, and the order of a full look.
+What happens next: Queued for Slot 1, Back in 5:30, Swaps in now.
 What it anchors to. Anchors added after it are tried in order while it is not on screen.
 What it does, and when
 What it says. Enter applies it.
@@ -5703,6 +5791,7 @@ When it's missing
 When it's missing (falls off, or none is on)
 When its timer starts
 When little time is left
+When none is ready
 When one cast summons more than one: the first or the last.
 When out of range
 When out of stock
@@ -5734,6 +5823,7 @@ When the timer runs out, the stacks go back to 0 with it.
 When the timer starts
 When the totem goes down
 When the totem is gone
+When the trinkets you track show while they are in your bags.
 When this timer ends
 When toggled on
 When two apply at once, the one higher in the list wins.
@@ -5940,6 +6030,7 @@ World drop
 World drops
 Worn
 Worn adds 0
+Worn slots
 Wrist
 Writes each element's name over its box, here and while you move the layout on screen.
 X %d, Y %d. Drag to move; the Text tab holds the sliders.
@@ -6057,6 +6148,7 @@ Your totem bar has no %s totem picked yet: pick one in its flyout.
 Your totem bar is not up yet: it comes with your first totem.
 Your trackers now run here, in the same places with the same looks: see the ProcTracker layout. They are switched off in ArcUI ProcTracker, so nothing shows twice.
 Your traps in a row: each shows while it is armed or burning, the rest close up.
+Your two trinket slots, plus the bag trinkets you pick with their cooldowns: click one to wear it.
 Your version of the pack, for example 1.2. An update and its undo name it.
 Your weapon swings
 Yours or an enemy's
@@ -6238,6 +6330,7 @@ needs Devourer
 needs Restoration
 newer
 next
+no %s trigger
 no Arc Proc
 no Arc Proc called 
 no Cooldown Manager API
@@ -6257,6 +6350,7 @@ no trigger
 no weapon in that hand
 no words yet
 none
+none can take %s
 none for this hand: type a spell
 none is left
 none picked
@@ -6315,7 +6409,7 @@ running, %.1f s left
 s, then its end)
 saved layout did not decode
 says it
-seconds
+sec
 seconds left on the aura
 seconds left on the cooldown
 set the stacks to %d
@@ -6386,6 +6480,7 @@ the weapon has none
 the whole cooldown
 the whole time it is up
 this hand holds no weapon
+this icon
 this pack
 this power
 this spell

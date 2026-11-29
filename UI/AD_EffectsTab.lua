@@ -2431,6 +2431,36 @@ function EF.Build(pg, ctx, vis, owner, under)
         Relay()
     end)
     head._rm, head._edge = trm, headEdge
+    -- Copy to... (UI\AD_CopyTrigger.lua) and, after a copy, its line and Undo
+    head._copy = AT.MakeSmallButton(head, "Copy to...", 72)
+    AT.Tooltip(head._copy, "Copy to...", "Gives this trigger's effects to icons you pick. Their other triggers stay as they are.")
+    local function CopyClick()
+        local CY, r, c = Options.CopyTrigger, Rec(), head._card
+        if not (CY and r and c) then return end
+        CY.last = nil
+        CY.Open(r, c, Relay)
+        Relay()
+    end
+    head._copy:SetScript("OnClick", CopyClick)
+    -- a narrow head keeps its words: Copy to... becomes two small squares
+    head._copyMini = CreateFrame("Button", nil, head, "BackdropTemplate")
+    head._copyMini:SetSize(22, 20)
+    AT.Skin(head._copyMini, COL.btn, COL.steel)
+    for i, o in ipairs({ { -2, 2 }, { 2, -2 } }) do
+        local sq = CreateFrame("Frame", nil, head._copyMini, "BackdropTemplate")
+        sq:SetSize(8, 8)
+        sq:SetPoint("CENTER", o[1], o[2])
+        AT.Skin(sq, i == 2 and COL.btn or COL.well, COL.dim)
+    end
+    AT.Tooltip(head._copyMini, "Copy to...", "Gives this trigger's effects to icons you pick. Their other triggers stay as they are.")
+    head._copyMini:SetScript("OnClick", CopyClick)
+    head._done = Font(head, 11, GREEN)
+    head._undo = AT.MakeQuietButton(head, "Undo", 48)
+    AT.Tooltip(head._undo, "Undo", "Puts back what those icons had before the copy.")
+    head._undo:SetScript("OnClick", function()
+        local CY = Options.CopyTrigger
+        if CY and CY.UndoLast() then Relay() end
+    end)
     EF.head = head
     -- the WHEN row under it (combined triggers)
     local whenRow = EF.MakeWhenRow(row, owner, Rec, Relay)
@@ -2524,6 +2554,39 @@ function EF.Build(pg, ctx, vis, owner, under)
                 head._chg:SetPoint("RIGHT", trm, "LEFT", -8, 0)
                 right = right - ((head._chg:GetWidth() or 64) + 8)
             end
+        end
+        -- Copy to..., then the last copy's line and its Undo
+        local CY = Options.CopyTrigger
+        local canCopy = CY ~= nil and CY.CardOK(r, c)
+        local last = CY and CY.LastFor(r, c)
+        local anchor = (chg and head._chg) or trm
+        -- its words while the name keeps room for them, else the small button
+        local wide = canCopy and (right - ((head._copy:GetWidth() or 72) + 8) - (10 + 20 + 8)) >= 120
+        local btn = wide and head._copy or head._copyMini
+        -- with no room even for that (a Change button beside it on the narrowest window), it waits for a wider one
+        if canCopy and not wide and right - (22 + 8) - (10 + 20 + 8) < 60 then canCopy = false end
+        head._copy:SetShown(canCopy and wide)
+        head._copyMini:SetShown(canCopy and not wide)
+        if canCopy then
+            btn:ClearAllPoints()
+            btn:SetPoint("RIGHT", anchor, "LEFT", -8, 0)
+            right = right - ((btn:GetWidth() or 22) + 8)
+            anchor = btn
+        end
+        head._undo:SetShown(last ~= nil and not last.undone)
+        head._done:SetShown(last ~= nil)
+        if last then
+            if not last.undone then
+                head._undo:ClearAllPoints()
+                head._undo:SetPoint("RIGHT", anchor, "LEFT", -8, 0)
+                right = right - ((head._undo:GetWidth() or 48) + 8)
+                anchor = head._undo
+            end
+            local words = CY.DoneWords(last)
+            head._done:SetText(words)
+            head._done:ClearAllPoints()
+            head._done:SetPoint("RIGHT", anchor, "LEFT", -8, 0)
+            right = right - (W11(words) + 8)
         end
         local x0 = 10 + 20 + 8
         local room = math.max(40, math.floor(right - x0))

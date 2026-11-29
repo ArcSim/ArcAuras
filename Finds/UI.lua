@@ -501,7 +501,14 @@ local function NewDbJob()
     job.finds, job.fi = ns.Finds.List(), 1
     job.find = function(e)
         inSeed[e.id] = true
-        Consider(-e.id, e.id, e.k, e.q, e.rq, e.cl, e.sc, e.iv, e.ac, searching and (e.nm or C_Item.GetItemInfo(e.id)) or nil, e,
+        -- a find another player shared may hold no name: its data row's name is read in place, so a search asks the
+        -- game (a server request for every item it has not loaded) only for items the data has no name for
+        local name = e.nm
+        if searching and not name then
+            local has = D.SeedNameHas(e.id, onLine)
+            if has == nil then name = C_Item.GetItemInfo(e.id) else name = has or "" end
+        end
+        Consider(-e.id, e.id, e.k, e.q, e.rq, e.cl, e.sc, e.iv, e.ac, searching and name or nil, e,
             st.src > 0 and D.FindMask(e) or 0)
     end
     job.row = function(pos, id, kind, q, req, cls, sub, inv, ac, nameStart, mask, notFound, row)

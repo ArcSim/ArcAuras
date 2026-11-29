@@ -172,6 +172,25 @@ end
 function D.NameHas(nameStart, linePattern)
     return seed:find(linePattern, nameStart) ~= nil
 end
+-- the same test by item id; nil when the data has no row for the item or the row has no name. Where a name starts is
+-- kept per id (false: none), since a search asks for the same finds each time
+local nameStartOf = {}
+function D.SeedNameHas(id, linePattern)
+    local nameStart = nameStartOf[id]
+    if nameStart == nil then
+        nameStart = false
+        local i = FindSeed(id)
+        if i then
+            local o = (i - 1) * STRIDE
+            local at = Dec(index, o + 5, 4) + Dec(index, o + 18, 2)
+            local b = seed:byte(at)
+            if b and b ~= 10 then nameStart = at end
+        end
+        nameStartOf[id] = nameStart
+    end
+    if not nameStart then return end
+    return seed:find(linePattern, nameStart) ~= nil
+end
 
 -- flags carry the data version that first listed a row, so an update counts what it adds even when it drops others
 D.version = D.version or 1
@@ -813,6 +832,12 @@ function D.IsBoring(id)
     return floor(v / 2 ^ (id % 6)) % 2 == 1
 end
 
+-- level-1 copies of Classic items on new ids that nothing in the game hands out: never a find
+local testKit = "," .. (D.testKit or "") .. ","
+function D.IsTestKit(id)
+    return testKit:find("," .. id .. ",", 1, true) ~= nil
+end
+
 -- old Classic items the client withholds: 9 characters each (id, quality, item level, required level)
 local withheld, withheldRows
 function D.Withheld(id)
@@ -843,6 +868,7 @@ function D.Classify(id)
     local q, ilvl, req = D.Withheld(id)
     if q then return "withheld", q, ilvl, req end
     if D.IsBoring(id) then return "boring" end
+    if D.IsTestKit(id) then return "test" end
     return "unknown"
 end
 

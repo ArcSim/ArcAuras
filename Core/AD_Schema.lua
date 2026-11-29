@@ -50,7 +50,7 @@ Schema.ICON_KINDS = { "spell", "item", "trinket", "timer", "totem", "aura", "amm
     "stance" }
 -- A reminder group (Drivers\AD_DriverReminders.lua) is a pulse window: its
 -- members are reminder records, never icons.
-Schema.GROUP_KINDS = { "cooldown", "aura", "reminder", "bar" }
+Schema.GROUP_KINDS = { "cooldown", "aura", "reminder", "bar", "trinket" }
 -- Creatable bar kinds; cooldown and aura bars carry rec.barMode ("duration" or
 -- "stack"). The create UI hides swing where C_SwingTimer is missing, but the
 -- kind stays valid everywhere, so sync never rewrites a record. Legacy "timer"
@@ -1971,7 +1971,8 @@ Schema.icon = {
             dep = { field = "activeTimeOnly" } },
         activeTimeUnit = { d = "pct", t = "enum", values = { "pct", "sec" }, kinds = AU, showIf = TimeGateShows,
             labels = { pct = "Percent of the aura", sec = "Seconds" },
-            label = "Time left in", dep = { field = "activeTimeOnly" } },
+            label = "Time left in", dep = { field = "activeTimeOnly" },
+            onSet = function(rec) Schema.FillTimeLength(rec) end },
         activeTimePct = { d = 30, t = "int", min = 1, max = 99, kinds = AU, showIf = TimeGateShows,
             label = "Show under this % left",
             dep = { { field = "activeTimeOnly" }, { field = "activeTimeUnit", value = "pct" } } },
@@ -1979,8 +1980,8 @@ Schema.icon = {
             showIf = TimeGateShows, label = "Show under this many seconds left",
             dep = { { field = "activeTimeOnly" }, { field = "activeTimeUnit", value = "sec" } } },
         activeTimeLen = { d = 0, t = "int", min = 0, max = 600, kinds = AU, showIf = TimeGateShows,
-            label = "The aura lasts (seconds)",
-            desc = "The aura's full length, which the game keeps from addons: seconds need it, percent does not. 0 = not set: always shown.",
+            label = "Full length of the aura (sec)",
+            desc = "How long the aura lasts from a fresh cast, such as 24. Picking Seconds fills it from the spell's tooltip. Empty: always shown.",
             dep = { { field = "activeTimeOnly" }, { field = "activeTimeUnit", value = "sec" } } },
         -- The stacks state: holds while the aura is up at a count (the rule);
         -- its look applies only then. Engine-driven like the time gate
@@ -2075,12 +2076,14 @@ Schema.icon = {
                     return DA ~= nil and DA.HolderGlowOK ~= nil and DA.HolderGlowOK(r)
                 end },
             desc = "While the aura is up, only once little time is left, only while the aura is missing, or always. Works in combat.",
-            label = "Glow when", dep = { { field = "activeGlow" }, { field = "activeGlowState", empty = true } } },
+            label = "Glow when", dep = { { field = "activeGlow" }, { field = "activeGlowState", empty = true } },
+            onSetSlot = function(rec, _, suf) Schema.FillGlowLength(rec, suf) end },
         -- Percent is exact for any aura; seconds need the aura's length typed
         -- in, as the engine's bar runs over a duration addons cannot read.
         activeGlowTimeUnit = { d = "pct", t = "enum", values = { "pct", "sec" },
             labels = { pct = "Percent of the aura", sec = "Seconds" },
-            label = "Time left in", dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" } } },
+            label = "Time left in", dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" } },
+            onSetSlot = function(rec, _, suf) Schema.FillGlowLength(rec, suf) end },
         activeGlowTimePct = { d = 30, t = "int", min = 1, max = 99, label = "Glow under this % left",
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "pct" } } },
@@ -2088,8 +2091,8 @@ Schema.icon = {
             label = "Glow under this many seconds left",
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "sec" } } },
-        activeGlowAuraLength = { d = 0, t = "int", min = 0, max = 600, label = "The aura lasts (seconds)",
-            desc = "The aura's full length. The game hides it from addons, so seconds thresholds need it. 0 = not set: the glow shows the whole time.",
+        activeGlowAuraLength = { d = 0, t = "int", min = 0, max = 600, label = "Full length of the aura (sec)",
+            desc = "How long the aura lasts from a fresh cast, such as 24. Seconds fill it from the tooltip. Empty or too short: it glows all the time.",
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "sec" } } },
         activeGlowType = { d = "button", t = "enum", values = AURA_GLOW_STYLES, labels = GLOW_STYLE_LABELS, label = "Active glow style", dep = { field = "activeGlow" } },
@@ -2352,6 +2355,36 @@ Schema.icon = {
             dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 6 } } },
         stkBandCount = { inherit = false, d = 1, t = "int", min = 1, max = 6, kinds = AU, adds = "band",
             label = "Number of stack bands", dep = { { field = "stackText" }, { field = "stackColorBands" } } },
+        -- A charge spell's count colored by its charges (Factory.ApplyChargeBands):
+        -- chgBandCount bands in play, drawn in the order of their counts. One
+        -- when switched on (from 2, green); each added band reaches lower.
+        chargeColorBands = { inherit = false, d = false, t = "bool", kinds = SP, showIf = ChargeShows,
+            label = "Color by charges", desc = "The charge count changes color with the charges you have.",
+            dep = { field = "stackText" } },
+        chgBand1Min = { inherit = false, d = 2, t = "int", min = 0, max = 99, input = true, kinds = SP, showIf = ChargeShows,
+            label = "Band 1: from (charges)", dep = { { field = "stackText" }, { field = "chargeColorBands" } } },
+        chgBand1Color = { inherit = false, d = { 0.48, 0.85, 0.56, 1 }, t = "color", kinds = SP, showIf = ChargeShows,
+            label = "Band 1 color", dep = { { field = "stackText" }, { field = "chargeColorBands" } } },
+        chgBand2Min = { inherit = false, d = 1, t = "int", min = 0, max = 99, input = true, kinds = SP, showIf = ChargeShows,
+            label = "Band 2: from (charges)",
+            dep = { { field = "stackText" }, { field = "chargeColorBands" }, { field = "chgBandCount", min = 2 } } },
+        chgBand2Color = { inherit = false, d = { 0.95, 0.75, 0.2, 1 }, t = "color", kinds = SP, showIf = ChargeShows,
+            label = "Band 2 color",
+            dep = { { field = "stackText" }, { field = "chargeColorBands" }, { field = "chgBandCount", min = 2 } } },
+        chgBand3Min = { inherit = false, d = 0, t = "int", min = 0, max = 99, input = true, kinds = SP, showIf = ChargeShows,
+            label = "Band 3: from (charges)",
+            dep = { { field = "stackText" }, { field = "chargeColorBands" }, { field = "chgBandCount", min = 3 } } },
+        chgBand3Color = { inherit = false, d = { 0.9, 0.15, 0.15, 1 }, t = "color", kinds = SP, showIf = ChargeShows,
+            label = "Band 3 color",
+            dep = { { field = "stackText" }, { field = "chargeColorBands" }, { field = "chgBandCount", min = 3 } } },
+        chgBand4Min = { inherit = false, d = 3, t = "int", min = 0, max = 99, input = true, kinds = SP, showIf = ChargeShows,
+            label = "Band 4: from (charges)",
+            dep = { { field = "stackText" }, { field = "chargeColorBands" }, { field = "chgBandCount", min = 4 } } },
+        chgBand4Color = { inherit = false, d = { 0.4, 0.7, 1, 1 }, t = "color", kinds = SP, showIf = ChargeShows,
+            label = "Band 4 color",
+            dep = { { field = "stackText" }, { field = "chargeColorBands" }, { field = "chgBandCount", min = 4 } } },
+        chgBandCount = { inherit = false, d = 1, t = "int", min = 1, max = 4, kinds = SP, showIf = ChargeShows, adds = "band",
+            label = "Number of charge bands", dep = { { field = "stackText" }, { field = "chargeColorBands" } } },
         -- A count on a spell icon, styled apart from the stack text: a charge
         -- spell can show both, hence the opposite corner. countSource picks
         -- it: the equipped ammo (WoW Forever only; plain in combat), the casts
@@ -2728,6 +2761,53 @@ function Schema.GlowLayerOK(rec, suf)
         and DA.MissingGlowOK ~= nil and DA.MissingGlowOK(rec) == true
 end
 
+-- The aura a record's time gates count over: an aura icon's own, a cooldown
+-- icon's aura on it.
+local function GateAura(rec)
+    local d = rec and rec.driver
+    if type(d) ~= "table" then return nil end
+    if rec.kind == "aura" then return d end
+    return type(d.overlay) == "table" and d.overlay or nil
+end
+
+-- Seconds picked with no length yet: the length from the spell's tooltip.
+function Schema.FillGlowLength(rec, suf)
+    local S = NS.Store
+    local d = GateAura(rec)
+    if not (S and S.FillAuraLength and d) then return end
+    suf = suf or ""
+    local function R(k) return S.Resolve(rec, "auraActive", k .. suf) end
+    if R("activeGlowWhen") ~= "time" or R("activeGlowTimeUnit") ~= "sec" then return end
+    S.FillAuraLength(d, function() return R("activeGlowAuraLength") end, function(v, late)
+        S.SetOverride(rec, "auraActive", "activeGlowAuraLength" .. suf, math.min(600, v))
+        -- filled after the tooltip loaded: the open page shows it
+        local O = late and NS.Options
+        if O and O.RefreshAll then O.RefreshAll() end
+    end)
+end
+
+function Schema.FillTimeLength(rec)
+    local S = NS.Store
+    local d = GateAura(rec)
+    if not (S and S.FillAuraLength and d) then return end
+    local function R(k) return S.Resolve(rec, "auraActive", k) end
+    if R("activeTimeOnly") ~= true or R("activeTimeUnit") ~= "sec" then return end
+    S.FillAuraLength(d, function() return R("activeTimeLen") end, function(v, late)
+        S.SetOverride(rec, "auraActive", "activeTimeLen", math.min(600, v))
+        -- filled after the tooltip loaded: the open page shows it
+        local O = late and NS.Options
+        if O and O.RefreshAll then O.RefreshAll() end
+    end)
+end
+
+do
+    local f = Schema.icon.auraActive.fields
+    for _, name in ipairs({ "activeGlowWhen", "activeGlowTimeUnit" }) do
+        local fn = f[name].onSetSlot
+        f[name].onSet = function(rec, v) fn(rec, v, "") end
+    end
+end
+
 Schema.AURA_GLOW_SLOTS = 4
 Schema.AURA_GLOW_FIELDS = {
     "activeGlow", "activeGlowFor", "activeGlowCombatOnly", "activeGlowState", "activeGlowAnd",
@@ -2767,6 +2847,10 @@ do
             local def = {}
             for key, v in pairs(src) do def[key] = v end
             def.d = copy(src.d)
+            if src.onSetSlot then
+                local fn = src.onSetSlot
+                def.onSet = function(rec, v) fn(rec, v, suf) end
+            end
             def.inherit = false
             -- a cooldown icon's aura has them in list order (Schema.RankGlowShows)
             def.kinds = AAX
@@ -3089,7 +3173,39 @@ Schema.iconGroup = {
                 return NS.Store and NS.Store.Resolve(r, "barStack", "barDir") == "vertical" and "Bar thickness" or nil
             end },
     } },
-    look = { push = true, inherit = true, kinds = { cooldown = true, aura = true, reminder = true, bar = true }, fields = {
+    -- A Trinket Group (Drivers\AD_TrinketGroup.lua): the two worn trinket slots,
+    -- and beside them the bag trinkets it tracks; what it tracks lives on rec.trinket.
+    trinketGroup = { push = true, inherit = true, kinds = { trinket = true }, fields = {
+        wornShow = { d = "both", t = "enum", values = { "both", "slot13", "slot14" },
+            labels = { both = "Both slots", slot13 = "Slot 1 only", slot14 = "Slot 2 only" }, label = "Worn slots" },
+        bagShow = { d = "always", t = "enum", values = { "always", "cd", "ready", "never" },
+            labels = { always = "Always", cd = "While on cooldown", ready = "While ready", never = "Never" },
+            label = "Bag trinkets", desc = "When the trinkets you track show while they are in your bags." },
+        bagPlace = { d = "above", t = "enum", values = { "above", "below", "left", "right" },
+            labels = { above = "Above the slots", below = "Below the slots", left = "Left of the slots",
+                right = "Right of the slots" }, label = "Bag trinkets sit" },
+        size = { d = 36, t = "int", min = 16, max = 80, label = "Slot icon size" },
+        bagSize = { d = 28, t = "int", min = 12, max = 80, label = "Bag icon size" },
+        spacing = { d = 4, t = "int", min = 0, max = 30, label = "Spacing" },
+        slotBadge = { d = true, t = "bool", label = "Slot numbers", desc = "A small 1 or 2 on the worn slots." },
+        cdNumbers = { d = true, t = "bool", label = "Cooldown numbers" },
+        notes = { d = true, t = "bool", label = "Notes under the icons",
+            desc = "What happens next: Queued for Slot 1, Back in 5:30, Swaps in now." },
+    } },
+    trinketSwap = { kinds = { trinket = true }, fields = {
+        auto = { d = false, t = "bool", label = "Swap trinkets on their own",
+            desc = "Out of combat only: the game allows no trinket swap in combat." },
+        readyAt = { d = 30, t = "enum", values = { 0, 15, 30, 60 },
+            labels = { [0] = "No time left", [15] = "15 s or less left", [30] = "30 s or less left",
+                [60] = "60 s or less left" },
+            label = "Counts as ready with", dep = { field = "auto" },
+            desc = "Putting a use trinket on locks it for 30 s, so one that is nearly ready loses nothing." },
+        waitBuff = { d = true, t = "bool", label = "Wait for its buff to end", dep = { field = "auto" },
+            desc = "A trinket you just used stays on until its buff is gone." },
+        notDead = { d = true, t = "bool", label = "Not while dead", dep = { field = "auto" } },
+        notCasting = { d = true, t = "bool", label = "Not while casting", dep = { field = "auto" } },
+    } },
+    look = { push = true, inherit = true, kinds = { cooldown = true, aura = true, reminder = true, bar = true, trinket = true }, fields = {
         showBorder = { d = false, t = "bool", label = "Container border" },
         showBackground = { d = false, t = "bool", label = "Container background" },
         borderColor = { d = { 0.11, 0.16, 0.25, 1 }, t = "color", alpha = true, label = "Border color" },
@@ -5158,7 +5274,7 @@ Schema.bar = {
         timeLen = { d = 0, t = "int", min = 0, max = 3600,
             labelFn = function(rec)
                 local d = rec and rec.driver
-                return (d and d.source == "spellCd") and "The cooldown lasts (seconds)" or "The aura lasts (seconds)"
+                return (d and d.source == "spellCd") and "Full length of the cooldown (sec)" or "Full length of the aura (sec)"
             end, label = "It lasts (seconds)",
             desc = "Seconds need the full length, which the game does not tell addons.",
             dep = { { field = "timeOn" }, { field = "timeUnit", value = "sec" } },

@@ -229,7 +229,8 @@ function BG.Pack(group)
     for _, rec in ipairs(NS.Store.BarsOf(group)) do
         local f = E.GetBarFrame(rec.id)
         local p = plan[rec.id]
-        if f and p and f:GetParent() == gf then Move(group, rec, f, gf, p, slide) end
+        -- a bar being dragged stays under the cursor
+        if f and p and f:GetParent() == gf and not f._adMoving then Move(group, rec, f, gf, p, slide) end
         BG.sig[rec.id] = Reading(group, rec)
     end
     BG.dirty[group.id] = nil
@@ -267,7 +268,7 @@ function BG.PlaceMember(rec, f)
     local gf = g and BG.frames[g.id]
     if not gf then return end
     local t = BG.target[rec.id]
-    Put(f, gf, t and t.x or 0, t and t.y or 0)
+    if not f._adMoving then Put(f, gf, t and t.x or 0, t and t.y or 0) end
     BG.Mark(g)
 end
 
@@ -300,6 +301,148 @@ function BG.Shown(entry)
         BG.sig[rec.id] = s
         BG.Mark(g)
     end
+end
+
+-- Dragging a bar on screen with the panel open, as icons drop into a group: the Bar Group
+-- under the bar's centre, the spot it takes in the group's list, and a line where it lands
+-- (green inside its own group, cyan into another). The engine moves it on the drop.
+
+-- the bar's centre in the group frame's units: the two may sit at different scales
+local function InUnits(gf, f, x, y)
+    local fs, gs = f:GetEffectiveScale(), gf:GetEffectiveScale()
+    if not (fs and gs) or gs <= 0 then return x, y end
+    return x * fs / gs, y * fs / gs
+end
+
+-- The spot in `group` for a point relX, relY from its frame's top left (y down), the
+-- dragged bar left out: its index in the group's list and the line's place and size.
+function BG.Slot(group, gf, relX, relY, skipId)
+    local E = Engine()
+    local grow = R(group, "grow") or "down"
+    local column = grow == "down" or grow == "up"
+    local fwd = grow == "down" or grow == "right"
+    local sp = Snap(R(group, "spacing") or 0, group)
+    local pad = Snap(R(group, "padding") or 0, group)
+    local plan = BG.Plan(group, true)
+    local others = {}
+    for _, b in ipairs(NS.Store.BarsOf(group)) do
+        local p = plan[b.id]
+        if b.id ~= skipId and p and p.shown then
+            local w, h = E.BarSize(b)
+            others[#others + 1] = { x = p.x, y = -p.y, w = w, h = h }
+        end
+    end
+    local a = column and relY or relX
+    local index = 1
+    for _, o in ipairs(others) do
+        local mid = column and (o.y + o.h / 2) or (o.x + o.w / 2)
+        if (fwd and mid < a) or (not fwd and mid > a) then index = index + 1 end
+    end
+    -- the line sits in the gap the bar opens: before the bar that will follow it, else
+    -- after the last one; an empty group's at its start
+    local nxt, prv = others[index], others[index - 1]
+    local function Lead(o) return column and o.y or o.x end
+    local function Trail(o) return column and (o.y + o.h) or (o.x + o.w) end
+    local at
+    if fwd then
+        if nxt then at = Lead(nxt) - sp / 2 elseif prv then at = Trail(prv) + sp / 2 else at = pad end
+    else
+        local size = column and gf:GetHeight() or gf:GetWidth()
+        if nxt then at = Trail(nxt) + sp / 2 elseif prv then at = Lead(prv) - sp / 2 else at = size - pad end
+    end
+    local gw, gh = gf:GetWidth() or 0, gf:GetHeight() or 0
+    local drop = { group = group, gf = gf, index = index,
+        same = NS.Store.BarGroupOf(skipId) == group }
+    if column then
+        drop.lx, drop.ly, drop.lw, drop.lh = gw / 2, at, gw + 8, 4
+    else
+        drop.lx, drop.ly, drop.lw, drop.lh = at, gh / 2, 4, gh + 8
+    end
+    return drop
+end
+
+-- The Bar Group the dragged bar f would drop into, or nil: a drawn group of the bar's
+-- own layout whose box (with a 16 margin) holds the bar's centre; a locked layout takes none.
+function BG.DropAt(rec, f)
+    local cx, cy = f:GetCenter()
+    if not (rec and cx) then return nil end
+    local S = NS.Store
+    for gid, gf in pairs(BG.frames) do
+        local g = S.Get(gid)
+        if g and gf:IsShown() and g.layoutId == rec.layoutId and not (S.LayoutLocked and S.LayoutLocked(g)) then
+            local gx, gy = InUnits(gf, f, cx, cy)
+            local l, r, t, b = gf:GetLeft(), gf:GetRight(), gf:GetTop(), gf:GetBottom()
+            if l and gx >= l - 16 and gx <= r + 16 and gy >= b - 16 and gy <= t + 16 then
+                return BG.Slot(g, gf, gx - l, t - gy, rec.id)
+            end
+        end
+    end
+end
+
+function BG.HideDrop()
+    if BG.line then BG.line:Hide() end
+end
+
+function BG.ShowDrop(drop)
+    if not drop then return BG.HideDrop() end
+    local line = BG.line
+    if not line then
+        line = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+        line:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+        line:SetFrameStrata("TOOLTIP")
+        line:SetFrameLevel(9999)
+        BG.line = line
+    end
+    local E = Engine()
+    if E and E.FollowScale then E.FollowScale(line, drop.gf) end
+    line:ClearAllPoints()
+    line:SetSize(drop.lw, drop.lh)
+    line:SetPoint("CENTER", drop.gf, "TOPLEFT", drop.lx, -drop.ly)
+    if drop.same then line:SetBackdropColor(0, 1, 0, 0.9) else line:SetBackdropColor(0, 1, 1, 0.9) end
+    line:Show()
+end
+
+-- the group under the drag: its outline lit, the last one's back at rest
+local function Light(gf)
+    local E = Engine()
+    local was = BG.drag and BG.drag.gf
+    if was and was ~= gf and was._adChrome and E and E.RestGroupEdge then E.RestGroupEdge(was._adChrome.border) end
+    if gf and gf._adChrome then gf._adChrome.border:SetBackdropBorderColor(1, 0.95, 0.3, 1) end
+end
+
+-- One watcher for the bar being dragged (a bar's own scripts stay its own).
+function BG.DragMove()
+    local d = BG.drag
+    if not d then return end
+    local f = d.f
+    if not f._adMoving then return BG.DragStop(f) end
+    local drop = BG.DropAt(NS.Store.Get(f._adRecId), f)
+    Light(drop and drop.gf)
+    d.gf, d.drop = drop and drop.gf, drop
+    BG.ShowDrop(drop)
+end
+
+function BG.DragStart(f)
+    BG.drag = { f = f }
+    local w = BG.watcher
+    if not w then
+        w = CreateFrame("Frame")
+        w:SetScript("OnUpdate", function() BG.DragMove() end)
+        BG.watcher = w
+    end
+    w:Show()
+end
+
+-- The drag ended (or was cut): everything it put on screen goes; returns its drop.
+function BG.DragStop(f)
+    local d = BG.drag
+    if not d or (f and d.f ~= f) then return nil end
+    BG.drag = nil
+    if BG.watcher then BG.watcher:Hide() end
+    BG.HideDrop()
+    local E = Engine()
+    if d.gf and d.gf._adChrome and E and E.RestGroupEdge then E.RestGroupEdge(d.gf._adChrome.border) end
+    return d.drop
 end
 
 -- registered once both hosts exist (they load earlier)

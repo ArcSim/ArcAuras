@@ -13,6 +13,34 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.3.9",
+        intro = "A Trinket Group, trigger copying, charge counts that change color, and bars you can drag into Bar Groups.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Trinket Group",
+                    desc = "A new group shows your two trinket slots and the bag trinkets you pick: click one to wear it, or let it swap in on its own when the worn one is on cooldown." },
+                { title = "Copy a trigger",
+                    desc = "Copy to... on a trigger gives its effects to the icons you tick, and Undo puts them back." },
+                { title = "Color by charges",
+                    desc = "A charge spell's count can now change color with the charges you have." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Drag bars into Bar Groups",
+                    desc = "With the options open, drag a bar onto a Bar Group to put it in, within it to move it, or away to free it." },
+                { title = "Aura length",
+                    desc = "Seconds thresholds now ask for the aura's full length and fill it in from the spell's tooltip." },
+                { title = "Item Finds",
+                    desc = "Behind-the-scenes improvements and Forever's latest item data." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Aura timers",
+                    desc = "An aura icon's time left now uses the same font as a spell icon's." },
+                { title = "Item Finds chat",
+                    desc = "The item sharing channel's lines no longer show in chat windows." },
+            } },
+        },
+    },
+    {
         version = "3.3.8",
         intro = "Combined triggers, glows and sounds for every trigger, and proc glows that keep up with a spell that turns into another.",
         sections = {
@@ -1858,6 +1886,30 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.3.9",
+        intro = "A Trinket Group, trigger copying, charge counts that change color, and bars you can drag into Bar Groups.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Trinket Group",
+                    desc = "A new group shows your two trinket slots and the bag trinkets you pick: click one to wear it, or let it swap in on its own when the worn one is on cooldown." },
+                { title = "Copy a trigger",
+                    desc = "Copy to... on a trigger gives its effects to the icons you tick, and Undo puts them back." },
+                { title = "Color by charges",
+                    desc = "A charge spell's count can now change color with the charges you have." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Drag bars into Bar Groups",
+                    desc = "With the options open, drag a bar onto a Bar Group to put it in, within it to move it, or away to free it." },
+                { title = "Aura length",
+                    desc = "Seconds thresholds now ask for the aura's full length and fill it in from the spell's tooltip." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Aura timers",
+                    desc = "An aura icon's time left now uses the same font as a spell icon's." },
+            } },
+        },
+    },
     {
         version = "3.3.8",
         intro = "Combined triggers, glows and sounds for every trigger, and proc glows that keep up with a spell that turns into another.",

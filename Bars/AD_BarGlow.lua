@@ -912,17 +912,23 @@ function G.Styled(e)
     st.pending = nil
     local n = G.Count(rec)
     st.hasCd, st.combat = false, false
+    -- a bar packed in an Aura Bar Group rides the game's aura groups: its glows ride them too
+    -- (Drivers\AD_AuraBarRows.lua), and the ones with no spot there stay dark
+    local ABR = NS.AuraBarRows
     for k = 1, G.Slots() do
         local kind = (k <= n and G.On(rec, k)) and G.Kind(rec, k) or nil
         local look = kind and G.Look(rec, k) or nil
         if look and look.combat then st.combat = true end
+        local gate = (e.chain and ABR) and ABR.GlowGate(rec, k, kind) or nil
+        if e.chain then kind = nil end
         G.SlotCd(st, e, k, (kind == "cd") and look or nil)
-        if kind == "cd" then st.hasCd = true end
+        if kind == "cd" or gate == "cd" then st.hasCd = true end
         G.SlotRow(st, e, k, (kind == "row") and look or nil, (kind == "row") and select(2, G.Row(rec, k)) or nil)
         G.SlotLane(st, e, k, "up", (kind == "up") and look or nil)
         G.SlotLane(st, e, k, "miss", (kind == "miss") and look or nil)
+        if ABR then ABR.SlotGlow(st, e, k, gate, gate and look or nil) end
     end
-    G.SlotZero(st, e, zero)
+    G.SlotZero(st, e, zero and not e.chain)
     G.SyncEvents()
     G.Visible(e)
 end
@@ -1012,6 +1018,7 @@ function G.Visible(e)
     end
     for k in pairs(st.cd) do G.CdShow(st, k) end
     for k in pairs(st.row) do G.RowShow(st, k) end
+    if st.chain and NS.AuraBarRows then NS.AuraBarRows.GlowAlpha(st) end
 end
 
 -- The bar's cooldown states, from its two hidden cooldowns (CooldownPushState),
@@ -1021,6 +1028,7 @@ function G.CooldownState(e, ready, rech, oncd)
     local st = G.state[e.rec.id]
     if not (st and st.hasCd and st.entry == e) then return end
     for k in pairs(st.cd) do G.CdShow(st, k) end
+    if st.chain and NS.AuraBarRows then NS.AuraBarRows.GlowAlpha(st) end
 end
 
 -- A target, focus, pet or party swap (Drivers\AD_DriverAura.lua): its lanes re-judge.
@@ -1042,6 +1050,7 @@ function G.Release(e)
     local st = G.state[e.rec and e.rec.id]
     if not (st and st.entry == e) then return end
     st.entry, st.hasCd = nil, false
+    if st.chain and NS.AuraBarRows then NS.AuraBarRows.ReleaseGlows(st) end
     for _, kind in ipairs(G.LANE_KINDS) do
         for _, lane in pairs(st[kind]) do
             lane.on = false

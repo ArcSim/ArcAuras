@@ -927,6 +927,7 @@ function Factory.Release(id)
         if NS.TextAnchor then NS.TextAnchor.Release(f) end
         f._adPureGCD = nil   -- pooled frames must not carry GCD presentation
         f._adNoWeapon = nil
+        f._adEnchEarly = nil
         Factory.SetTimed(f, nil)
         f._adTimedDur = nil
         f._adPureWand = nil
@@ -4414,6 +4415,21 @@ local function GlowBlend(host)
 end
 Factory.GlowBlend = GlowBlend
 
+-- The game's sparkle sits on black and only looks right added; blended, its
+-- black square shows, so a sparkle that blends wears our own see-through one.
+local SPARKLE_FLAT = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\AD_Sparkle"
+local function SparkleArt(tex, blend)
+    if blend == "BLEND" then
+        tex:SetTexture(SPARKLE_FLAT)
+        tex:SetTexCoord(0, 1, 0, 1)
+    else
+        tex:SetTexture(SPARKLE)
+        tex:SetTexCoord(SPARKLE_TC[1], SPARKLE_TC[2], SPARKLE_TC[3], SPARKLE_TC[4])
+    end
+    tex:SetBlendMode(blend)
+end
+Factory.SPARKLE_FLAT = SPARKLE_FLAT
+
 -- A loop's length for a flipbook style (ants, proc): a second at the glow's
 -- default speed (ref), shorter as the speed rises.
 local function GlowLoopTime(speed, ref)
@@ -4596,8 +4612,6 @@ local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
             if not it then
                 it = {}
                 it.tex = host:CreateTexture(nil, "OVERLAY", nil, 7)
-                it.tex:SetTexture(SPARKLE)
-                it.tex:SetTexCoord(SPARKLE_TC[1], SPARKLE_TC[2], SPARKLE_TC[3], SPARKLE_TC[4])
                 it.ag = it.tex:CreateAnimationGroup()
                 it.ag:SetLooping("REPEAT")
                 it.path = it.ag:CreateAnimation("Path")
@@ -4609,7 +4623,7 @@ local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
                 list[idx] = it
             end
             it.ag:Stop()
-            it.tex:SetBlendMode(GlowBlend(host))
+            SparkleArt(it.tex, GlowBlend(host))
             local sx, sy = PerimPoint(start, W, H)
             local sz = SPARKLE_SIZES[layer] * scale
             it.tex:SetSize(sz, sz)
@@ -5221,9 +5235,7 @@ function SHAPED.Sparkles(sh, o, n, scale, period, r, g, bl, a, ox, oy, used, ble
         for s = 1, n do
             used = used + 1
             local it = SHAPED.Rider(sh, #o.pts + 1, used)
-            it.tex:SetTexture(SPARKLE)
-            it.tex:SetTexCoord(SPARKLE_TC[1], SPARKLE_TC[2], SPARKLE_TC[3], SPARKLE_TC[4])
-            it.tex:SetBlendMode(blend)
+            SparkleArt(it.tex, blend)
             local sz = SPARKLE_SIZES[layer] * scale
             it.tex:SetSize(sz, sz)
             it.tex:SetVertexColor(r, g, bl, a)
@@ -7239,6 +7251,8 @@ function Factory.UpdateGlow(f, rec, ready)
         and not InCombatLockdown() then
         want = false
     end
+    -- an enchant whose glow waits for the last seconds (DriverEnchant keeps this)
+    if want and rec.kind == "enchant" and f._adEnchEarly then want = false end
     if not want then
         Factory.StopReadyGlow(f)
         return

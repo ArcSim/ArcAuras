@@ -1311,14 +1311,25 @@ local function ApplyStyle(entry)
         t:SetColorTexture(bc[1], bc[2], bc[3], strips and (bc[4] or 1) or 0)
         if k == "top" or k == "bottom" then t:SetHeight(px) else t:SetWidth(px) end
     end
+    -- An edge file's inner part is see-through (a dialog keeps its content
+    -- under it), so the pattern sits mostly outside the bar, in whole pixels,
+    -- and the fill keeps its size.
+    local edgeOut = 0
+    if borderOn and edgeFile then
+        local unit = Px(shell)
+        edgeOut = math.floor((px / unit) * 2 / 3 + 0.5) * unit
+    end
+    entry.edgeOut = edgeOut
     if borderOn and edgeFile then
         local bf = shell.borderF
         if not bf then
             bf = CreateFrame("Frame", nil, shell, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            bf:SetAllPoints(shell)
             bf:EnableMouse(false)
             shell.borderF = bf
         end
+        bf:ClearAllPoints()
+        bf:SetPoint("TOPLEFT", shell, "TOPLEFT", -edgeOut, edgeOut)
+        bf:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", edgeOut, -edgeOut)
         bf:SetFrameLevel(shell.fill:GetFrameLevel() + Bars.LADDER.border)
         if bf.SetBackdrop then
             if bf._adEdge ~= edgeFile or bf._adSize ~= px then
@@ -1335,7 +1346,7 @@ local function ApplyStyle(entry)
 
     -- The fill sits inside the border plus fillInset; in pips style the fill
     -- (the pip host) spans the whole frame.
-    local inset = (borderOn and px or 0)
+    local inset = ((borderOn and not edgeFile) and px or 0)
         + ((pipsOn or ring) and 0 or Px(shell) * (R(rec, "fill", "fillInset") or 0))
     shell.fill:ClearAllPoints()
     shell.fill:SetPoint("TOPLEFT", shell, "TOPLEFT", inset, -inset)
@@ -5421,17 +5432,33 @@ local function AuraPlan(entry)
     -- base button (built at init, so it joins the signature); an edit session
     -- keeps the shell's copies so an absent aura can still be placed.
     entry.chromeOwned = R(rec, "behavior", "hideWhenInactive") == true and not IsEditMode()
+    -- In an Aura Bar Group that packs, the whole bar rides the game's aura group
+    -- buttons (Drivers\AD_AuraBarRows.lua): every piece of it lives on the button.
+    local ABR = NS.AuraBarRows
+    entry.chain = (ABR ~= nil and ABR.On(rec)) or nil
+    if entry.chain then entry.chromeOwned = true end
     Events.Coalesce("adbars_auraunits", function() Bars.SyncAuraUnits() end)
     entry.auraSig = (AuraShape(d))
         .. "|" .. AuraFilter(d) .. "|" .. table.concat(parts, "|") .. (shade and "|sh" or "")
-        .. (entry.chromeOwned and "|own" or "")
+        .. (entry.chromeOwned and "|own" or "") .. (entry.chain and ("|" .. ABR.Sig(rec)) or "")
 end
 
 -- Per layer, pooled: the window the engine button takes and the step overhang
 -- its bar takes. Plain frames, born spanning the fill so an early anchor has a
 -- rect. No clipping anywhere: a clipping ancestor blanks engine buttons, so the
 -- masks clip instead.
-local function AuraLayerHost(entry, i)
+local function AuraLayerHost(entry, i, geo)
+    if geo and geo ~= entry.shell then
+        local gl = geo.layers[i]
+        if gl then return gl end
+        local host = CreateFrame("Frame", nil, geo)
+        host:SetAllPoints(geo.fill)
+        local step = CreateFrame("Frame", nil, geo)
+        step:SetAllPoints(geo.fill)
+        gl = { host = host, stepRect = step }
+        geo.layers[i] = gl
+        return gl
+    end
     entry.auraLayers = entry.auraLayers or {}
     local lay = entry.auraLayers[i]
     if lay then return lay end
@@ -5498,8 +5525,36 @@ local function AuraStyleText(fs, entry, def)
         R(rec, "text", def.outline) or "OUTLINE", R(rec, "text", def.shadow) == true)
     local c = R(rec, "text", def.colour) or { 1, 1, 1, 1 }
     fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
-    PlaceText(fs, entry.shell.overlay, R(rec, "text", def.anchor) or "CENTER",
+    PlaceText(fs, fs._adOverlay or entry.shell.overlay, R(rec, "text", def.anchor) or "CENTER",
         R(rec, "text", def.x), R(rec, "text", def.y))
+end
+
+-- The wired slot of layer i (0 = base) of an aura bar's live composition.
+function Bars.SlotOf(entry, i)
+    local sub = entry.auraSub
+    for _, sl in ipairs(sub and sub.slots or {}) do
+        if sl.i == i then return sl end
+    end
+end
+
+-- A frame of the shell, as its twin on a chain button's mirror A (Drivers\AD_AuraBarRows.lua
+-- ABR.Geo); anything else, or every frame while A is the shell, as it is.
+function Bars.GeoRel(A, sh, rel)
+    if A == sh or rel == nil then return rel end
+    if rel == sh or rel == sh:GetParent() then return A end
+    if rel == sh.fill then return A.fill end
+    if rel == sh.overlay then return A.overlay end
+    return rel
+end
+
+-- dst takes src's points, its shell frames read as the mirror's (from -> to: one more swap)
+function Bars.CopyPoints(dst, src, A, sh, from, to)
+    dst:ClearAllPoints()
+    for i = 1, src:GetNumPoints() do
+        local pt, rel, rp, x, y = src:GetPoint(i)
+        if from ~= nil and rel == from then rel = to else rel = Bars.GeoRel(A, sh, rel) end
+        dst:SetPoint(pt, rel, rp, x, y)
+    end
 end
 
 -- The only writer of a slot's styled properties, from plain sources: at init
@@ -5572,6 +5627,7 @@ end
 -- mirrored, while the button is accessible. The shell's originals go silent.
 local function AuraOwnChromeBuild(entry, b, s)
     local sh = entry.shell
+    local A = s.geo or sh
     local oc = {}
     s.own = oc
     local lvl = b:GetFrameLevel()
@@ -5579,43 +5635,43 @@ local function AuraOwnChromeBuild(entry, b, s)
     local rung = sh.fill:GetFrameLevel() + Bars.LADDER.border
     -- background: the button's own level, under its bar (one level up)
     oc.bgHost = Bars.CreateFrame("Frame", nil, b)
-    oc.bgHost:SetAllPoints(sh)
+    oc.bgHost:SetAllPoints(A)
     oc.bgHost:SetFrameLevel(lvl)
     oc.bg = oc.bgHost:CreateTexture(nil, "BACKGROUND")
-    oc.bg:SetAllPoints(sh)
+    oc.bg:SetAllPoints(A)
     -- a ring's border (a ring builds a new composition, so this one stays one)
     if Bars.RingOn(entry.rec) then oc.ringEdge = Bars.RingEdge(oc.bgHost) end
     -- border strips + the border-style backdrop, on the border rung (under
     -- the glows); the strips take the shell's own corner anchors
     -- (BuildShell's), their thickness follows in the sync
     oc.borderHost = Bars.CreateFrame("Frame", nil, b)
-    oc.borderHost:SetAllPoints(sh)
+    oc.borderHost:SetAllPoints(A)
     oc.borderHost:SetFrameLevel(rung)
     oc.edges = {}
     for _, k in ipairs(EDGE_KEYS) do
         oc.edges[k] = oc.borderHost:CreateTexture(nil, "BORDER")
     end
-    oc.edges.top:SetPoint("TOPLEFT", sh, "TOPLEFT")
-    oc.edges.top:SetPoint("TOPRIGHT", sh, "TOPRIGHT")
-    oc.edges.bottom:SetPoint("BOTTOMLEFT", sh, "BOTTOMLEFT")
-    oc.edges.bottom:SetPoint("BOTTOMRIGHT", sh, "BOTTOMRIGHT")
-    oc.edges.left:SetPoint("TOPLEFT", sh, "TOPLEFT")
-    oc.edges.left:SetPoint("BOTTOMLEFT", sh, "BOTTOMLEFT")
-    oc.edges.right:SetPoint("TOPRIGHT", sh, "TOPRIGHT")
-    oc.edges.right:SetPoint("BOTTOMRIGHT", sh, "BOTTOMRIGHT")
+    oc.edges.top:SetPoint("TOPLEFT", A, "TOPLEFT")
+    oc.edges.top:SetPoint("TOPRIGHT", A, "TOPRIGHT")
+    oc.edges.bottom:SetPoint("BOTTOMLEFT", A, "BOTTOMLEFT")
+    oc.edges.bottom:SetPoint("BOTTOMRIGHT", A, "BOTTOMRIGHT")
+    oc.edges.left:SetPoint("TOPLEFT", A, "TOPLEFT")
+    oc.edges.left:SetPoint("BOTTOMLEFT", A, "BOTTOMLEFT")
+    oc.edges.right:SetPoint("TOPRIGHT", A, "TOPRIGHT")
+    oc.edges.right:SetPoint("BOTTOMRIGHT", A, "BOTTOMRIGHT")
     oc.borderF = Bars.CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    oc.borderF:SetAllPoints(sh)
+    oc.borderF:SetAllPoints(A)
     oc.borderF:SetFrameLevel(rung)
     oc.borderF:EnableMouse(false)
     oc.borderF:Hide()
     -- ticks: one copy per laid mark, anchored over it
     oc.tickHost = Bars.CreateFrame("Frame", nil, b)
-    oc.tickHost:SetAllPoints(sh.overlay)
+    oc.tickHost:SetAllPoints(A.overlay)
     oc.tickHost:SetFrameLevel(ovl)
     oc.ticks = {}
     -- the name, above the engine's own text host
     oc.textHost = Bars.CreateFrame("Frame", nil, b)
-    oc.textHost:SetAllPoints(sh.overlay)
+    oc.textHost:SetAllPoints(A.overlay)
     oc.textHost:SetFrameLevel(ovl + 2)
     oc.name = oc.textHost:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     oc.name:SetWordWrap(false)
@@ -5623,14 +5679,24 @@ local function AuraOwnChromeBuild(entry, b, s)
     local f = entry.iconF
     if f then
         oc.iconHost = Bars.CreateFrame("Frame", nil, b)
-        oc.iconHost:SetAllPoints(f)
         oc.iconHost:SetFrameLevel(ovl)
         oc.icon = oc.iconHost:CreateTexture(nil, "ARTWORK")
-        oc.icon:SetAllPoints(f.tex)
+        if s.geo then
+            -- on a chain button: the icon keeps its place beside the bar
+            Bars.CopyPoints(oc.iconHost, f, s.geo, sh)
+            Bars.CopyPoints(oc.icon, f.tex, s.geo, sh, f, oc.iconHost)
+        else
+            oc.iconHost:SetAllPoints(f)
+            oc.icon:SetAllPoints(f.tex)
+        end
         oc.iconEdges = {}
         for _, k in ipairs(EDGE_KEYS) do
             local t = oc.iconHost:CreateTexture(nil, "OVERLAY")
-            t:SetAllPoints(f.edges[k])
+            if s.geo then
+                Bars.CopyPoints(t, f.edges[k], s.geo, sh, f, oc.iconHost)
+            else
+                t:SetAllPoints(f.edges[k])
+            end
             oc.iconEdges[k] = t
         end
     end
@@ -5651,6 +5717,7 @@ AuraOwnChromeSync = function(entry)
     if not oc then return end
     if not AuraTouchable(s.button) then return end
     local sh, rec = entry.shell, entry.rec
+    local A = s.geo or sh
     -- pinned to a nameplate (secret rect): colours still copy, the sizes and
     -- points copied on the last plain pass stand
     local rectOK = not Bars.RectHidden(sh.fill)
@@ -5658,10 +5725,10 @@ AuraOwnChromeSync = function(entry)
     oc.bg:SetVertexColor(sh.bg:GetVertexColor())
     -- a ring's background sits on the ring, inside its border (ApplyStyle)
     oc.bg:ClearAllPoints()
-    oc.bg:SetAllPoints(entry.ring and sh.fill or sh)
+    oc.bg:SetAllPoints(entry.ring and A.fill or A)
     if oc.ringEdge then
         local re = entry.ringEdge
-        Bars.PlaceRingEdge(oc.ringEdge, sh, sh.fill, rec, re and re.px or 1, re and re.rgba or { 0, 0, 0, 1 }, re ~= nil)
+        Bars.PlaceRingEdge(oc.ringEdge, A, A.fill, rec, re and re.px or 1, re and re.rgba or { 0, 0, 0, 1 }, re ~= nil)
     end
     for _, k in ipairs(EDGE_KEYS) do
         local srcE, t = sh.edges[k], oc.edges[k]
@@ -5677,6 +5744,10 @@ AuraOwnChromeSync = function(entry)
             oc.borderF._adEdge, oc.borderF._adSize = bf._adEdge, bf._adSize
             oc.borderF:SetBackdrop({ edgeFile = bf._adEdge, edgeSize = bf._adSize })
         end
+        local o = entry.edgeOut or 0
+        oc.borderF:ClearAllPoints()
+        oc.borderF:SetPoint("TOPLEFT", A, "TOPLEFT", -o, o)
+        oc.borderF:SetPoint("BOTTOMRIGHT", A, "BOTTOMRIGHT", o, -o)
         oc.borderF:SetBackdropBorderColor(bf:GetBackdropBorderColor())
         oc.borderF:Show()
     else
@@ -5695,7 +5766,7 @@ AuraOwnChromeSync = function(entry)
         if rectOK then
             local p, rel, rp, x, y = srcT:GetPoint(1)
             t:ClearAllPoints()
-            if p then t:SetPoint(p, rel, rp, x, y) end
+            if p then t:SetPoint(p, Bars.GeoRel(A, sh, rel), rp, x, y) end
             t:SetSize(srcT:GetSize())
         end
         -- each copy wears its original's colour (Color each tick)
@@ -5710,7 +5781,7 @@ AuraOwnChromeSync = function(entry)
             R(rec, "text", def.outline) or "OUTLINE", R(rec, "text", def.shadow) == true)
         local c = R(rec, "text", def.colour) or { 1, 1, 1, 1 }
         oc.name:SetTextColor(c[1], c[2], c[3], c[4] or 1)
-        PlaceText(oc.name, sh.overlay, R(rec, "text", def.anchor) or "CENTER",
+        PlaceText(oc.name, A.overlay, R(rec, "text", def.anchor) or "CENTER",
             R(rec, "text", def.x), R(rec, "text", def.y))
         oc.name:SetText(BarCustomName(rec) or rec.name or "")
         oc.name:Show()
@@ -5764,53 +5835,66 @@ local function AuraLayoutLayers(entry)
     local function Snap(v) return math.floor(v / px + 0.5) * px end
     for i, L in ipairs(plan) do
         local lay = AuraLayerHost(entry, i)
-        if L.kind == "shade" then
-            AuraAxisRect(lay.host, fill, 0, len, vertical, rev)
-        elseif L.kind == "tcover" then
-            -- a cover held to the base-coloured cells ends where that step's overlay does
-            AuraAxisRect(lay.host, fill, 0, (L.x1 < 1) and Snap(len * L.x1) or len, vertical, rev)
-            -- the time step: its fill edge crosses the bar origin when the
-            -- time left reaches the band and clears the bar end within
-            -- len / Lg of the aura's life
-            Bars.TimeGateRect(lay.stepRect, fill, len, cross, L.f, vertical, rev)
-        elseif L.kind == "band" then
-            AuraAxisRect(lay.host, fill, Snap(len * L.x0), Snap(len * L.x1), vertical, rev)
-        else
-            local X = Snap(len * L.f)
-            if L.kind == "track" and L.side == "high" then
-                AuraAxisRect(lay.host, fill, X, len, vertical, rev)
+        -- a chain layer's windows ride its own button (Drivers\AD_AuraBarRows.lua),
+        -- written only while the button can be touched
+        local fill = fill
+        if entry.chain then
+            local sl = Bars.SlotOf(entry, i)
+            if sl and sl.geo and AuraTouchable(sl.button) then
+                lay, fill = AuraLayerHost(entry, i, sl.geo), sl.geo.fill
             else
-                AuraAxisRect(lay.host, fill, 0, X, vertical, rev)
+                lay = nil
             end
-            if L.kind == "step" then
-                -- the overhang: Lg long, its origin Lg*f before the bar
-                -- origin, so its fill edge crosses the bar origin at the
-                -- threshold and sweeps the window within X/Lg (0.05%) of
-                -- the aura's life; a stack step crosses it between two
-                -- counts (span windows long, pivot pv)
-                local Lg, back
-                if L.span then
-                    Lg = math.min(AURA_STEP_MAXLEN, math.max(1, X * L.span))
-                    back = Lg * L.pv
+        end
+        if lay then
+            if L.kind == "shade" then
+                AuraAxisRect(lay.host, fill, 0, len, vertical, rev)
+            elseif L.kind == "tcover" then
+                -- a cover held to the base-coloured cells ends where that step's overlay does
+                AuraAxisRect(lay.host, fill, 0, (L.x1 < 1) and Snap(len * L.x1) or len, vertical, rev)
+                -- the time step: its fill edge crosses the bar origin when the
+                -- time left reaches the band and clears the bar end within
+                -- len / Lg of the aura's life
+                Bars.TimeGateRect(lay.stepRect, fill, len, cross, L.f, vertical, rev)
+            elseif L.kind == "band" then
+                AuraAxisRect(lay.host, fill, Snap(len * L.x0), Snap(len * L.x1), vertical, rev)
+            else
+                local X = Snap(len * L.f)
+                if L.kind == "track" and L.side == "high" then
+                    AuraAxisRect(lay.host, fill, X, len, vertical, rev)
                 else
-                    Lg = math.min(AURA_STEP_MAXLEN, math.max(len, X / AURA_STEP_DELTA))
-                    back = Lg * L.f
+                    AuraAxisRect(lay.host, fill, 0, X, vertical, rev)
                 end
-                local sr = lay.stepRect
-                sr:ClearAllPoints()
-                if vertical then
-                    sr:SetSize(cross, Lg)
-                    if rev then
-                        sr:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, back)
+                if L.kind == "step" then
+                    -- the overhang: Lg long, its origin Lg*f before the bar
+                    -- origin, so its fill edge crosses the bar origin at the
+                    -- threshold and sweeps the window within X/Lg (0.05%) of
+                    -- the aura's life; a stack step crosses it between two
+                    -- counts (span windows long, pivot pv)
+                    local Lg, back
+                    if L.span then
+                        Lg = math.min(AURA_STEP_MAXLEN, math.max(1, X * L.span))
+                        back = Lg * L.pv
                     else
-                        sr:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", 0, -back)
+                        Lg = math.min(AURA_STEP_MAXLEN, math.max(len, X / AURA_STEP_DELTA))
+                        back = Lg * L.f
                     end
-                else
-                    sr:SetSize(Lg, cross)
-                    if rev then
-                        sr:SetPoint("TOPRIGHT", fill, "TOPRIGHT", back, 0)
+                    local sr = lay.stepRect
+                    sr:ClearAllPoints()
+                    if vertical then
+                        sr:SetSize(cross, Lg)
+                        if rev then
+                            sr:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, back)
+                        else
+                            sr:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", 0, -back)
+                        end
                     else
-                        sr:SetPoint("TOPLEFT", fill, "TOPLEFT", -back, 0)
+                        sr:SetSize(Lg, cross)
+                        if rev then
+                            sr:SetPoint("TOPRIGHT", fill, "TOPRIGHT", back, 0)
+                        else
+                            sr:SetPoint("TOPLEFT", fill, "TOPLEFT", -back, 0)
+                        end
                     end
                 end
             end
@@ -5928,7 +6012,8 @@ local function AuraBarEnsure(entry)
     local shell = entry.shell
     -- parented to the shell: the holder's alpha (opacity, hide when
     -- inactive, conditions) reaches the engine-drawn fill through it
-    local c = Bars.CreateFrame("AuraContainer", nil, shell, "CustomAuraContainerTemplate")
+    local c = entry.chain and NS.AuraBarRows.Proxy(entry)
+        or Bars.CreateFrame("AuraContainer", nil, shell, "CustomAuraContainerTemplate")
     if not c or type(c.AddAuraSlot) ~= "function" then return false end
     c:SetSize(1, 1)
     c:SetPoint("TOPLEFT", shell, "TOPLEFT", 0, 0)
@@ -5989,7 +6074,8 @@ local function AuraBarEnsure(entry)
         if not e2 then return end
         e2.auraWired = (e2.auraWired or 0) + 1   -- /adbars diag: the engine reached us
         Bars.Trace(e2, "wire slot " .. i)
-        local sh = e2.shell
+        -- a chain bar anchors to a mirror of the shell on its own button
+        local sh = e2.chain and NS.AuraBarRows.Geo(e2, b) or e2.shell
         local L = (i > 0) and plan[i] or nil
         local kind = L and L.kind or "base"
         b:EnableMouse(false)
@@ -6000,17 +6086,23 @@ local function AuraBarEnsure(entry)
         -- The first draw is primed instead (Bars.PrimeAura).
         -- The button's level first: SetFrameLevel on a parent shifts its
         -- children by the delta.
-        local base = sh.fill:GetFrameLevel()
+        local base = e2.shell.fill:GetFrameLevel()
         b:SetFrameLevel(base + 1 + 2 * i)
         -- the button is the layer window: base and shade span the fill,
-        -- every other layer takes its window frame
-        b:ClearAllPoints()
-        if L and kind ~= "shade" then
-            b:SetAllPoints(AuraLayerHost(e2, i).host)
+        -- every other layer takes its window frame. A chain button is placed by
+        -- the game's flow layout, so its window is a frame of its own inside it.
+        local win = b
+        if e2.chain then
+            win = (L and kind ~= "shade") and AuraLayerHost(e2, i, sh).host or sh.fill
         else
-            b:SetAllPoints(sh.fill)
+            b:ClearAllPoints()
+            if L and kind ~= "shade" then
+                b:SetAllPoints(AuraLayerHost(e2, i).host)
+            else
+                b:SetAllPoints(sh.fill)
+            end
         end
-        local s = { i = i, button = b }
+        local s = { i = i, button = b, geo = e2.chain and sh or nil }
 
         local bar = Bars.CreateFrame("StatusBar", nil, b)
         bar:SetFrameLevel(base + 2 + 2 * i)
@@ -6018,9 +6110,9 @@ local function AuraBarEnsure(entry)
         if kind == "track" or (kind == "tcover" and L.x1 >= 1) then
             bar:SetAllPoints(sh.fill)                          -- full length, masked to the window
         elseif kind == "step" then
-            bar:SetAllPoints(AuraLayerHost(e2, i).stepRect)    -- the overhang, masked to [0..X]
+            bar:SetAllPoints(AuraLayerHost(e2, i, sh).stepRect)    -- the overhang, masked to [0..X]
         else
-            bar:SetAllPoints(b)
+            bar:SetAllPoints(win)
         end
         -- The range before any binding: the engine's timer maps onto the bar's
         -- range, and SetMinMaxValues after a timer push drops the timer.
@@ -6050,13 +6142,13 @@ local function AuraBarEnsure(entry)
             if m.SetTexelSnappingBias then m:SetTexelSnappingBias(0) end
             local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
             local rev = R(rec, "fill", "reverseFill") == true
-            local px = Px(sh)
+            local px = Px(e2.shell)
             if kind == "step" then
-                AuraMaskRect(m, b, vertical, rev, "exact", Bars.StepMaskFar(L), px)
+                AuraMaskRect(m, win, vertical, rev, "exact", Bars.StepMaskFar(L), px)
             elseif L.side == "high" then
-                AuraMaskRect(m, b, vertical, rev, "over", "pad", px)
+                AuraMaskRect(m, win, vertical, rev, "over", "pad", px)
             else
-                AuraMaskRect(m, b, vertical, rev, "pad", "over", px)
+                AuraMaskRect(m, win, vertical, rev, "pad", "over", px)
             end
             t:AddMaskTexture(m)
             s.mask = m
@@ -6064,7 +6156,7 @@ local function AuraBarEnsure(entry)
             -- the hidden time step whose fill edge carries the cover's window
             local gate = Bars.CreateFrame("StatusBar", nil, b)
             gate:SetFrameLevel(base + 2 + 2 * i)
-            gate:SetAllPoints(AuraLayerHost(e2, i).stepRect)
+            gate:SetAllPoints(AuraLayerHost(e2, i, sh).stepRect)
             gate:SetMinMaxValues(0, 1)
             gate:SetStatusBarTexture(WHITE)
             gate:SetStatusBarColor(1, 1, 1, 0)
@@ -6127,6 +6219,7 @@ local function AuraBarEnsure(entry)
             if wantDur then
                 local fs = th:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
                 fs:SetWordWrap(false)
+                fs._adOverlay = sh.overlay
                 AuraStyleText(fs, e2, TEXT_DEF_BY_KEY.dur)
                 s.dur = fs
                 b:SetDurationText(fs, durFmt and { textFormatter = durFmt } or {})
@@ -6134,6 +6227,7 @@ local function AuraBarEnsure(entry)
             if wantStk then
                 local fs = th:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
                 fs:SetWordWrap(false)
+                fs._adOverlay = sh.overlay
                 AuraStyleText(fs, e2, TEXT_DEF_BY_KEY.stk)
                 s.stk = fs
                 b:SetApplicationCount(fs, countFmt and { formatter = countFmt } or {})
@@ -6170,6 +6264,7 @@ local function AuraBarEnsure(entry)
     -- engine for a full pass now
     if type(c.UpdateAllAuras) == "function" then c:UpdateAllAuras() end
     if wantUnit ~= "player" then ArmAuraTargetWatch() end
+    if entry.chain then NS.AuraBarRows.Built(entry) end
     sub.needsPrime = true
     Bars.PrimeSoon(entry)
     return true

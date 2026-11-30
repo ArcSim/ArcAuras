@@ -13,6 +13,32 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.0",
+        intro = "An Aura Bar Group that packs your aura bars, layouts in the order you choose, and bar fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Aura Bar Group",
+                    desc = "Add > Group > Aura Bar Group lines up your aura bars and closes the gaps as auras come and go." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Layout order",
+                    desc = "Drag a layout up or down the sidebar to put it where you want, and it stays there on every character." },
+                { title = "Weapon enchant glow",
+                    desc = "A weapon enchant icon's glow can wait until little time is left on the enchant." },
+                { title = "Item Finds",
+                    desc = "Behind-the-scenes improvements and Forever's latest item data." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Bar Groups",
+                    desc = "Dragging a bar onto a Bar Group in the sidebar now puts it in, and dragging it onto its layout takes it out." },
+                { title = "Bar borders",
+                    desc = "A patterned border style on a bar now shows round the bar instead of covering its fill." },
+                { title = "Autocast glow",
+                    desc = "An autocast glow on a Missing look no longer shows dark squares round its sparkles." },
+            } },
+        },
+    },
+    {
         version = "3.3.9",
         intro = "A Trinket Group, trigger copying, charge counts that change color, and bars you can drag into Bar Groups.",
         sections = {
@@ -1886,6 +1912,30 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.0",
+        intro = "An Aura Bar Group that packs your aura bars, layouts in the order you choose, and bar fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Aura Bar Group",
+                    desc = "Add > Group > Aura Bar Group lines up your aura bars and closes the gaps as auras come and go." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Layout order",
+                    desc = "Drag a layout up or down the sidebar to put it where you want, and it stays there on every character." },
+                { title = "Weapon enchant glow",
+                    desc = "A weapon enchant icon's glow can wait until little time is left on the enchant." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Bar Groups",
+                    desc = "Dragging a bar onto a Bar Group in the sidebar now puts it in, and dragging it onto its layout takes it out." },
+                { title = "Bar borders",
+                    desc = "A patterned border style on a bar now shows round the bar instead of covering its fill." },
+                { title = "Autocast glow",
+                    desc = "An autocast glow on a Missing look no longer shows dark squares round its sparkles." },
+            } },
+        },
+    },
     {
         version = "3.3.9",
         intro = "A Trinket Group, trigger copying, charge counts that change color, and bars you can drag into Bar Groups.",

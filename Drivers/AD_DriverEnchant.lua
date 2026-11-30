@@ -229,6 +229,23 @@ function DE.Expiry(a, left)
     end)
 end
 
+-- Glow when little time is left: the glow waits while more than the set
+-- seconds are left, and one re-read lights it when they are reached.
+function DE.GlowWait(a, left)
+    local rec, f = a.rec, a.frame
+    local R = function(k) return Store.Resolve(rec, "states", k) end
+    local secs = tonumber(R("readyGlowTimeSec")) or 60
+    local early = left ~= nil and R("readyGlowWhen") == "time" and left > secs
+    f._adEnchEarly = early or nil
+    a.glowToken = (a.glowToken or 0) + 1
+    if not early then return end
+    local token, id = a.glowToken, rec.id
+    C_Timer.After(math.max(0.1, left - secs + 0.05), function()
+        local live = DE.attached[id]
+        if live and live.glowToken == token then DE.Feed(live) end
+    end)
+end
+
 function DE.Feed(a)
     local rec, f = a.rec, a.frame
     local e = DE.Read(rec)
@@ -249,6 +266,7 @@ function DE.Feed(a)
         f.cooldown:Clear()
         f.stackText:SetText("")
     end
+    DE.GlowWait(a, on and e.left or nil)
     f.icon:SetTexture(Factory.GetTexture(rec))
     -- no weapon in the hand: the icon's No weapon state
     local bare = DE.WeaponIn(rec.driver and rec.driver.hand) == nil

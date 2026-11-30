@@ -234,6 +234,8 @@ function BG.Pack(group)
         BG.sig[rec.id] = Reading(group, rec)
     end
     BG.dirty[group.id] = nil
+    local ABR = NS.AuraBarRows
+    if ABR and group.groupKind == "aurabar" then ABR.Lay(group, gf, editMode) end
 end
 
 -- The group kind: the engine sizes and spots the frame after place().
@@ -449,4 +451,7 @@ end
 if NS.Bars then NS.Bars.ShownHook = BG.Shown end
 if NS.LayoutEngine and NS.LayoutEngine.RegisterGroupKind then
     NS.LayoutEngine.RegisterGroupKind("bar", { place = BG.Place, release = BG.Release })
+    -- the Aura Bar Group: the same frame and editor-time layout; in play its bars pack
+    -- through the game's aura groups (Drivers\AD_AuraBarRows.lua)
+    NS.LayoutEngine.RegisterGroupKind("aurabar", { place = BG.Place, release = BG.Release })
 end

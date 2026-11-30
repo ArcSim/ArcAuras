@@ -28,6 +28,7 @@ BGO.SUG_N = 5
 -- the aura pick's field, worded as the aura icon's in the Add window
 BGO.AURA_IDS = "Aura name or spell IDs"
 BGO.STALE_NOTE = "This spell has no charges: Recharging never lights."
+BGO.PACK_NOTE = "Stays dark while the Aura Bar Group packs; only glows on this bar's aura or a cooldown follow it."
 
 function BGO.Suf(k) return (k > 1) and tostring(k) or "" end
 local function Glow() return NS.Bars and NS.Bars.Glow end
@@ -479,6 +480,25 @@ function BGO.StaleNote(pg, ctx, k, cardVis)
     return row
 end
 
+-- A glow a packed Aura Bar Group cannot carry (Drivers\AD_AuraBarRows.lua ABR.GlowGate):
+-- one line, so a dark glow is never a mystery. Shown with the options open, which is
+-- when the group lays its bars out plainly.
+function BGO.PackNoteWanted(r, k)
+    local Gl, ABR = Glow(), NS.AuraBarRows
+    if not (r and Gl and ABR) or r._adMulti then return false end
+    if NS.Store.Resolve(r, "glows", "barGlow" .. BGO.Suf(k)) ~= true or not ABR.Packs(r) then return false end
+    local kind = Gl.Kind(r, k)
+    return kind ~= nil and ABR.GlowGate(r, k, kind) == nil
+end
+
+function BGO.PackNote(pg, ctx, k, cardVis)
+    local row = NS.AT.RowDesc(pg, BGO.PACK_NOTE, 20, function()
+        return cardVis() and BGO.PackNoteWanted(ctx(), k)
+    end)
+    row._adPack = k
+    return row
+end
+
 -- c: AD_Options' block builders for the bar pane (BarBlock, SubPush,
 -- SectionRows, BarTabVisible).
 function Options.BarGlowRows(pg, ctx, win, c)
@@ -519,6 +539,7 @@ function Options.BarGlowRows(pg, ctx, win, c)
                     BGO.SpellRows(pg, ctx, win, k, cardVis)
                     c.SectionRows(pg, "bar", "glows", ctx, cardVis, { "barGlowWhen" .. suf }, { labels = labels })
                     BGO.StaleNote(pg, ctx, k, cardVis)
+                    BGO.PackNote(pg, ctx, k, cardVis)
                     c.SectionRows(pg, "bar", "glows", ctx, cardVis, rest, { labels = labels })
                 end } })
         if k == 1 then vis1 = vis end

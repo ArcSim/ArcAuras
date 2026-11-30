@@ -341,6 +341,7 @@ local function GroupPill(pill, groupKind)
     if groupKind == "aura" then pill:Set("Aura Group", PURPLE)
     elseif groupKind == "reminder" then pill:Set("Reminder Group", Options.GROUP_COLORS.reminder)
     elseif groupKind == "bar" then pill:Set("Bar Group", YELLOW)
+    elseif groupKind == "aurabar" then pill:Set("Aura Bar Group", PURPLE)
     elseif groupKind == "trinket" then pill:Set("Trinket Group", YELLOW)
     else pill:Set("Icon Group", YELLOW) end
 end
@@ -406,6 +407,7 @@ function Options.RecPillText(rec)
         if rec.groupKind == "aura" then return "Aura Group", PURPLE end
         if rec.groupKind == "reminder" then return "Reminder Group", Options.GROUP_COLORS.reminder end
         if rec.groupKind == "bar" then return "Bar Group", YELLOW end
+        if rec.groupKind == "aurabar" then return "Aura Bar Group", PURPLE end
         if rec.groupKind == "trinket" then return "Trinket Group", YELLOW end
         return "Icon Group", YELLOW
     end
@@ -4474,7 +4476,7 @@ function RailDD.HoverRow()
         if row:IsShown() and row._item and row:IsMouseOver() then
             local k = row._item.kind
             if k == "layout" or k == "group" or k == "bar" or k == "freeicon"
-                or k == "addchild" or k == "groupicon" then
+                or k == "addchild" or k == "groupicon" or k == "groupbar" then
                 return row
             end
         end
@@ -4497,6 +4499,78 @@ function RailDD.NextMemberId(layoutId, id)
     end
 end
 
+-- A dragged layout lands only above or below another layout's row: the top
+-- half above it, the bottom half below it (before the layout after it).
+function RailDD.LayoutTarget(rec, row)
+    local item = row._item
+    if item.kind ~= "layout" or item.rec.id == rec.id then return nil end
+    local _, cy = GetCursorPosition()
+    local es = row:GetEffectiveScale()
+    local top, bottom = row:GetTop(), row:GetBottom()
+    if not (es and es > 0 and top and bottom and top > bottom) then return nil end
+    local list = Store.Layouts()
+    local at, mine
+    for i, l in ipairs(list) do
+        if l.id == item.rec.id then at = i end
+        if l.id == rec.id then mine = i end
+    end
+    if not at then return nil end
+    local beforeId, line, label
+    if (top - cy / es) / (top - bottom) < 0.5 then
+        beforeId, line, label = item.rec.id, "top", AT.Tr("above %s"):format(item.rec.name)
+    else
+        beforeId = list[at + 1] and list[at + 1].id or nil
+        line, label = "bottom", AT.Tr("below %s"):format(item.rec.name)
+    end
+    -- already there: the spot is right before itself or right after it
+    local nextOfMine = mine and list[mine + 1] and list[mine + 1].id or nil
+    if beforeId == rec.id or (mine and nextOfMine == beforeId) then return nil end
+    return { row = row, mode = "layout", beforeId = beforeId, line = line, label = label }
+end
+
+-- A dragged bar and the Bar Groups: anywhere on a Bar Group's row puts it in
+-- (last), above or below one of its bars puts it at that spot, and a grouped
+-- bar over its own layout's row comes out. nil = nothing, false = the usual
+-- layout placement.
+function RailDD.BarTarget(rec, row)
+    local item = row._item
+    local cur = Store.BarGroupOf(rec.id)
+    if item.kind == "group" and Store.IsBarGroup(item.rec) then
+        if cur == item.rec or not Store.BarGroupTakes(item.rec, rec) then return nil end
+        return { row = row, mode = "bargroup", groupId = item.rec.id, label = AT.Tr("into %s"):format(item.rec.name) }
+    end
+    if item.kind == "groupbar" then
+        local g = item.group
+        if item.rec.id == rec.id or not Store.BarGroupTakes(g, rec) then return nil end
+        local _, cy = GetCursorPosition()
+        local es = row:GetEffectiveScale()
+        local top, bottom = row:GetTop(), row:GetBottom()
+        if not (es and es > 0 and top and bottom and top > bottom) then return nil end
+        local upper = (top - cy / es) / (top - bottom) < 0.5
+        -- the spot counted without the dragged bar
+        local list = {}
+        for _, mid in ipairs(g.members or {}) do
+            if mid ~= rec.id then list[#list + 1] = mid end
+        end
+        local at
+        for i, mid in ipairs(list) do
+            if mid == item.rec.id then at = upper and i or i + 1 end
+        end
+        if not at then return nil end
+        if cur == g then
+            for i, mid in ipairs(g.members) do
+                if mid == rec.id and i == at then return nil end
+            end
+        end
+        return { row = row, mode = "bargroup", groupId = g.id, index = at, line = upper and "top" or "bottom",
+            label = AT.Tr(upper and "above %s" or "below %s"):format(item.rec.name) }
+    end
+    if cur and (item.kind == "layout" or item.kind == "addchild") and item.rec.id == rec.layoutId then
+        return { row = row, mode = "barout", label = AT.Tr("Out of %s"):format(cur.name) }
+    end
+    return false
+end
+
 function RailDD.AlreadyThere(rec, layoutId, beforeId)
     if rec.layoutId ~= layoutId or (rec.type == "icon" and rec.groupId) then return false end
     return RailDD.NextMemberId(layoutId, rec.id) == beforeId
@@ -4513,6 +4587,11 @@ function RailDD.Target()
     local item = row._item
     local rec = Store.Get(drag.id)
     if not rec then return nil end
+    if rec.type == "layout" then return RailDD.LayoutTarget(rec, row) end
+    if rec.type == "bar" then
+        local bt = RailDD.BarTarget(rec, row)
+        if bt ~= false then return bt end
+    end
     if item.kind == "layout" then
         if item.rec.id == rec.id then return nil end
         return { row = row, mode = "into", layoutId = item.rec.id, label = AT.Tr("into %s"):format(item.rec.name) }
@@ -4556,7 +4635,8 @@ end
 -- A lit row for into / join, the seam line for before, and the ghost's second
 -- line.
 function RailDD.Paint(t)
-    local hot = t and (t.mode == "into" or t.mode == "join") and t.row or nil
+    local hot = t and (t.mode == "into" or t.mode == "join" or t.mode == "barout"
+        or (t.mode == "bargroup" and not t.line)) and t.row or nil
     for _, row in ipairs(railRows) do
         if row._dropHot and row ~= hot then
             row._dropHot, row._hot = nil, nil
@@ -4684,6 +4764,21 @@ function RailDD.Stop()
     if not (drag and t) then return end
     local rec = Store.Get(drag.id)
     if not rec then return end
+    if t.mode == "layout" then
+        Store.PlaceLayout(rec.id, t.beforeId)
+        return
+    end
+    if t.mode == "bargroup" or t.mode == "barout" then
+        local g = t.groupId and Store.Get(t.groupId)
+        -- a Bar Group holds bars of its own layout: one from elsewhere moves there first
+        if g and rec.layoutId ~= g.layoutId and not Store.MoveToLayout(rec.id, g.layoutId) then return end
+        if not Store.MoveBar(rec.id, t.groupId, t.index) then return end
+        if g then ExpandedSet()[g.id] = true end
+        SelectRecord(rec)
+        return
+    end
+    -- a grouped bar placed among the layout's own rows leaves its Bar Group
+    if rec.type == "bar" and Store.BarGroupOf(rec.id) and t.mode == "before" then Store.MoveBar(rec.id, nil) end
     local wasGroup = rec.groupId
     local wasLayout = (not wasGroup) and rec.layoutId or nil
     if t.mode == "join" then
@@ -5199,7 +5294,7 @@ local function BuildRailList()
         if Hit(m) then return true end
         if m.type == "group" then
             local kids = (m.groupKind == "reminder") and Store.GroupMembers(m)
-                or (m.groupKind == "bar" and Store.BarsOf(m)) or Store.IconsOf(m)
+                or (Store.IsBarGroup(m) and Store.BarsOf(m)) or Store.IconsOf(m)
             for _, ic in ipairs(kids) do
                 if Hit(ic) then return true end
             end
@@ -5236,7 +5331,7 @@ local function BuildRailList()
                     -- rows) and an add row, even while empty.
                     local rem = m.groupKind == "reminder"
                     -- a Bar Group opens to its bars, in its order
-                    local icons = rem and Store.GroupMembers(m) or (m.groupKind == "bar" and Store.BarsOf(m))
+                    local icons = rem and Store.GroupMembers(m) or (Store.IsBarGroup(m) and Store.BarsOf(m))
                         or Store.IconsOf(m)
                     local count = #icons
                     local gopen = expanded[m.id] and true or false
@@ -5548,6 +5643,8 @@ local function RefreshRail()
                 ExpandedSet()[rec.id] = not ExpandedSet()[rec.id] or nil
                 Options.Select("layout", rec.id)
             end)
+            -- dragged up or down the list, the order holds on every character
+            RailDD.Make(row)
         elseif item.kind == "nlhdr" then
             -- Everything below this divider fails its load conditions on this character.
             row.name:SetText(AT.Tr("NOT LOADED  (%d)"):format(item.count or 0))
@@ -6632,7 +6729,7 @@ Options.BuildYield()
         -- the field always reads its first choice: wide enough for it, translated
         local need = math.ceil(Options.TextWidth(AT.Tr("Move to..."), 11)) + 30
         if need > 92 then move:SetWidth(need) end
-        AT.Tooltip(move, "Move to", "Moves this into another layout - or, for an icon, into a group. Position and settings travel with it.")
+        AT.Tooltip(move, "Move to", "Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.")
         Place(move)
     end
     local exp = Btn("Export", 50, "Opens Import / Export with just this ticked and its share string ready to copy.")

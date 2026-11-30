@@ -278,7 +278,8 @@ ET.GLOW_WHEN = {
     active = function(rec)
         if rec.kind == "timer" then return "it is active" end
         if rec.kind == "stance" then return ET.StanceOne(rec) and "you are in it" or "you are in a stance" end
-        return rec.kind == "totem" and "the totem is out" or "the weapon has it"
+        if rec.kind == "totem" then return "the totem is out" end
+        return Store.Resolve(rec, "states", "readyGlowWhen") == "time" and "little time is left" or "the weapon has it"
     end,
     inactive = "it is not active",
     proc = "the proc glow is up",

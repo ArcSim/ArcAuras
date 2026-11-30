@@ -1,5 +1,25 @@
 # Arc Auras
 
+## 3.4.0
+
+An Aura Bar Group that packs your aura bars, layouts in the order you choose, and bar fixes.
+
+### New Features
+
+- **Aura Bar Group** - Add > Group > Aura Bar Group lines up your aura bars and closes the gaps as auras come and go.
+
+### Improvements
+
+- **Layout order** - Drag a layout up or down the sidebar to put it where you want, and it stays there on every character.
+- **Weapon enchant glow** - A weapon enchant icon's glow can wait until little time is left on the enchant.
+- **Item Finds** - Behind-the-scenes improvements and Forever's latest item data.
+
+### Bug Fixes
+
+- **Bar Groups** - Dragging a bar onto a Bar Group in the sidebar now puts it in, and dragging it onto its layout takes it out.
+- **Bar borders** - A patterned border style on a bar now shows round the bar instead of covering its fill.
+- **Autocast glow** - An autocast glow on a Missing look no longer shows dark squares round its sparkles.
+
 ## 3.3.9
 
 A Trinket Group, trigger copying, charge counts that change color, and bars you can drag into Bar Groups.

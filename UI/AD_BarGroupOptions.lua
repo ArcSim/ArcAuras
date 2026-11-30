@@ -15,7 +15,7 @@ BGO.BARS = { "barDir", "barW", "barH" }
 -- a Bar Group's Appearance sub-tabs; every other kind keeps its own
 local prevSecs = Options.GroupSecsFor
 function Options.GroupSecsFor(g, secs)
-    if g and g.groupKind == "bar" then return BGO.SECS end
+    if g and NS.Store.IsBarGroup(g) then return BGO.SECS end
     if prevSecs then return prevSecs(g, secs) end
     return secs
 end
@@ -24,7 +24,7 @@ function Options.BarGroupRows(pg, ctx, tabFn, kit)
     local AT = NS.AT
     local function G()
         local g = ctx()
-        return (g and g.groupKind == "bar") and g or nil
+        return (g and NS.Store.IsBarGroup(g)) and g or nil
     end
     local function Sub(name)
         return function()
@@ -52,7 +52,8 @@ function Options.BarGroupRows(pg, ctx, tabFn, kit)
     kit.PushBar(pg, ctx, "barStack", barsVis, BGO.BARS)
 end
 
--- The Bar Groups a bar can go into: its own layout's, for the bar editor's Move to.
+-- The Bar Groups a bar can go into: its own layout's (an Aura Bar Group takes aura bars),
+-- for the bar editor's Move to.
 function BGO.Targets(bar)
     local Store = NS.Store
     local out = {}
@@ -60,7 +61,7 @@ function BGO.Targets(bar)
     if not lay then return out end
     for _, mid in ipairs(lay.members or {}) do
         local g = Store.Get(mid)
-        if g and g.type == "group" and g.groupKind == "bar" then out[#out + 1] = g end
+        if g and g.type == "group" and Store.BarGroupTakes(g, bar) then out[#out + 1] = g end
     end
     return out
 end

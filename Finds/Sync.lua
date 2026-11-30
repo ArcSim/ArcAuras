@@ -5,8 +5,9 @@ local P = ns.Proto
 -- the engine: no WoW calls, everything through env, so tests can run many copies
 -- env: now(), random(lo, hi), after(seconds, fn), send(dist, target, msg) -> "ok" / "wait" / "fail" / "gone" (offline),
 --      canSend(), me, finds (Finds API), accept(info, sender, done(ok)), onRecorded(e, status, info),
---      stamp() (the clock finds are stamped with), bookmark() / setBookmark(t) (how far this server is caught up),
 --      groups() (optional: the guild and group routes a live find also takes, e.g. { "GUILD", "PARTY" })
+-- The channel carries finds only. What a copy missed while offline comes with the next addon update, whose item data
+-- holds every find shared so far.
 local Engine = {}
 Engine.__index = Engine
 ns.SyncEngine = Engine
@@ -14,20 +15,12 @@ ns.SyncEngine = Engine
 local CHANNEL_GAP = 2.0       -- seconds between channel messages from one copy
 local WHISPER_GAP = 0.3
 local GROUP_GAP = 1.0         -- seconds between guild and group messages from one copy
-local SERVE_LIMIT = 100       -- finds one catch-up page carries
-local WHISPER_ROOM = SERVE_LIMIT * 2
-local PAGE_GAP = 3            -- seconds before asking for the next page
-local PAGE_WAIT = 40          -- seconds a next-page ask waits for an answer before the run counts as done
-local OVERLAP = 3600          -- a catch-up reaches an hour back from the bookmark, for finds recorded around it
+local WHISPER_ROOM = 100      -- whispers waiting at once: "where" answers (WHERE_MAX askers, NEWS_MAX + 1 each) and pings
 local SENDER_WINDOW = 300
 local HEARD_FRESH = 120       -- seconds after a player's copy last spoke that the player may still be whispered
 local SENDER_MAX = 40         -- finds new to this copy heard from one sender per window; the rest of that window goes unheard
 local SEND_MAX = 30           -- finds this copy sends per window, well under what the others hear (SENDER_MAX)
 local BAD_MAX = 5             -- broken messages before a sender is muted
-local ASK_MAX = 6             -- fresh catch-up asks answered for one sender per SENDER_WINDOW
-local QUIET_GAP = 600         -- a find announced this long after the last word from another copy may have reached nobody
-local RESEND_MAX = 20         -- such finds sent again per SENDER_WINDOW, live finds included, well under SENDER_MAX
-local RESEND_WAIT = 30        -- seconds before they go, so a newcomer's catch-up comes first
 local ANNOUNCE_SPREAD = 3     -- seconds a find may wait before this copy announces it
 local PING_SPREAD = 20        -- seconds a ping's answer may wait, so a channel's answers spread out
 local PING_GAP = 600
@@ -38,8 +31,7 @@ local NEWS_MAX = 3            -- channel events one answer carries
 
 function Engine.New(env)
     local e = setmetatable({ env = env, chanQ = {}, whisQ = {}, grpQ = {}, pumping = false, nextChan = 0, nextWhis = 0, nextGrp = 0,
-        senders = {}, muted = {}, serving = {}, announced = {}, helloSent = false, lastHeard = nil, helped = {}, unreachable = {},
-        heard = {}, round = { claims = {}, bestCount = -1 }, pageAfter = 0, sent = {} }, Engine)
+        senders = {}, muted = {}, announced = {}, lastHeard = nil, unreachable = {}, heard = {}, sent = {} }, Engine)
     return e
 end
 
@@ -107,7 +99,6 @@ function Engine:Pump()
             if now >= self.nextWhis then
                 local m = self.whisQ[1]
                 local r = env.send("WHISPER", m.to, m.msg)
-                self.whisperedAt = now
                 if r == "gone" then
                     self:Unreachable(m.to)
                 elseif r == "ok" or r == "fail" then
@@ -169,8 +160,8 @@ function Engine:QueueWhisper(to, msg)
     self:Pump()
 end
 
--- the server says this player is not online: the rest of their page is dropped and nothing more is whispered to them
--- this session
+-- the server says this player is not online: what still waits for them is dropped and nothing more is whispered to
+-- them this session
 function Engine:Unreachable(to)
     self.unreachable[to] = true
     DropWhispers(self.whisQ, to)
@@ -181,55 +172,37 @@ end
 function Engine:Announce(rec, fresh)
     if self.announced[rec.id] then return end
     self.announced[rec.id] = true
-    -- no other copy has spoken lately, so maybe none is online: the find goes out again once one speaks (saved on the
-    -- find, so a logout in between keeps it)
     local env = self.env
-    if not self.heardAt or env.now() - self.heardAt > QUIET_GAP then
-        rec.uh = true
-        if self.unheard then self.unheard = self.unheard + 1 end
-    end
     -- a raid sees the same loot on every copy at once: each waits a moment and stays quiet when two other players have
-    -- reported the item meanwhile (everyone listening then holds it, confirmed), or when a catch-up said it is
-    -- confirmed (an old item said to be changed still needs real reports)
+    -- reported the item meanwhile (everyone listening then holds it, confirmed), or when the find is saved as confirmed
+    -- (an old item said to be changed still needs real reports)
     env.after(env.random(0, ANNOUNCE_SPREAD * 1000) / 1000, function()
-        if (rec.cf and not rec.pend) or (env.finds.OthersReporting and env.finds.OthersReporting(rec, env.me) >= 2) then
-            if rec.uh then
-                rec.uh = nil
-                if self.unheard then self.unheard = math.max(0, self.unheard - 1) end
-            end
-            return
-        end
-        self:SendFind(rec, true, fresh)
+        if (rec.cf and not rec.pend) or (env.finds.OthersReporting and env.finds.OthersReporting(rec, env.me) >= 2) then return end
+        self:SendFind(rec, fresh)
     end)
 end
 
 -- a find on the channel, counted: past SEND_MAX in a window it waits for room (Hold), so the copies hearing it never
--- cut this one off. A live find also goes to the player's guild and group, so they get it wherever the channel does
--- not reach
-function Engine:SendFind(rec, live, fresh)
+-- cut this one off. It also goes to the player's guild and group, so they get it wherever the channel does not reach
+function Engine:SendFind(rec, fresh)
     local now, sent = self.env.now(), self.sent
     while sent[1] and now - sent[1] > SENDER_WINDOW do table.remove(sent, 1) end
-    if #sent >= SEND_MAX then return self:Hold(rec, live, fresh) end
+    if #sent >= SEND_MAX then return self:Hold(rec, fresh) end
     sent[#sent + 1] = now
     local msg = P.EncodeFind(rec)
     self:QueueChannel(msg)
-    if live and self.env.groups then
+    if self.env.groups then
         for _, dist in ipairs(self.env.groups()) do self:QueueGroup(dist, msg) end
     end
 end
 
--- a find waiting for room: new finds go ahead of repeats. A new one is also marked unheard (saved on the find), so a
--- logout before its turn sends it with the next session's resend
-function Engine:Hold(rec, live, fresh)
+-- a find waiting for room: new finds go ahead of repeats
+function Engine:Hold(rec, fresh)
     local h = self.held or { fresh = {}, again = {}, ids = {} }
     self.held = h
-    if fresh and not rec.uh then
-        rec.uh = true
-        if self.unheard then self.unheard = self.unheard + 1 end
-    end
     if not h.ids[rec.id] then
         h.ids[rec.id] = true
-        table.insert(fresh and h.fresh or h.again, { rec = rec, live = live, fresh = fresh })
+        table.insert(fresh and h.fresh or h.again, { rec = rec, fresh = fresh })
     end
     self:DrainSoon()
 end
@@ -256,146 +229,11 @@ function Engine:Drain()
         if not m then break end
         local rec = m.rec
         h.ids[rec.id] = nil
-        if rec.uh then
-            rec.uh = nil
-            if self.unheard then self.unheard = math.max(0, self.unheard - 1) end
-        end
-        -- two other players reported it while it waited, or a catch-up called it confirmed: nobody needs it any more
+        -- two other players reported it while it waited, or it is saved as confirmed: nobody needs it any more
         local done = (rec.cf and not rec.pend) or (env.finds.OthersReporting and env.finds.OthersReporting(rec, env.me) >= 2)
-        if not done then self:SendFind(rec, m.live, m.fresh) end
+        if not done then self:SendFind(rec, m.fresh) end
     end
     if #h.fresh + #h.again > 0 then self:DrainSoon() end
-end
-
--- another copy spoke. A hello comes from a copy that just logged in or pressed Refresh, and right after this copy's
--- own login any copy online may have come while it was away: either may lack the finds that went out to nobody
-function Engine:Heard(hello)
-    self.heardAt = self.env.now()
-    if hello or self.justIn then
-        self.justIn = nil
-        if self.unheard ~= 0 then self:ResendSoon(RESEND_WAIT) end
-    end
-end
-
-function Engine:ResendSoon(wait)
-    if self.resendDue then return end
-    self.resendDue = true
-    self.env.after(wait, function()
-        self.resendDue = nil
-        self:Resend()
-    end)
-end
-
--- the unheard finds again on the channel, a window's worth at a time. It waits while this copy serves a catch-up (a
--- served find has reached its asker) and keeps room in the channel queue for live lines
-function Engine:Resend()
-    local env = self.env
-    if self.resending or not env.finds.Unheard or not env.canSend() then return end
-    local now, sent = env.now(), self.sent
-    if #self.whisQ > 0 or next(self.serving) or (self.whisperedAt and now - self.whisperedAt < RESEND_WAIT) then
-        self:ResendSoon(10)
-        return
-    end
-    while sent[1] and now - sent[1] > SENDER_WINDOW do table.remove(sent, 1) end
-    local room = math.min(RESEND_MAX - #sent, 30 - 5 - #self.chanQ)
-    if room <= 0 then
-        self:ResendSoon(60)
-        return
-    end
-    local list, left = env.finds.Unheard(room)
-    self.unheard = left
-    if #list == 0 then return end
-    self.resending = true
-    for _, rec in ipairs(list) do
-        rec.uh = nil
-        self:SendFind(rec, false, true)
-    end
-    env.after(SENDER_WINDOW, function()
-        self.resending = false
-        if self.unheard ~= 0 and self.heardAt and env.now() - self.heardAt <= QUIET_GAP then self:Resend() end
-    end)
-end
-
--- asks this server's copies for the finds changed since its bookmark (a day's overlap), one page at a time
-function Engine:SayHello()
-    if self.helloSent then return end
-    self.helloSent = true
-    local env = self.env
-    self.lastHello = env.now()
-    -- a run of pages starts here: its time becomes the bookmark once the last page is in
-    if self.pageAfter == 0 then self.runStamp = env.stamp and env.stamp() or 0 end
-    local since = 0
-    if not self.everything then
-        local mark = env.bookmark and env.bookmark()
-        since = mark and math.max(0, mark - OVERLAP) or 0
-    end
-    local count, sum = env.finds.Summary()
-    -- each ask elects its own server: claims for an earlier ask no longer steer the pages
-    self.round = { claims = {}, bestCount = -1 }
-    self:QueueChannel(P.EncodeHello(count, sum, since, self.pageAfter))
-    -- an ask for a next page nobody answers means the last page was the end
-    if self.pageAfter > 0 then
-        local token = {}
-        self.waiting = token
-        env.after(PAGE_WAIT, function()
-            if self.waiting == token then self:RunDone() end
-        end)
-    end
-end
-
--- the last page is in: this server is caught up to when the run began
-function Engine:RunDone()
-    self.pageAfter, self.everything, self.waiting = 0, nil, nil
-    self.caughtUp = true
-    if self.env.setBookmark then self.env.setBookmark(self.runStamp or 0) end
-end
-
--- the developer's button: every find this server's copies hold, from the start, whatever the bookmark says
-function Engine:CollectAll()
-    self.everything, self.pageAfter, self.waiting = true, 0, nil
-    self.helloSent = false
-    self:SayHello()
-end
-
--- a player's Refresh: hello again, so copies holding finds this one lacks send them; at most once a minute
-function Engine:AskAgain()
-    if self.lastHello and self.env.now() - self.lastHello < 60 then return false end
-    self.helloSent = false
-    self:SayHello()
-    return true
-end
-
-function Engine:OnLogin()
-    local env = self.env
-    self.justIn = true
-    env.after(env.random(15, 60), function() self:SayHello() end)
-end
-
-function Engine:Serve(requester, since, after, holding)
-    local env = self.env
-    self.serving[requester] = nil
-    local page = env.finds.Since(since, after, SERVE_LIMIT)
-    -- a copy too busy to whisper the whole page leaves the asker to another copy, so no page arrives in part
-    if #page == 0 or #self.whisQ + #page + 4 > WHISPER_ROOM then return end
-    -- "I have it" goes out at once, ahead of anything queued, so the other copies stand down in time
-    local claim = P.EncodeServing(requester, holding)
-    if not env.canSend() or env.send("CHANNEL", nil, claim) ~= "ok" then
-        table.insert(self.chanQ, 1, claim)
-        self:Pump()
-    end
-    local known = {}
-    for _, rec in ipairs(page) do
-        -- an unheard find reaches this asker now
-        if rec.uh then
-            rec.uh = nil
-            if self.unheard then self.unheard = math.max(0, self.unheard - 1) end
-        end
-        self:QueueWhisper(requester, P.EncodeFind(rec))
-        -- a page carries no reporters, so the asker would report these again on seeing them: it is told which are confirmed
-        if not rec.pend and (rec.cf or (env.finds.Confirmed and env.finds.Confirmed(rec))) then known[#known + 1] = rec.id end
-    end
-    for _, m in ipairs(P.EncodeKnown(known)) do self:QueueWhisper(requester, m) end
-    self:QueueWhisper(requester, P.EncodeEnd(#page, page[#page].id))
 end
 
 -- the same find sent as an addon message and as a chat line: the two routes may name the sender differently, so a
@@ -466,121 +304,48 @@ function Engine:Receive(msg, dist, sender, via)
     if env.banned and env.banned(sender) then return end
     self.heard[sender] = env.now()
     local kind = P.Kind(msg)
-    -- the guild and the group carry live finds, the guild also the channel news; asks, claims and pages stay on the
-    -- channel and whispers
+    -- the guild and the group carry live finds, the guild also the channel news; a whisper carries only the answers to
+    -- this copy's own "where" ask and to a ping
     if dist ~= "CHANNEL" and dist ~= "WHISPER" and kind ~= "F" and not (dist == "GUILD" and (kind == "R" or kind == "W")) then return end
     local b = Bucket(self, sender)
     if kind == "F" then
+        -- a whispered find is an older version's catch-up page: finds are taken first-hand only
+        if dist == "WHISPER" then return end
         local info = P.DecodeFind(msg)
         if not info then return Bad(self, b, sender, msg, via) end
-        self:Heard()
-        -- a find heard on the channel, the guild or the group is a first-hand report; a whispered one is a catch-up
-        -- copy. The same report on two of them counts and records once
-        local firstHand = dist ~= "WHISPER"
-        if firstHand then
-            b.heard = b.heard or {}
-            if b.heard[msg] then return end
-            b.heard[msg] = true
-            if SeenText(self, msg, via) then return end
-        end
-        -- pages are expected from a copy that served this one lately, and from any copy soon after this one asked: a
-        -- claim goes out as a chat line that waits for a key press, so several copies may serve one ask unheard
-        local now, served, asked = env.now(), self.helped[sender], self.lastHello
-        local expected = (served and now - served < SENDER_WINDOW) or (asked and now - asked < SENDER_WINDOW)
+        -- the same report on the channel, the guild and the group counts and records once
+        b.heard = b.heard or {}
+        if b.heard[msg] then return end
+        b.heard[msg] = true
+        if SeenText(self, msg, via) then return end
         -- only finds that teach this copy something count: a vendor list or a bag of items it already holds costs the
         -- sender nothing. Past the cap the rest of the window goes unheard and the sender is heard again in the next one;
         -- fakes are harmless anyway
-        if not (dist == "WHISPER" and expected) then
-            if b.finds > SENDER_MAX then return end
-            if not env.finds.Adds or env.finds.Adds({ id = info.id, fp = info.fp, src = info.src, reporter = firstHand and sender or nil }) then
-                b.finds = b.finds + 1
-                if b.finds > SENDER_MAX then
-                    if env.report then env.report("capped", sender, b.finds .. " finds this copy lacked, within 5 minutes") end
-                    return
-                end
+        if b.finds > SENDER_MAX then return end
+        if not env.finds.Adds or env.finds.Adds({ id = info.id, fp = info.fp, src = info.src, reporter = sender }) then
+            b.finds = b.finds + 1
+            if b.finds > SENDER_MAX then
+                if env.report then env.report("capped", sender, b.finds .. " finds this copy lacked, within 5 minutes") end
+                return
             end
         end
         self.lastHeard = env.now()
         -- the server names the sender and nothing else in a message can be trusted: a credit stands only when it names
-        -- the sender (a finder reporting or serving its own find). Forever names a sender "First Surname" while the
-        -- credit carries the first name
+        -- the sender (a finder reporting its own find). Forever names a sender "First Surname" while the credit carries
+        -- the first name
         local base = sender:match("^[^-]+") or sender
         if info.by and info.by ~= base and info.by ~= base:match("^(%S+)%s") then info.by = nil end
         env.accept(info, sender, function(ok)
             if not ok then return end
             info.fromNet = true
-            info.reporter = firstHand and sender or nil
-            -- a catch-up copy is old news: it fills the feed and the database but never pops up
-            info.quiet = not firstHand or nil
+            info.reporter = sender
             local status, rec = env.finds.Record(info)
-            if rec and self.knownSoon and self.knownSoon[info.id] then
-                rec.cf = true
-                self.knownSoon[info.id] = nil
-            end
             if status and env.onRecorded then env.onRecorded(rec, status, info) end
         end)
-    elseif kind == "H" then
-        local count, sum, since, after = P.DecodeHello(msg)
-        if not count then return Bad(self, b, sender, msg, via) end
-        -- a fresh ask comes at login and at most once a minute from Refresh; past ASK_MAX in a window more asks go
-        -- unanswered, without a mute (a player reloading a lot is no troublemaker; a page run's next asks carry a cursor
-        -- and are not counted)
-        if (after or 0) == 0 then
-            b.asks = (b.asks or 0) + 1
-            if b.asks > ASK_MAX then return end
-        end
-        self:Heard(true)
-        local myCount, mySum = env.finds.Summary()
-        if myCount == count and mySum == sum then return end
-        local holding = env.finds.CountSince(since, after)
-        if holding == 0 or self.serving[sender] then return end
-        -- many copies hear the same hello: each waits a random moment and stands down when a copy holding about as much
-        -- answers first, so a much bigger holder still answers after a small one (the asker follows the biggest); the
-        -- more copies around, the longer the spread, so two equal holders rarely answer at once
-        local peers = 0
-        for _ in pairs(self.senders) do peers = peers + 1 end
-        local spread = math.min(20, 4 + math.floor(peers / 4))
-        local token = {}
-        self.serving[sender] = { token = token, holding = holding }
-        env.after(1 + env.random(0, spread * 1000) / 1000, function()
-            local mine = self.serving[sender]
-            if not mine or mine.token ~= token then return end
-            self:Serve(sender, since, after, holding)
-        end)
-    elseif kind == "Y" then
-        local target, count = P.DecodeServing(msg)
-        if not target then return Bad(self, b, sender, msg, via) end
-        self:Heard()
-        local mine = self.serving[target]
-        -- a claim near this copy's own holding settles it; a much smaller one does not
-        if mine and count >= mine.holding - math.max(5, math.floor(mine.holding / 10)) then self.serving[target] = nil end
-        if target == env.me or (env.isMe and env.isMe(target)) then
-            self.lastHeard = env.now()
-            self.helped[sender] = env.now()
-            self.waiting = nil
-            local round = self.round
-            round.claims[sender] = true
-            if count > round.bestCount then round.best, round.bestCount = sender, count end
-        end
-    elseif kind == "E" then
-        local n, last = P.DecodeEnd(msg)
-        if not n or dist ~= "WHISPER" then return Bad(self, b, sender, msg, via) end
-        self:Heard()
-        -- only the biggest holder that claimed this ask steers the pages; late or smaller pages only add finds
-        local round = self.round
-        if not round.claims[sender] then return end
-        round.claims[sender] = nil
-        if round.best ~= sender then return end
-        if n >= SERVE_LIMIT then
-            -- a full page: the next one starts after its last item
-            self.pageAfter = last
-            env.after(PAGE_GAP, function()
-                self.helloSent = false
-                self:SayHello()
-            end)
-        else
-            self:RunDone()
-        end
+    elseif kind == "H" or kind == "Y" or kind == "E" or kind == "K" then
+        -- an older version's login ask, catch-up claim, page end or confirmed list: nobody answers it, and it never
+        -- counts as junk
+        return
     elseif kind == "Q" then
         local token = P.DecodePing(msg)
         if not token then return Bad(self, b, sender, msg, via) end
@@ -589,17 +354,6 @@ function Engine:Receive(msg, dist, sender, via)
         local token, heard, host, version = P.DecodeAnswer(msg)
         if not token then return Bad(self, b, sender, msg, via) end
         if env.onAnswer then env.onAnswer(sender, token, heard, host, version, dist, via) end
-    elseif kind == "K" then
-        local ids = P.DecodeKnown(msg)
-        if not ids then return Bad(self, b, sender, msg, via) end
-        -- taken like the pages it follows: by whisper, from a copy that served this one or soon after this one asked
-        local now, served, asked = env.now(), self.helped[sender], self.lastHello
-        if dist ~= "WHISPER" or not ((served and now - served < SENDER_WINDOW) or (asked and now - asked < SENDER_WINDOW)) then return end
-        self.knownSoon = self.knownSoon or {}
-        for _, id in ipairs(ids) do
-            local rec = env.finds.Get and env.finds.Get(id)
-            if rec then rec.cf = true else self.knownSoon[id] = true end
-        end
     elseif kind == "R" then
         local newest = P.DecodeWhere(msg)
         if not newest then return Bad(self, b, sender, msg, via) end
@@ -869,17 +623,7 @@ function Hop()
     joinTries = 0
     S.state = "starting"
     ns.Signal("SyncState")
-    C_Timer.After(1, function()
-        Join()
-        -- a copy not caught up yet asks again on the new channel; the others already hold what it holds
-        if engine and not engine.caughtUp then
-            C_Timer.After(math.random(5, 30), function()
-                if S.state ~= "on" then return end
-                engine.helloSent = false
-                engine:SayHello()
-            end)
-        end
-    end)
+    C_Timer.After(1, Join)
 end
 
 -- notices about the channel in use: only its owner or a moderator can do these, and copies never do
@@ -1418,30 +1162,14 @@ function S.LastHeard()
     return engine and engine.lastHeard
 end
 
--- the feed's Refresh: false while sharing is off or the last hello is under a minute old
-function S.AskAgain()
-    if not engine or S.state ~= "on" then return false end
-    return engine:AskAgain()
-end
-
 function S.Engine()
     return engine
 end
 
--- the developer build's button: pull every find this server's copies hold
-function S.CollectAll()
-    if not engine or S.state ~= "on" then return false end
-    engine:CollectAll()
-    return true
-end
-
--- how far this copy is caught up, per server (each server has its own channel and its own finds)
-local function ServerKey()
-    return (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or "?"
-end
-
 ns.Listen("DBReady", function()
     if C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(P.PREFIX) end
+    -- how far each server was caught up, from when copies pulled each other's finds at login
+    if ns.db then ns.db.sync = nil end
     engine = Engine.New({
         now = GetTime,
         random = function(lo, hi) return math.random(lo, hi) end,
@@ -1454,12 +1182,6 @@ ns.Listen("DBReady", function()
         finds = ns.Finds,
         accept = Accept,
         onRecorded = function(rec, status, info) ns.Signal("NetFind", rec, status, info) end,
-        stamp = ns.Now,
-        bookmark = function() return ns.db.sync and ns.db.sync[ServerKey()] end,
-        setBookmark = function(t)
-            ns.db.sync = ns.db.sync or {}
-            ns.db.sync[ServerKey()] = t
-        end,
         banned = Banned,
         report = function(kind, sender, why)
             if kind == "capped" then
@@ -1508,10 +1230,7 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
         end
         Join()
         WatchPresses()
-        if engine then
-            engine.env.me = Me()
-            engine:OnLogin()
-        end
+        if engine then engine.env.me = Me() end
     end)
 end)
 

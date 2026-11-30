@@ -1281,10 +1281,11 @@ function Store.Normalize()
         if rec.members then
             local clean = {}
             -- a Bar Group lists bars of its own layout, each once
-            local bars, seen = rec.type == "group" and rec.groupKind == "bar", {}
+            local bars, seen = rec.type == "group" and Store.IsBarGroup(rec), {}
             for _, mid in ipairs(rec.members) do
                 local m = DB.records[mid]
-                if m and not (bars and (m.type ~= "bar" or m.layoutId ~= rec.layoutId or seen[mid])) then
+                if m and not (bars and (m.type ~= "bar" or m.layoutId ~= rec.layoutId or seen[mid]
+                    or not Store.BarGroupTakes(rec, m))) then
                     seen[mid] = true
                     clean[#clean + 1] = mid
                 end
@@ -1797,6 +1798,18 @@ function Store.KeepDynReadings(rec, readings)
     end
 end
 
+-- A group that lines bars up: the Bar Group, or the Aura Bar Group (aura bars
+-- only, packed by the game's own aura groups: Drivers\AD_AuraBarRows.lua).
+function Store.IsBarGroup(g)
+    return g ~= nil and (g.groupKind == "bar" or g.groupKind == "aurabar")
+end
+
+-- Whether a bar can go into this bar group: an Aura Bar Group takes aura bars only.
+function Store.BarGroupTakes(g, bar)
+    if not (Store.IsBarGroup(g) and bar and bar.type == "bar") then return false end
+    return g.groupKind ~= "aurabar" or bar.barKind == "aura"
+end
+
 -- The Bar Group each bar sits in ([barId] = group), rebuilt after any change
 -- to the tree. Bars stay on their layout; the group lists them in its order.
 local barGroupOf
@@ -1804,7 +1817,7 @@ function Store.BarGroupOf(barId)
     if not barGroupOf then
         barGroupOf = {}
         for _, g in pairs(DB.records) do
-            if g.type == "group" and g.groupKind == "bar" and type(g.members) == "table" then
+            if g.type == "group" and Store.IsBarGroup(g) and type(g.members) == "table" then
                 for _, mid in ipairs(g.members) do barGroupOf[mid] = g end
             end
         end
@@ -4713,7 +4726,8 @@ function Store.NewGroup(layoutId, name, groupKind)
     local layout = Store.Get(layoutId)
     if not layout or layout.type ~= "layout" then return nil end
     local id = NewId()
-    local kind = (groupKind == "aura" or groupKind == "reminder" or groupKind == "bar" or groupKind == "trinket")
+    local kind = (groupKind == "aura" or groupKind == "reminder" or groupKind == "bar" or groupKind == "aurabar"
+        or groupKind == "trinket")
         and groupKind or "cooldown"
     local sx, sy
     if kind == "reminder" then
@@ -4733,7 +4747,7 @@ function Store.NewGroup(layoutId, name, groupKind)
     -- v1's pulse window sat over the rest of the UI
     if kind == "reminder" then TemplateSet(rec, "frame", "strata", "HIGH") end
     -- a Bar Group is made to pack its bars
-    if kind == "bar" then TemplateSet(rec, "barStack", "closeGaps", true) end
+    if kind == "bar" or kind == "aurabar" then TemplateSet(rec, "barStack", "closeGaps", true) end
     layout.members[#layout.members + 1] = id
     Store.Dirty("tree")
     return rec
@@ -4754,7 +4768,7 @@ end
 function Store.GroupTakes(group, kind)
     if not group then return false end
     if group.groupKind == "aura" then return kind == "aura" and not Store.ShowsAll(group) end
-    if group.groupKind == "reminder" or group.groupKind == "bar" or group.groupKind == "trinket" then return false end
+    if group.groupKind == "reminder" or Store.IsBarGroup(group) or group.groupKind == "trinket" then return false end
     return true
 end
 
@@ -6106,7 +6120,7 @@ function Store.Delete(id, packDrop)
         end
     elseif rec.type == "group" then
         -- a Bar Group's bars stay on the layout, free
-        if rec.groupKind ~= "bar" then
+        if not Store.IsBarGroup(rec) then
             for _, iid in ipairs(rec.members or {}) do
                 DB.records[iid] = nil
             end
@@ -6141,8 +6155,8 @@ function Store.MoveBar(barId, groupId, index)
     local rec = Store.Get(barId)
     if not rec or rec.type ~= "bar" then return false end
     local dest = groupId and Store.Get(groupId)
-    if groupId and not (dest and dest.type == "group" and dest.groupKind == "bar"
-        and dest.layoutId == rec.layoutId) then return false end
+    if groupId and not (dest and dest.type == "group" and Store.IsBarGroup(dest)
+        and dest.layoutId == rec.layoutId and Store.BarGroupTakes(dest, rec)) then return false end
     local from = Store.BarGroupOf(barId)
     if from then removeFrom(from.members, barId) end
     if dest then
@@ -6412,7 +6426,7 @@ function Store.Duplicate(id)
         -- a Bar Group's copy lists the copies of its bars
         for _, mid in ipairs(rec.members or {}) do
             local child = DB.records[mid]
-            local cc = child and child.groupKind == "bar" and DB.records[map[mid]]
+            local cc = child and Store.IsBarGroup(child) and DB.records[map[mid]]
             if cc then
                 cc.members = {}
                 for _, bid in ipairs(child.members or {}) do
@@ -6424,7 +6438,7 @@ function Store.Duplicate(id)
         local layout = Store.Get(rec.layoutId)
         if not layout then return nil end
         copy.pos = Nudge(rec.pos, 24, -24)
-        if rec.groupKind == "bar" then
+        if Store.IsBarGroup(rec) then
             -- a Bar Group's bars are copied onto the layout with it
             copy.members = {}
             for _, bid in ipairs(rec.members or {}) do
@@ -6781,13 +6795,56 @@ end
 
 -- Queries
 
+-- Layouts in the account's order (DB.layoutOrder, set by dragging them in the
+-- sidebar); a layout the order does not name yet comes after, oldest first.
 function Store.Layouts()
     local out = {}
     for _, rec in pairs(DB.records) do
         if rec.type == "layout" then out[#out + 1] = rec end
     end
-    table.sort(out, function(a, b) return a.id < b.id end)
+    local rank = {}
+    if type(DB.layoutOrder) == "table" then
+        for i, id in ipairs(DB.layoutOrder) do
+            if rank[id] == nil then rank[id] = i end
+        end
+    end
+    table.sort(out, function(a, b)
+        local ra, rb = rank[a.id], rank[b.id]
+        if ra and rb then return ra < rb end
+        if ra or rb then return ra ~= nil end
+        return a.id < b.id
+    end)
     return out
+end
+
+-- Moves a layout before another (beforeId nil = to the end) and saves the
+-- whole order, so it holds on every character. False when nothing moves.
+function Store.PlaceLayout(id, beforeId)
+    local rec = DB.records[id]
+    if not (rec and rec.type == "layout") or id == beforeId then return false end
+    if beforeId ~= nil then
+        local b = DB.records[beforeId]
+        if not (b and b.type == "layout") then return false end
+    end
+    local order = {}
+    for _, l in ipairs(Store.Layouts()) do
+        if l.id ~= id then order[#order + 1] = l.id end
+    end
+    local at = #order + 1
+    for i, lid in ipairs(order) do
+        if lid == beforeId then at = i break end
+    end
+    table.insert(order, at, id)
+    local same = type(DB.layoutOrder) == "table" and #DB.layoutOrder == #order
+    if same then
+        for i, lid in ipairs(order) do
+            if DB.layoutOrder[i] ~= lid then same = false break end
+        end
+    end
+    if same then return false end
+    DB.layoutOrder = order
+    Store.Dirty("tree")
+    return true
 end
 
 function Store.ChildrenOf(layout)

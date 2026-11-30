@@ -974,6 +974,7 @@ Aura
 Aura (buff / debuff)
 Aura 344179
 Aura Bar
+Aura Bar Group
 Aura Duration
 Aura Duration bar
 Aura Group
@@ -989,6 +990,8 @@ Aura active
 Aura bar  -  duration of aura %s
 Aura bar  -  stacks of aura %s
 Aura bars
+Aura bars only: they pack together as auras come and go.
+Aura bars that pack
 Aura cast by
 Aura duration
 Aura duration (s)
@@ -1985,7 +1988,7 @@ Empty pip tint
 Empty slot
 Empty slot art
 Empty slot icon ID
-Empty spots close up while you play: a bar that is not loaded or hidden by its own setting.
+Empty spots close up while you play: a bar that is not loaded, hidden by its own setting, or whose aura is not up.
 Empty spots close up while you play: a spot with no icon, or with an icon that is not loaded.
 Empty your cursor first
 Enable sound
@@ -3171,7 +3174,7 @@ Moves it right (or left, below zero) from that spot.
 Moves it up (or down, below zero) from that spot.
 Moves the layout one pixel. Shift-click moves it ten.
 Moves the selection to the picked place. Positions and settings travel with each item.
-Moves this into another layout - or, for an icon, into a group. Position and settings travel with it.
+Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.
 Moves with it
 Moving mark
 Moving, shooting
@@ -4862,6 +4865,7 @@ Static
 Status
 Status: %s
 Stay until cast
+Stays dark while the Aura Bar Group packs; only glows on this bar's aura or a cooldown follow it.
 Stays unloaded while any checked condition is true. This wins over Load When.
 Stays where it came back
 Stealthed
@@ -5950,6 +5954,7 @@ While the slot is empty
 While the spell is ready
 While the timer is idle at 0 stacks, the count shows this many: a pool reads full before its first use. Empty = off.
 While the timer runs
+While the weapon has it
 While this bar is not loaded, its count stops until the next reset.
 While this icon is not loaded, its count stops until the next reset.
 While this many of its totems are out

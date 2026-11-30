@@ -3007,27 +3007,14 @@ function UI.BuildSettings(body)
     set.controls[#set.controls + 1] = set.tipMarks
     set.controls[#set.controls + 1] = set.itemTips
 
-    -- the developer's build only (Dev.lua): pull every find this server's copies hold into the save
+    -- the developer's build only (Dev.lua)
     if ns.DEV then
         local dev = T.Section(pane, "Developer")
         dev:SetPoint("TOPLEFT", favMap, "BOTTOMLEFT", 0, -U(12))
         dev:SetWidth(leftW)
-        local pull = T.Button(dev, "Load everyone's finds", nil, U(26))
-        pull:SetPoint("TOPLEFT", U(10), -(dev.top + U(10)))
-        local note = T.Text(dev, 13, C.dim)
-        note:SetPoint("LEFT", pull, "RIGHT", U(10), 0)
-        local function Saved()
-            local n = 0
-            for _ in pairs(ns.db.finds or {}) do n = n + 1 end
-            return n
-        end
-        note:SetText(Saved() .. " finds saved")
-        pull:SetScript("OnClick", function()
-            note:SetText(ns.Sync.CollectAll() and ("Asking this server's copies; " .. Saved() .. " saved") or "Sharing is not on yet")
-        end)
         -- what this copy saw done to the sharing channel, for deciding bans (Bans.lua)
         local report = T.Button(dev, "Channel report", nil, U(26))
-        report:SetPoint("TOPLEFT", pull, "BOTTOMLEFT", 0, -U(8))
+        report:SetPoint("TOPLEFT", U(10), -(dev.top + U(10)))
         report:SetScript("OnClick", function() UI.ShowReport() end)
         local count = T.Text(dev, 13, C.dim)
         count:SetPoint("LEFT", report, "RIGHT", U(10), 0)
@@ -3041,8 +3028,8 @@ function UI.BuildSettings(body)
         local traffic = T.Button(dev, "Channel traffic", nil, U(26))
         traffic:SetPoint("TOPLEFT", report, "BOTTOMLEFT", 0, -U(8))
         traffic:SetScript("OnClick", function() ns.Dev.ShowTraffic() end)
-        dev:SetHeight(dev.top + U(10) + U(26) + U(8) + U(26) + U(8) + U(26) + U(12))
-        set.dev, set.pull, set.devNote, set.report, set.reportCount = dev, pull, note, report, count
+        dev:SetHeight(dev.top + U(10) + U(26) + U(8) + U(26) + U(12))
+        set.dev, set.report, set.reportCount = dev, report, count
         set.traffic = traffic
     end
 end
@@ -3291,8 +3278,7 @@ function UI.RefreshFooter()
     end
 end
 
--- the feed's Refresh: asks the server again for names it has not sent (a few at a time), asks other players for finds
--- this copy missed (Sync keeps that to once a minute), then redraws
+-- the feed's Refresh: asks the server again for names it has not sent (a few at a time), then redraws
 function UI.RefreshFeed()
     local asks = 0
     for _, e in ipairs(ns.Finds.List()) do
@@ -3302,7 +3288,6 @@ function UI.RefreshFeed()
             asks = asks + 1
         end
     end
-    ns.Sync.AskAgain()
     UI.Refresh()
 end
 

@@ -50,7 +50,7 @@ Schema.ICON_KINDS = { "spell", "item", "trinket", "timer", "totem", "aura", "amm
     "stance" }
 -- A reminder group (Drivers\AD_DriverReminders.lua) is a pulse window: its
 -- members are reminder records, never icons.
-Schema.GROUP_KINDS = { "cooldown", "aura", "reminder", "bar", "trinket" }
+Schema.GROUP_KINDS = { "cooldown", "aura", "reminder", "bar", "aurabar", "trinket" }
 -- Creatable bar kinds; cooldown and aura bars carry rec.barMode ("duration" or
 -- "stack"). The create UI hides swing where C_SwingTimer is missing, but the
 -- kind stays valid everywhere, so sync never rewrites a record. Legacy "timer"
@@ -1027,6 +1027,13 @@ Schema.icon = {
             dep = { field = "readyGlow" } },
         readyGlowCombatOnly = { d = false, t = "bool", kinds = CDST, label = "Glow only in combat",
             dep = { field = "readyGlow" } },
+        -- A weapon enchant's time left reads plain, so its glow can wait for the last seconds.
+        readyGlowWhen = { d = "always", t = "enum", values = { "always", "time" },
+            labels = { always = "While the weapon has it", time = "When little time is left" },
+            kinds = { enchant = true }, label = "Glow when", dep = { field = "readyGlow" } },
+        readyGlowTimeSec = { d = 60, t = "int", min = 5, max = 3600, input = true, kinds = { enchant = true },
+            label = "Glow under this many seconds left",
+            dep = { { field = "readyGlow" }, { field = "readyGlowWhen", value = "time" } } },
         readyGlowStrata = { adv = "glow", d = "inherit", t = "enum", values = { "inherit", "LOW", "MEDIUM", "HIGH", "DIALOG" }, kinds = CDST, label = "Glow strata",
             dep = { field = "readyGlow" } },
         readyGlowLevel = { adv = "glow", d = 7, t = "int", min = 1, max = 30, kinds = CDST, label = "Glow frame level",
@@ -3129,14 +3136,16 @@ Schema.iconGroup = {
     -- A Bar Group (Drivers\AD_BarGroups.lua): its bars in a line, toward
     -- Grow's start; Close gaps packs the ones showing, in combat too, from
     -- plain flags only (a bar's own hide rule, cooldown running, its fade).
-    barStack = { push = true, inherit = true, kinds = { bar = true }, fields = {
+    -- an Aura Bar Group packs through the game's aura groups, so it has Close gaps and
+    -- Alignment only (Drivers\AD_AuraBarRows.lua)
+    barStack = { push = true, inherit = true, kinds = { bar = true, aurabar = true }, fields = {
         grow = { d = "down", t = "enum", values = { "down", "up", "right", "left" },
             labels = { down = "Down", up = "Up", right = "Right", left = "Left" }, label = "Grow",
             desc = "Where the bars go from the first one; Close gaps packs them toward it." },
         spacing = { d = 2, t = "int", min = -20, max = 50, label = "Spacing" },
         padding = { d = 0, t = "int", min = -6, max = 12, label = "Container padding" },
         closeGaps = { inherit = false, d = false, t = "bool", label = "Close gaps",
-            desc = "Empty spots close up while you play: a bar that is not loaded or hidden by its own setting." },
+            desc = "Empty spots close up while you play: a bar that is not loaded, hidden by its own setting, or whose aura is not up." },
         align = { inherit = false, d = "start", t = "enum", values = { "start", "center", "end" },
             labelsFn = function(r)
                 local g = NS.Store and NS.Store.Resolve(r, "barStack", "grow")
@@ -3148,18 +3157,18 @@ Schema.iconGroup = {
         collapse = { inherit = false, d = "none", t = "enum", values = { "none", "ready", "cooldown", "hidden" },
             labels = { none = "Nothing else", ready = "Ready bars", cooldown = "Bars on cooldown",
                 hidden = "Bars at opacity 0" },
-            label = "Also count as empty", dep = { field = "closeGaps" },
+            label = "Also count as empty", dep = { field = "closeGaps" }, kinds = { bar = true },
             desc = "Bars in this state give up their spot too, and take one again when it ends." },
         order = { inherit = false, d = "priority", t = "enum", values = { "priority", "fcfs" },
             labels = { priority = "Takes its spot back", fcfs = "Joins the end" },
-            label = "A returning bar", dep = { { field = "closeGaps" }, { field = "collapse", notValue = "none" } },
+            label = "A returning bar", dep = { { field = "closeGaps" }, { field = "collapse", notValue = "none" } }, kinds = { bar = true },
             desc = "Where a bar goes when it shows again." },
-        shrink = { d = false, t = "bool", label = "Shrink the group to fit", dep = { field = "closeGaps" },
+        shrink = { d = false, t = "bool", label = "Shrink the group to fit", dep = { field = "closeGaps" }, kinds = { bar = true },
             desc = "The group's box hugs the bars that are showing; anything anchored to it moves with it." },
-        slide = { d = false, t = "bool", label = "Slide into place", dep = { field = "closeGaps" },
+        slide = { d = false, t = "bool", label = "Slide into place", dep = { field = "closeGaps" }, kinds = { bar = true },
             desc = "Bars glide to their new spot instead of jumping." },
         slideTime = { d = 0.18, t = "num", min = 0.05, max = 0.4, label = "Slide time (s)", fmt = "%.2f",
-            dep = { { field = "closeGaps" }, { field = "slide" } } },
+            dep = { { field = "closeGaps" }, { field = "slide" } }, kinds = { bar = true } },
         -- the group's bars all take this size and direction; a standing bar
         -- is as long as the width and as thick as the height, and fills upward
         barDir = { d = "horizontal", t = "enum", values = { "horizontal", "vertical" },

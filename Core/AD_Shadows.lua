@@ -20,8 +20,9 @@ local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 function SH.Scriptless() return NS.IsForever ~= true end
 
--- kind: "main" (its own cooldown, the GCD left out unless force), "charge", or
--- "totem" (sid = the slot; GetTotemDuration answers nil for an empty slot, so fed = lit)
+-- kind: "main" (its own cooldown, the GCD left out unless force), "charge",
+-- "gcd" (the GCD spell itself: its cooldown IS the GCD), or "totem" (sid = the
+-- slot; GetTotemDuration answers nil for an empty slot, so fed = lit)
 function SH.Feed(sh, dur, sid, kind, force)
     sh._adSid, sh._adKind, sh._adForce = sid, kind or "main", force == true or nil
     if force == true then sh._adForceAt = GetTime() end
@@ -59,6 +60,7 @@ function SH.Shown(sh)
     local on, en, gcd = cd.isActive, cd.isEnabled, cd.isOnGCD
     if Secret(on) or on ~= true then return false end
     if not Secret(en) and en == false then return false end
+    if sh._adKind == "gcd" then return true end
     -- force (the cast that spent the last charge, which the game may still call the GCD)
     -- holds only for that moment: after it a GCD is a GCD, or the charge's return waits
     -- out every GCD pressed meanwhile

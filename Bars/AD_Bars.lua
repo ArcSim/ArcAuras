@@ -2043,7 +2043,7 @@ local function CooldownRefresh(entry)
     entry.feeding = true
     local mainDur = C_Spell.GetSpellCooldownDuration(sid, true)
     if wandLock then mainDur = nil end
-    NS.Shadows.Feed(entry.sCD, mainDur, sid, "main")
+    NS.Shadows.Feed(entry.sCD, mainDur, sid, R(rec, "behavior", "gcdMode") and "gcd" or "main")
     entry.cdLive = NS.Shadows.Shown(entry.sCD)
     local chargeDur
     if entry.isCharge and C_Spell.GetSpellChargeDuration then
@@ -2173,12 +2173,14 @@ local function CooldownRefresh(entry)
         end
     end
 
+    -- the GCD can stand over a cooldown that has just started (a charge
+    -- spell's last charge): read again once it is over
+    local cdInfo = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
+    local onGcd = cdInfo and cdInfo.isOnGCD
+    if issecretvalue and issecretvalue(onGcd) then onGcd = nil end
+    if onGcd == true then CooldownSchedulePostGCD(entry) end
     if not entry.isCharge then
-        local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
-        local onGcd = info and info.isOnGCD
-        if issecretvalue and issecretvalue(onGcd) then onGcd = nil end
-        if onGcd == true then CooldownSchedulePostGCD(entry) end
-        if m and info then TeachCooldownLength(entry, sid, info.duration) end
+        if m and cdInfo then TeachCooldownLength(entry, sid, cdInfo.duration) end
     elseif c and C_Spell.GetSpellCharges then
         local info = C_Spell.GetSpellCharges(sid)
         if info then TeachCooldownLength(entry, sid, info.cooldownDuration) end

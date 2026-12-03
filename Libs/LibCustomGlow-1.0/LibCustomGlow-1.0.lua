@@ -573,7 +573,10 @@ local function bgUpdate(self, elapsed)
     -- ArcUI: skip alpha override when external forced alpha is active (secret-safe threshold curves)
     if self._arcForceAlpha then return end
     local cooldown = self:GetParent().cooldown;
-    local duration = cooldown and cooldown:IsShown() and cooldown:GetCooldownDuration()
+    -- a secret-fed Cooldown answers IsShown with a secret: never test it
+    local shown = cooldown and cooldown:IsShown()
+    if issecretvalue and issecretvalue(shown) then shown = nil end
+    local duration = shown and cooldown:GetCooldownDuration()
     if((not issecretvalue or not issecretvalue(duration)) and duration and duration > 3000) then
         self:SetAlpha(0.5);
     else

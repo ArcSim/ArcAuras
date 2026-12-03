@@ -381,14 +381,14 @@ local function EnsureSlot(L, i)
     S.ride = NewMark(L, i)
     S.farCurve = NewCurve()
     S.shadow = K.MakeShadow()
-    S.shadow:SetScript("OnCooldownDone", function()
+    NS.Shadows.Scripts(S.shadow, { OnCooldownDone = function()
         if not L.on then return end
         local t = GetTime()
         if t - S.fedAt > 0.05 then
             S.readyAt = t
             if Events then Events.Coalesce(KEY, SA.PaintAll) end
         end
-    end)
+    end })
     L.slots[i] = S
     return S
 end
@@ -408,13 +408,13 @@ local function PaintSlot(L, i, a, sStart, sDur, now)
     end
     local e = now - sStart
     -- The GCD-free duration, so another ability's GCD never reads as this
-    -- one's cooldown; the shadow's IsShown answers plainly.
+    -- one's cooldown; the shadow's state reads plain (NS.Shadows.Shown).
     local dur = C_Spell.GetSpellCooldownDuration and C_Spell.GetSpellCooldownDuration(a.eff, true)
     local onCD
     if dur then
         S.fedAt = now
-        S.shadow:SetCooldownFromDurationObject(dur, true)
-        onCD = S.shadow:IsShown() == true
+        NS.Shadows.Feed(S.shadow, dur, a.eff, "main")
+        onCD = NS.Shadows.Shown(S.shadow)
     else
         local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(a.eff)
         onCD = info ~= nil and Yes(info.isActive) and not Yes(info.isOnGCD)
@@ -633,7 +633,7 @@ local function Stop(L)
     L.gen = L.gen + 1
     HideLive(L)
     HidePreview(L)
-    for _, S in pairs(L.slots) do S.shadow:Clear() end
+    for _, S in pairs(L.slots) do NS.Shadows.Clear(S.shadow) end
     L.host:Hide()
 end
 

@@ -574,7 +574,7 @@ function TX.FeedCooldown(e)
     local DC = NS.DriverCooldown
     local wandLock = DC ~= nil and DC.WandLocked ~= nil and DC.WandLocked() and not DC.IsWandShot(sid)
     -- a running countdown keeps its timing through the wand's lock
-    if wandLock and e.txCdOn and cd:IsShown() then return end
+    if wandLock and e.txCdOn and NS.Shadows.Shown(cd) then return end
     local dur
     local ch = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
     -- the recharge runs from the cast: the GCD on the spell's own cooldown
@@ -611,12 +611,12 @@ function TX.EnsureShadow(e)
     if e.txShadow then return e.txShadow end
     local sh = K.MakeShadow()
     local id = e.rec.id
-    sh:SetScript("OnCooldownDone", function()
+    NS.Shadows.Scripts(sh, { OnCooldownDone = function()
         local cur = K.live[id]
         if not (cur and TX.Source(cur.rec) == "spellText") then return end
         if TX.When(cur.rec) == "usable" then TX.ReadUsable(cur) end
         TX.SyncHidden(cur)
-    end)
+    end })
     e.txShadow = sh
     return sh
 end
@@ -624,8 +624,9 @@ end
 function TX.FeedShadow(e)
     local sh = TX.EnsureShadow(e)
     local sid = TX.EffSpell(e.rec)
+    local DC = NS.DriverCooldown
     if not (sid and C_Spell and C_Spell.GetSpellCooldownDuration) then
-        sh:Clear()
+        NS.Shadows.Clear(sh)
         return
     end
     local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
@@ -633,15 +634,10 @@ function TX.FeedShadow(e)
     if IsSecret(onGcd) then onGcd = nil end
     local en = info and info.isEnabled
     if IsSecret(en) then en = nil end
-    local DC = NS.DriverCooldown
     local wandLock = DC ~= nil and DC.WandLocked ~= nil and DC.WandLocked() and not DC.IsWandShot(sid)
-    if wandLock and sh:IsShown() == true then return end
+    if wandLock and NS.Shadows.Shown(sh) then return end
     local dur = C_Spell.GetSpellCooldownDuration(sid, true)
-    if dur and onGcd ~= true and not wandLock and en ~= false then
-        sh:SetCooldownFromDurationObject(dur, true)
-    else
-        sh:Clear()
-    end
+    NS.Shadows.Feed(sh, (dur and onGcd ~= true and not wandLock and en ~= false) and dur or nil, sid, "main")
     if onGcd == true and not wandLock then TX.RetryAfterGCD(e) end
 end
 
@@ -691,7 +687,7 @@ function TX.SpellOn(e)
     local w = TX.When(e.rec)
     if w == "always" then return true end
     if w == "proc" then return e.txProc == true end
-    local cd = e.txShadow ~= nil and e.txShadow:IsShown() == true
+    local cd = e.txShadow ~= nil and NS.Shadows.Shown(e.txShadow)
     if w == "cooldown" then return cd end
     if w == "usable" then return e.txUsable == true and not cd end
     return not cd
@@ -1397,7 +1393,7 @@ function TX.DropOthers(e, keep)
         e.txCdOn = nil
     end
     if keep ~= "spellText" then
-        if e.txShadow then e.txShadow:Clear() end
+        if e.txShadow then NS.Shadows.Clear(e.txShadow) end
         e.txProc, e.txUsable = nil, nil
     end
     if keep ~= "proc" and e.txProcSink then

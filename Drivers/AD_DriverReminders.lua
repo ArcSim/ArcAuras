@@ -1,6 +1,6 @@
 -- AD_DriverReminders: the Reminder group's runtime, ArcUI v1's Cooldown Reminder: what fires each reminder, and how its pulse shows and sounds.
 -- The engine hands it every Reminder group to place (Engine.RegisterGroupKind); reminders are their own records (Store.NewReminder), aura reminders are aura icons it only places (RM.PlaceAuras).
--- Every trigger reads a value that stays plain in combat: a cooldown shadow's IsShown, your own cast's spell ID, a proc overlay's spell ID, a weapon enchant's time left and charges (NS.DriverEnchant), C_Spell.IsSpellUsable.
+-- Every trigger reads a value that stays plain in combat: a cooldown shadow's state (NS.Shadows.Shown), your own cast's spell ID, a proc overlay's spell ID, a weapon enchant's time left and charges (NS.DriverEnchant), C_Spell.IsSpellUsable.
 local ADDON, NS = ...
 local C_Timer = NS.Perf and NS.Perf.Timers("DriverReminders") or C_Timer   -- /arcperf times what they run
 local CreateFrame = NS.Perf and NS.Perf.Frames("DriverReminders") or function(...) return CreateFrame(...) end   -- /arcperf counts each file's frames and its sweep skips those on the game's aura buttons
@@ -139,23 +139,19 @@ function RM.Feed(w, rec)
         return
     end
     local sid = w.eff
+    local D = NS.DriverCooldown
     if not (sid and C_Spell.GetSpellCooldownDuration) then
-        w.main:Clear()
+        NS.Shadows.Clear(w.main)
         return
     end
     local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
     local onGcd = info ~= nil and Plain(info.isOnGCD) == true
     local disabled = info ~= nil and Plain(info.isEnabled) == false
-    local D = NS.DriverCooldown
     local wand = D ~= nil and D.WandLocked ~= nil and D.WandLocked() and not D.IsWandShot(sid)
     -- a cooldown already running keeps its snapshot through the wand's lock
-    if wand and w.avail == false and w.main:IsShown() == true then return end
+    if wand and w.avail == false and NS.Shadows.Shown(w.main) then return end
     local dur = C_Spell.GetSpellCooldownDuration(sid, true)
-    if dur and not onGcd and not disabled and not wand then
-        w.main:SetCooldownFromDurationObject(dur, true)
-    else
-        w.main:Clear()
-    end
+    NS.Shadows.Feed(w.main, (dur and not onGcd and not disabled and not wand) and dur or nil, sid, "main")
 end
 
 -- Plain item numbers skip the GCD blip and hold through a false zero (a
@@ -170,24 +166,24 @@ function RM.FeedItem(w, rec)
         start, duration = C_Container.GetItemCooldown(iid)
     end
     if not (C_DurationUtil and C_DurationUtil.CreateDuration) then
-        w.main:Clear()
+        NS.Shadows.Clear(w.main)
         return
     end
     w.dur = w.dur or C_DurationUtil.CreateDuration()
     if issecretvalue and (issecretvalue(start) or issecretvalue(duration)) then
         w.dur:SetTimeFromStart(start, duration)
-        w.main:SetCooldownFromDurationObject(w.dur, true)
+        NS.Shadows.Feed(w.main, w.dur)
         return
     end
     start, duration = tonumber(start) or 0, tonumber(duration) or 0
     if duration > RM.ITEM_GCD then
         w.dur:SetTimeFromStart(start, duration)
-        w.main:SetCooldownFromDurationObject(w.dur, true)
+        NS.Shadows.Feed(w.main, w.dur)
         w.lastEnd = start + duration
         return
     end
     if duration <= 0 and w.lastEnd and GetTime() < w.lastEnd then return end
-    w.main:Clear()
+    NS.Shadows.Clear(w.main)
     w.lastEnd = nil
 end
 
@@ -205,7 +201,7 @@ function RM.Ensure(rec)
     local sh = RM.shadows[id]
     if not sh then
         sh = NS.DriverCooldown.MakeShadow()
-        sh:SetScript("OnCooldownDone", function() RM.Update(id) end)
+        NS.Shadows.Scripts(sh, { OnCooldownDone = function() RM.Update(id) end })
         RM.shadows[id] = sh
     end
     w = { id = id, main = sh, vtok = 0, ttok = 0 }
@@ -213,7 +209,7 @@ function RM.Ensure(rec)
     RM.Resolve(w, rec)
     RM.Feed(w, rec)
     -- the first read never fires
-    w.avail = sh:IsShown() ~= true
+    w.avail = not NS.Shadows.Shown(sh)
     w.ready = w.avail
     return w
 end
@@ -227,13 +223,13 @@ function RM.Drop(id)
         w.etok, w.xtok = w.etok + 1, w.xtok + 1
         return
     end
-    w.main:Clear()
+    NS.Shadows.Clear(w.main)
 end
 
 -- Unavailable to available fires once the edge has held (an item reads
 -- again first); available to unavailable cancels an edge still waiting.
 function RM.Evaluate(w, rec)
-    local avail = w.main:IsShown() ~= true
+    local avail = not NS.Shadows.Shown(w.main)
     local last = w.avail
     w.avail = avail
     if not avail then
@@ -253,7 +249,7 @@ function RM.Evaluate(w, rec)
         local r = live and (live.rec or Store.Get(id))
         if not (live and r) or live.vtok ~= tok then return end
         if item then RM.Feed(live, r) end
-        if live.main:IsShown() == true then
+        if NS.Shadows.Shown(live.main) then
             live.avail = false
             return
         end
@@ -457,7 +453,7 @@ function RM.WatchSpell(key, spellID, cb)
             w.rec.driver.spellID = spellID
             RM.Resolve(w, w.rec)
             RM.Feed(w, w.rec)
-            w.avail = w.main:IsShown() ~= true
+            w.avail = not NS.Shadows.Shown(w.main)
             w.ready = w.avail
             w.castable, w.canUse = nil, nil
         end
@@ -467,7 +463,7 @@ function RM.WatchSpell(key, spellID, cb)
     local sh = RM.shadows[key]
     if not sh then
         sh = NS.DriverCooldown.MakeShadow()
-        sh:SetScript("OnCooldownDone", function() RM.Update(key) end)
+        NS.Shadows.Scripts(sh, { OnCooldownDone = function() RM.Update(key) end })
         RM.shadows[key] = sh
     end
     w = { id = key, main = sh, vtok = 0, ttok = 0, ext = true, cb = cb,
@@ -475,7 +471,7 @@ function RM.WatchSpell(key, spellID, cb)
     RM.watch[key] = w
     RM.Resolve(w, w.rec)
     RM.Feed(w, w.rec)
-    w.avail = sh:IsShown() ~= true
+    w.avail = not NS.Shadows.Shown(sh)
     w.ready = w.avail
     if cb and (cb.usable or cb.usableRaw) then RM.WantUsable(w, w.rec, true) end
     RM.QueueSync()

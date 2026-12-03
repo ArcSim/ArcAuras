@@ -1368,23 +1368,23 @@ function TP.FeedCooldown(e)
     TP.EnsureShadows(e)
     local rec = e.rec
     local sid = TP.EffSpell(rec)
+    local DC = NS.DriverCooldown
     if not (sid and C_Spell and C_Spell.GetSpellCooldownDuration) then
-        e.tpCD:Clear()
-        e.tpCharge:Clear()
+        NS.Shadows.Clear(e.tpCD)
+        NS.Shadows.Clear(e.tpCharge)
         e.tpMainDur, e.tpChargeDur, e.tpIsCharge = nil, nil, nil
         return
     end
-    local DC = NS.DriverCooldown
     local wandLock = DC ~= nil and DC.WandLocked ~= nil and DC.WandLocked() and not DC.IsWandShot(sid)
     -- a running cooldown keeps its timing through the wand's lock
-    if wandLock and e.tpCD:IsShown() == true then return end
+    if wandLock and NS.Shadows.Shown(e.tpCD) then return end
     local main = (not wandLock) and C_Spell.GetSpellCooldownDuration(sid, true) or nil
-    if main then e.tpCD:SetCooldownFromDurationObject(main, true) else e.tpCD:Clear() end
+    NS.Shadows.Feed(e.tpCD, main, sid, "main")
     local ch = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
     local maxC = ch and ch.maxCharges
     local isCharge = type(maxC) == "number" and not IsSecret(maxC) and maxC > 1
     local chDur = isCharge and C_Spell.GetSpellChargeDuration and C_Spell.GetSpellChargeDuration(sid, true) or nil
-    if chDur then e.tpCharge:SetCooldownFromDurationObject(chDur, true) else e.tpCharge:Clear() end
+    NS.Shadows.Feed(e.tpCharge, chDur, sid, "charge")
     e.tpMainDur, e.tpChargeDur, e.tpIsCharge = main, chDur, isCharge
     -- the charges now, only ever fed to a bar (secret in instances)
     e.tpChargesNow = isCharge and ch.currentCharges or nil
@@ -1399,8 +1399,8 @@ function TP.StateOf(e)
     local rec = e.rec
     local s = TP.Source(rec)
     if s == "spellCd" then
-        local m = e.tpCD ~= nil and e.tpCD:IsShown() == true
-        local c = e.tpIsCharge == true and e.tpCharge:IsShown() == true
+        local m = e.tpCD ~= nil and NS.Shadows.Shown(e.tpCD)
+        local c = e.tpIsCharge == true and NS.Shadows.Shown(e.tpCharge)
         local active
         local when = rec.driver.cdActive
         -- at a charge count the count gate decides (TP.CountGate)
@@ -1448,7 +1448,7 @@ end
 -- for a spell without charges.
 function TP.ChargeCount(e)
     if e.tpIsCharge == true then return e.tpChargesNow or 0 end
-    return (e.tpCD ~= nil and e.tpCD:IsShown() == true) and 0 or 1
+    return (e.tpCD ~= nil and NS.Shadows.Shown(e.tpCD)) and 0 or 1
 end
 
 -- A cooldown at a charge count: a hidden bar of our own, 0 .. M, fed the
@@ -1861,8 +1861,8 @@ function TP.DropOthers(e, keep)
         e.tpAura = nil
     end
     if keep ~= "spellCd" and e.tpCD then
-        e.tpCD:Clear()
-        e.tpCharge:Clear()
+        NS.Shadows.Clear(e.tpCD)
+        NS.Shadows.Clear(e.tpCharge)
         e.tpMainDur, e.tpChargeDur, e.tpIsCharge = nil, nil, nil
     end
 end

@@ -68,7 +68,7 @@ DT.pending = {}    -- [slot] = when it lit with no cast to name it yet
 DT.waiting = {}    -- [slot] = when it lit, named, with no cast paired yet
 DT.refresh = {}    -- [slot] = when a lit secret slot updated with no cast (a recast refreshing it)
 DT.queue = {}      -- { name, id, at }: totem casts still waiting for their slot, oldest first
-DT.shadow = {}     -- [slot] = hidden Cooldown whose IsShown() says a totem is down
+DT.shadow = {}     -- [slot] = hidden Cooldown that says a totem is down (NS.Shadows.Shown)
 DT.recs = {}       -- [iconId] = rec, the attached totem icons
 DT.tracked = {}    -- [spell name] = true, the totems icons follow by spell
 
@@ -145,12 +145,8 @@ function DT.Active(slot)
     local w = DT.Shadow(slot)
     if not w then return false end
     local dur = GetTotemDuration and GetTotemDuration(slot)
-    if dur and w.SetCooldownFromDurationObject then
-        w:SetCooldownFromDurationObject(dur, true)
-    else
-        w:Clear()
-    end
-    return w:IsShown() == true
+    NS.Shadows.Feed(w, dur, slot, "totem")
+    return NS.Shadows.Shown(w)
 end
 
 -- The slot's totem name and spell ID when the game lets them be read, false

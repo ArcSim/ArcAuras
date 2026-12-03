@@ -414,8 +414,8 @@ end
 -- Dynamic placement: with the panel closed a dynamic group compacts; with it
 -- open every icon is back in its static cell. The inputs are combat-legal on
 -- Forever: icon state comes from the factory's state writer, fed by shadow
--- Cooldowns whose IsShown stays plain in combat (SetCooldownFromDurationObject
--- adds no secret aspect), and only our own frames move.
+-- Cooldowns read through NS.Shadows (plain answers in combat), and only our
+-- own frames move.
 
 -- Smooth-move glide: a frame-rate-independent exponential ease on one shared
 -- driver whose OnUpdate turns off when the last glide lands. A running glide

@@ -697,8 +697,8 @@ end
 -- while your kick is off cooldown. Whether the cast can be interrupted is
 -- secret, so any focus cast counts. Nothing here reads a secret.
 
--- A hidden Cooldown takes the kick's duration object; IsShown() is the
--- plain answer to "on cooldown".
+-- A hidden Cooldown takes the kick's duration object; NS.Shadows answers "on
+-- cooldown" (its IsShown can be secret).
 local interruptCD
 local function ShadowCD()
     if interruptCD then return interruptCD end
@@ -727,8 +727,8 @@ function KA.InterruptReady()
     local dur = S.GetSpellCooldownDuration(id, true)
     if not dur then return false end
     local cd = ShadowCD()
-    cd:SetCooldownFromDurationObject(dur, true)
-    return not cd:IsShown()
+    NS.Shadows.Feed(cd, dur, id, "main")
+    return not NS.Shadows.Shown(cd)
 end
 
 function KA.PlayAlertSound()

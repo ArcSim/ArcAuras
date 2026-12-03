@@ -15,6 +15,11 @@ An Aura Bar Group that packs your aura bars, layouts in the order you choose, an
 
 ### Bug Fixes
 
+- **Cooldowns on patch 12.1.7** - Cooldown icons, cooldown bars, spell texts and pictures, reminders and bar glows show Ready, On cooldown and Recharging again, with their swipes, charge counts and grey-out, and the Lua errors are gone.
+- **Totems** - Totem icons show your totem while it is out and clear when it ends, with no Lua error when a totem drops.
+- **Kick Assist** - The interrupt alert plays again while your interrupt is ready.
+- **Glows trigger** - A bar's Glows trigger now has Remove trigger, which takes all its glows off in one go.
+- **Bar Effects tab** - The titles in a trigger's card no longer sit on top of its options, and the card stretches across the tab when it holds a glow.
 - **Bar Groups** - Dragging a bar onto a Bar Group in the sidebar now puts it in, and dragging it onto its layout takes it out.
 - **Bar borders** - A patterned border style on a bar now shows round the bar instead of covering its fill.
 - **Autocast glow** - An autocast glow on a Missing look no longer shows dark squares round its sparkles.

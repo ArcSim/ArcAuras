@@ -105,7 +105,7 @@ BX.TRIGGERS = {
         on = function(r) return On(r, "behavior", "hideWhenInactive") end,
         off = { { "behavior", "hideWhenInactive" } } },
     ["Glows"] = { when = "Glows by any aura or spell", line = "Glows by any aura or spell",
-        on = function(r) return GlowCount(r) > 0 end },
+        on = function(r) return GlowCount(r) > 0 end, remove = function(r) BX.ClearGlows(r) end },
     ["While"] = { when = "Fades it while a condition is true", line = "Fades or shows it while a condition is true",
         on = HasFade, remove = function(r) BX.ClearWhile(r) end, tab = "When" },
     ["Windup"] = { when = "While the shot winds up or waits to fire" },
@@ -895,6 +895,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     end
     AT.Section(pg, nil, { visibleFn = FolderVis })
     fxSec = pg._curSection
+    BX.fxSec = fxSec
     local fxRow = AT.AddRow(pg, BX.PAD + BX.TAB_ON_H + BX.CARD_STRIP, FolderVis)
     BX.fxRow = fxRow
     -- the card's left in the row: the panel's inset less the row's own
@@ -1121,6 +1122,10 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     -- the card: its fill and edges on the panel's own frame, under the rows
     local cardRect = CreateFrame("Frame", nil, body)
     BX.card = cardRect
+    -- the full width and the last block's bottom: a card stops at its own
+    -- width on a wide pane, the panel round it does not
+    local reach = CreateFrame("Frame", nil, body)
+    BX.reach = reach
     local cardFill = Tex(body, "BORDER")
     cardFill:SetAllPoints(cardRect)
     cardFill:SetVertexColor(COL.box[1], COL.box[2], COL.box[3], 1)
@@ -1134,13 +1139,15 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     accentF._tex:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
     accentF:Hide()
     BX.accent = accentF
+    -- a region on two points narrows by dx a side; one on a single point (a
+    -- plain section title) moves in by dx; both move by dy
     local function Inset(f, dx, dy)
         local p1, rel1, rp1, x1, y1 = f:GetPoint(1)
+        if type(y1) ~= "number" then return end
         local p2, rel2, rp2, x2, y2 = f:GetPoint(2)
-        if type(y1) ~= "number" or type(y2) ~= "number" then return end
         f:ClearAllPoints()
         f:SetPoint(p1, rel1, rp1, x1 + dx, y1 + dy)
-        f:SetPoint(p2, rel2, rp2, x2 - dx, y2 + dy)
+        if type(y2) == "number" then f:SetPoint(p2, rel2, rp2, x2 - dx, y2 + dy) end
     end
     local function ShowCard(on)
         cardFill:SetShown(on)
@@ -1168,6 +1175,9 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             if BX.IsBlock(sec, fxSec) then
                 Inset(sec.box, BX.PAD, BX.GAP_FIX + BX.GAP_TAB)
                 if sec.band then Inset(sec.band, BX.PAD, BX.GAP_FIX + BX.GAP_TAB) end
+                -- a plain titled section (the default look): its title and the hairline under it
+                if sec.title and not sec.band then Inset(sec.title, BX.PAD, BX.GAP_FIX + BX.GAP_TAB) end
+                if sec.hr then Inset(sec.hr, BX.PAD, BX.GAP_FIX + BX.GAP_TAB) end
                 -- a fold's header bar (While's condition lists) goes in with its box
                 if sec.hit then Inset(sec.hit, BX.PAD, BX.GAP_FIX + BX.GAP_TAB) end
             end
@@ -1175,7 +1185,10 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         body:ClearAllPoints()
         body:SetPoint("TOPLEFT", fxSec.box, "TOPLEFT", 0, 0)
         if last then
-            body:SetPoint("BOTTOMRIGHT", last.box, "BOTTOMRIGHT", BX.PAD, -(BX.CARD_FOOT + BX.PAD))
+            reach:ClearAllPoints()
+            reach:SetPoint("TOPRIGHT", fxSec.box, "TOPRIGHT", 0, 0)
+            reach:SetPoint("BOTTOMLEFT", last.box, "BOTTOMLEFT", 0, 0)
+            body:SetPoint("BOTTOMRIGHT", reach, "BOTTOMRIGHT", 0, -(BX.CARD_FOOT + BX.PAD))
         else
             body:SetPoint("BOTTOMRIGHT", fxSec.box, "BOTTOMRIGHT", 0, -BX.PAD)
         end
@@ -1188,7 +1201,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         cardRect:ClearAllPoints()
         cardRect:SetPoint("TOPLEFT", fxRow, "TOPLEFT", CARD_X, TABS_Y)
         if last then
-            cardRect:SetPoint("BOTTOMRIGHT", last.box, "BOTTOMRIGHT", 0, -BX.CARD_FOOT)
+            cardRect:SetPoint("BOTTOMRIGHT", reach, "BOTTOMRIGHT", -BX.PAD, -BX.CARD_FOOT)
         else
             cardRect:SetPoint("BOTTOMRIGHT", fxRow, "BOTTOMRIGHT", -CARD_X, 0)
         end
@@ -1469,6 +1482,13 @@ end
 
 -- Remove trigger on While: its conditions, both lists' Any / All, the range
 -- rule and the Fill color go; the fade's opacity and time stay as they were.
+-- Remove trigger on Glows: every glow's rows and its aura and spell picks
+function BX.ClearGlows(r)
+    if not r then return end
+    Store.ClearSection(r, "glows")
+    if type(r.driver) == "table" then r.driver.glows = nil end
+end
+
 function BX.ClearWhile(r)
     local C = NS.Conditions
     if not (r and r.c) then return end

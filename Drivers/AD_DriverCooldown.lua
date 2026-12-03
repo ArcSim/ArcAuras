@@ -1,6 +1,6 @@
 -- Cooldown driver and the attach point for every icon kind; aura icons go on
--- to NS.DriverAura. Spell state is read off two hidden shadow Cooldowns with
--- IsShown(), never from cooldown numbers, which are secret in combat.
+-- to NS.DriverAura. Spell state is read off two hidden shadow Cooldowns
+-- (Driver.Shown), never from cooldown numbers, which are secret in combat.
 
 local ADDON, NS = ...
 local C_Timer = NS.Perf and NS.Perf.Timers("DriverCooldown") or C_Timer   -- /arcperf times what they run
@@ -31,6 +31,10 @@ local function MakeShadow()
     return w
 end
 Driver.MakeShadow = MakeShadow
+
+-- the shadows' state and feeds live in Core\AD_Shadows.lua (NS.Shadows)
+local SH = NS.Shadows
+Driver.FeedShadow, Driver.ClearShadow, Driver.Shown, Driver.ShadowScripts = SH.Feed, SH.Clear, SH.Shown, SH.Scripts
 
 -- A wand shot locks every spell for about a second and the game does not flag
 -- it as the GCD: isOnGCD stays false and the ignoreGCD read is live. Casting
@@ -647,8 +651,8 @@ local function CastFresh(a)
     return a.castAt ~= nil and GetTime() - a.castAt < LOCK_GRACE
 end
 local function ShadowState(a)
-    local m = a.sCD:IsShown() == true
-    local c = a.isCharge and a.sCharge:IsShown() == true or false
+    local m = Driver.Shown(a.sCD)
+    local c = a.isCharge and Driver.Shown(a.sCharge) or false
     if m and c and not a.icdToZero then
         if Store.Resolve(a.rec, "states", "ignoreHardICD") == true then
             m = false
@@ -673,7 +677,7 @@ local function PushState(a)
         local id = a.rec.id
         C_Timer.After(0.15, function()
             local live = attached[id]
-            if live and live.sCD:IsShown() ~= true then
+            if live and not Driver.Shown(live.sCD) then
                 PlayReadyAlert(live.rec)
             end
         end)
@@ -735,7 +739,7 @@ local function ArmLockEnd(a)
     local id = a.rec.id
     C_Timer.After(LOCK_GRACE, function()
         local live = attached[id]
-        if live and live.sCD:IsShown() == true and live.sCharge:IsShown() == true then Feed(live) end
+        if live and Driver.Shown(live.sCD) and Driver.Shown(live.sCharge) then Feed(live) end
     end)
 end
 
@@ -835,7 +839,7 @@ Feed = function(a)
     -- Running means the last pushed state says so: a new shadow shows before
     -- its first feed. On the wand's own icon the lock is its real cooldown.
     local wandLock = Driver.WandLocked() and not Driver.IsWandShot(sid)
-    local hold = wandLock and a.lastM == true and a.sCD:IsShown() == true
+    local hold = wandLock and a.lastM == true and Driver.Shown(a.sCD)
     local wandGCD = wandLock and not hold
     if wandGCD then onGcd = true end
 
@@ -846,31 +850,24 @@ Feed = function(a)
         a.frame._adTimedDur = mainDur
         -- the cast that spent the last charge starts the GCD too, and the game
         -- may call the spell on the GCD in that update: the verdict wins
-        if mainDur and (not onGcd or (a.isCharge and a.icdToZero)) and not disabled then
-            a.sCD:SetCooldownFromDurationObject(mainDur, true)
-        else
-            a.sCD:Clear()
-        end
+        local feedMain = mainDur and (not onGcd or (a.isCharge and a.icdToZero)) and not disabled
+        -- the verdict outruns the GCD flag only while the cast is fresh
+        Driver.FeedShadow(a.sCD, feedMain and mainDur or nil, sid, "main", feedMain and onGcd and CastFresh(a))
     end
     if a.isCharge and C_Spell.GetSpellChargeDuration then
-        local chargeDur = C_Spell.GetSpellChargeDuration(sid, true)
-        if chargeDur then
-            a.sCharge:SetCooldownFromDurationObject(chargeDur, true)
-        else
-            a.sCharge:Clear()
-        end
+        Driver.FeedShadow(a.sCharge, C_Spell.GetSpellChargeDuration(sid, true), sid, "charge")
     end
 
     -- the last cast's verdict holds only while both shadows run, or until they
     -- first do (the cooldown update may land after the cast); nothing coming
     -- back = every charge
     local fresh = CastFresh(a)
-    local both = a.sCD:IsShown() == true and a.isCharge and a.sCharge:IsShown() == true
+    local both = Driver.Shown(a.sCD) and a.isCharge and Driver.Shown(a.sCharge)
     if both then a.bothSeen = true end
     if not both and not (fresh and not a.bothSeen) then
         a.icdToZero = nil
     end
-    if a.isCharge and not fresh and a.sCharge:IsShown() ~= true then a.chg = PlainCap(a) end
+    if a.isCharge and not fresh and not Driver.Shown(a.sCharge) then a.chg = PlainCap(a) end
     local m, c = ShadowState(a)
     -- How this GCD spin draws; the wand's lock has its own look.
     local look = Store.Resolve(a.rec, "swipe", wandGCD and "wandSwipe" or "gcdSwipe")
@@ -1465,6 +1462,8 @@ local function FeedItem(a)
                 a.durObj = durObj
             end
             durObj:SetTimeFromStart(start, duration)
+            -- a widget that carries a script refuses a secret duration
+            a.frame.cooldown:SetScript("OnCooldownDone", nil)
             a.frame.cooldown:SetCooldownFromDurationObject(durObj)
             local id = rec.id
             a.frame.cooldown:SetScript("OnCooldownDone", function(w)
@@ -1472,7 +1471,7 @@ local function FeedItem(a)
                 local live = attachedItems[id]
                 if live then FeedItem(live) end
             end)
-            FinishItemState(a, a.frame.cooldown:IsShown() == true)
+            FinishItemState(a, Driver.Shown(a.frame.cooldown))
         end
         return
     end
@@ -1690,17 +1689,13 @@ local function FeedTotem(a)
     local slot
     if DT then slot = DT.SlotFor(a.rec) else slot = (a.rec.driver and a.rec.driver.slot) or 1 end
     local dur = slot and GetTotemDuration and GetTotemDuration(slot)
-    if dur and a.shadow.SetCooldownFromDurationObject then
-        a.shadow:SetCooldownFromDurationObject(dur, true)
-        a.frame.cooldown:SetCooldownFromDurationObject(dur, true)
-    else
-        a.shadow:Clear()
-        a.frame.cooldown:Clear()
-    end
+    if not (slot and dur and a.shadow.SetCooldownFromDurationObject) then dur = nil end
+    Driver.FeedShadow(a.shadow, dur, slot, "totem")
+    if dur then a.frame.cooldown:SetCooldownFromDurationObject(dur, true) else a.frame.cooldown:Clear() end
     -- totem art follows the live totem (display-only field, safe sink); an
     -- empty slot's art reads the shadow through Driver.TotemLive
     a.frame.icon:SetTexture(Factory.GetTexture(a.rec))
-    local active = a.shadow:IsShown() == true
+    local active = Driver.Shown(a.shadow)
     Factory.SetState(a.frame, a.rec, not active, not active)
     if DT then DT.Pulse(a.frame, a.rec, slot, active) end
     -- the Out of range look shows only while the totem is out
@@ -1716,7 +1711,7 @@ end
 function Driver.TotemLive(rec)
     local a = rec and attachedTotems[rec.id]
     if not (a and a.shadow) then return nil end
-    return a.shadow:IsShown() == true
+    return Driver.Shown(a.shadow)
 end
 
 local function FeedAllTotems()
@@ -1818,7 +1813,7 @@ local function EnsureEvents()
                 if a.isCharge then
                     if a.chg then a.chg = math.max(a.chg - 1, 0) end
                     if a.maxCharges == 2 then
-                        a.icdToZero = a.sCharge:IsShown() == true
+                        a.icdToZero = Driver.Shown(a.sCharge)
                     elseif a.chg then
                         a.icdToZero = a.chg == 0
                     else
@@ -2119,17 +2114,15 @@ function Driver.Attach(rec, f)
         -- swallows both. OnCooldownDone backs up the expiry.
         local function bump() QueueState(a) end
         local function ended() QueueFeed(a) end
-        a.sCD:SetScript("OnShow", bump)
-        a.sCD:SetScript("OnHide", ended)
-        a.sCD:SetScript("OnCooldownDone", ended)
-        a.sCharge:SetScript("OnCooldownDone", function()
+        Driver.ShadowScripts(a.sCD, { OnShow = bump, OnHide = ended, OnCooldownDone = ended })
+        Driver.ShadowScripts(a.sCharge, { OnCooldownDone = function()
             local live = attached[rec.id]
             if not live then return end
             -- a charge came back
             local cap = PlainCap(live)
             if live.chg and cap then live.chg = math.min(live.chg + 1, cap) end
             Feed(live)   -- next charge re-feeds or lands full
-        end)
+        end })
     else
         a.rec, a.frame = rec, f
     end
@@ -2180,12 +2173,10 @@ function Driver.Detach(id)
             a.frame._adUsabSig = nil
             a.frame._adStateSig = nil
         end
-        a.sCD:SetScript("OnShow", nil)
-        a.sCD:SetScript("OnHide", nil)
-        a.sCD:SetScript("OnCooldownDone", nil)
-        a.sCharge:SetScript("OnCooldownDone", nil)
-        a.sCD:Clear()
-        a.sCharge:Clear()
+        Driver.ShadowScripts(a.sCD, nil)
+        Driver.ShadowScripts(a.sCharge, nil)
+        Driver.ClearShadow(a.sCD)
+        Driver.ClearShadow(a.sCharge)
         attached[id] = nil
     end
     MaybeReleaseEvents()
@@ -2219,7 +2210,7 @@ function Driver.StateLine(id)
     local usable = sid and C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(sid)
     return ("  diag spell %s: charges %s (max %s) | game: max %s, now %s | cooldown shown %s, recharge shown %s | onGCD %s, enabled %s, usable %s"):format(
         P(sid), P(a.isCharge), P(a.maxCharges), P(info and info.maxCharges), P(info and info.currentCharges),
-        P(a.sCD:IsShown()), P(a.sCharge:IsShown()), P(cd and cd.isOnGCD), P(cd and cd.isEnabled), P(usable))
+        P(Driver.Shown(a.sCD)), P(Driver.Shown(a.sCharge)), P(cd and cd.isOnGCD), P(cd and cd.isEnabled), P(usable))
 end
 
 -- A spell icon whose spell has charges (its current rank or override once
@@ -2272,8 +2263,8 @@ local function WatchFollow(follow) return follow ~= false and NS.IsForever == tr
 
 -- Owners hear only a real change of what SpellState answers.
 local function WatchPush(w)
-    local m = w.sCD:IsShown() == true
-    local c = (w.isCharge == true and w.sCharge:IsShown() == true) or false
+    local m = Driver.Shown(w.sCD)
+    local c = (w.isCharge == true and Driver.Shown(w.sCharge)) or false
     local kn = w.known ~= false
     if w.m == m and w.c == c and w.kn == kn then return end
     w.m, w.c, w.kn = m, c, kn
@@ -2311,8 +2302,8 @@ end
 WatchFeed = function(w)
     if not C_Spell.GetSpellCooldownDuration then return end
     if not w.known then
-        w.sCD:Clear()
-        w.sCharge:Clear()
+        Driver.ClearShadow(w.sCD)
+        Driver.ClearShadow(w.sCharge)
         WatchPush(w)
         return
     end
@@ -2330,23 +2321,15 @@ WatchFeed = function(w)
     if issecretvalue and issecretvalue(en) then en = nil end
     -- the wand's lock is the GCD; a cooldown already running keeps its snapshot
     local wandLock = Driver.WandLocked() and not Driver.IsWandShot(sid)
-    local hold = wandLock and w.m == true and w.sCD:IsShown() == true
+    local hold = wandLock and w.m == true and Driver.Shown(w.sCD)
     local wandGCD = wandLock and not hold
     if wandGCD then onGcd = true end
     if not hold then
         local main = C_Spell.GetSpellCooldownDuration(sid, true)
-        if main and not onGcd and en ~= false then
-            w.sCD:SetCooldownFromDurationObject(main, true)
-        else
-            w.sCD:Clear()
-        end
+        Driver.FeedShadow(w.sCD, (main and not onGcd and en ~= false) and main or nil, sid, "main")
     end
     local chDur = w.isCharge and C_Spell.GetSpellChargeDuration and C_Spell.GetSpellChargeDuration(sid, true)
-    if chDur then
-        w.sCharge:SetCooldownFromDurationObject(chDur, true)
-    else
-        w.sCharge:Clear()
-    end
+    Driver.FeedShadow(w.sCharge, chDur or nil, sid, "charge")
     -- the filtered read stands; the GCD's end re-reads what started under it
     if onGcd and not wandGCD then WatchPostGCD(w) end
     WatchPush(w)
@@ -2438,11 +2421,9 @@ local function NewWatch(key, sid, follow, noOv)
     w.feedFn = function() if watches[key] == w then WatchFeed(w) end end
     -- shown under UIParent, so OnShow / OnHide fire; OnCooldownDone backs up the expiry
     local function bump() Events.Coalesce(w.pushKey, w.pushFn) end
-    w.sCD:SetScript("OnShow", bump)
-    w.sCD:SetScript("OnHide", bump)
-    w.sCD:SetScript("OnCooldownDone", bump)
+    Driver.ShadowScripts(w.sCD, { OnShow = bump, OnHide = bump, OnCooldownDone = bump })
     -- the next charge re-reads, or the spell lands full
-    w.sCharge:SetScript("OnCooldownDone", function() Events.Coalesce(w.feedKey, w.feedFn) end)
+    Driver.ShadowScripts(w.sCharge, { OnCooldownDone = function() Events.Coalesce(w.feedKey, w.feedFn) end })
     watches[key] = w
     WatchKnown(w)
     WatchFeed(w)
@@ -2451,12 +2432,10 @@ end
 
 local function DropWatch(w)
     watches[w.key] = nil
-    w.sCD:SetScript("OnShow", nil)
-    w.sCD:SetScript("OnHide", nil)
-    w.sCD:SetScript("OnCooldownDone", nil)
-    w.sCharge:SetScript("OnCooldownDone", nil)
-    w.sCD:Clear()
-    w.sCharge:Clear()
+    Driver.ShadowScripts(w.sCD, nil)
+    Driver.ShadowScripts(w.sCharge, nil)
+    Driver.ClearShadow(w.sCD)
+    Driver.ClearShadow(w.sCharge)
 end
 
 -- owner: the caller's own key; fn() runs on every change of its state.

@@ -1681,8 +1681,8 @@ local function CooldownBuild(entry)
                 if live[barId] then Bars.Refresh(barId) end
             end)
         end
-        entry.sCD:SetScript("OnCooldownDone", onDone)
-        entry.sCharge:SetScript("OnCooldownDone", onDone)
+        NS.Shadows.Scripts(entry.sCD, { OnCooldownDone = onDone })
+        NS.Shadows.Scripts(entry.sCharge, { OnCooldownDone = onDone })
     end
 
     if not entry.slotHost then
@@ -1878,8 +1878,9 @@ local function CooldownChargeState(entry)
 end
 
 local function CooldownPushState(entry)
-    local m = entry.sCD:IsShown() == true
-    local c = entry.isCharge and entry.sCharge:IsShown() == true or false
+    local Shown = NS.Shadows.Shown
+    local m = Shown(entry.sCD)
+    local c = entry.isCharge and Shown(entry.sCharge) or false
     -- hideWhenReady needs two consecutive ready reads: one transient ready
     -- read mid-GCD must not blink the bar away.
     local rec = entry.rec
@@ -2034,7 +2035,7 @@ local function CooldownRefresh(entry)
     -- first feed. On the wand's own bar the lock is its real cooldown.
     local dc = NS.DriverCooldown
     local wandLock = dc ~= nil and dc.WandLocked() and not dc.IsWandShot(sid)
-    if wandLock and entry.cdLive and entry.sCD:IsShown() == true then return end
+    if wandLock and entry.cdLive and NS.Shadows.Shown(entry.sCD) then return end
 
     -- shadows always read ignoreGCD=true: state must never see the GCD.
     -- entry.feeding brackets the feeds so OnCooldownDone (fired by Clear)
@@ -2042,25 +2043,17 @@ local function CooldownRefresh(entry)
     entry.feeding = true
     local mainDur = C_Spell.GetSpellCooldownDuration(sid, true)
     if wandLock then mainDur = nil end
-    if mainDur then
-        entry.sCD:SetCooldownFromDurationObject(mainDur, true)
-    else
-        entry.sCD:Clear()
-    end
-    entry.cdLive = entry.sCD:IsShown() == true
+    NS.Shadows.Feed(entry.sCD, mainDur, sid, "main")
+    entry.cdLive = NS.Shadows.Shown(entry.sCD)
     local chargeDur
     if entry.isCharge and C_Spell.GetSpellChargeDuration then
         chargeDur = C_Spell.GetSpellChargeDuration(sid, true)
-        if chargeDur then
-            entry.sCharge:SetCooldownFromDurationObject(chargeDur, true)
-        else
-            entry.sCharge:Clear()
-        end
+        NS.Shadows.Feed(entry.sCharge, chargeDur, sid, "charge")
     end
     entry.feeding = nil
 
-    local m = entry.sCD:IsShown() == true
-    local c = entry.isCharge and entry.sCharge:IsShown() == true or false
+    local m = NS.Shadows.Shown(entry.sCD)
+    local c = entry.isCharge and NS.Shadows.Shown(entry.sCharge) or false
     local smooth = R(rec, "fill", "smoothing") ~= false
     local drain = (R(rec, "fill", "fillMode") or "drain") == "drain"
 
@@ -6780,15 +6773,14 @@ function Bars.Release(barId)
         -- its pinned texts come home with it
         if NS.TextAnchor then NS.TextAnchor.Release(e.shell) end
     end
+    local dcd = NS.Shadows
     if e.sCD then
-        e.sCD:SetScript("OnShow", nil)
-        e.sCD:SetScript("OnHide", nil)
-        e.sCD:SetScript("OnCooldownDone", nil)
-        e.sCD:Clear()
+        dcd.Scripts(e.sCD, nil)
+        dcd.Clear(e.sCD)
     end
     if e.sCharge then
-        e.sCharge:SetScript("OnCooldownDone", nil)
-        e.sCharge:Clear()
+        dcd.Scripts(e.sCharge, nil)
+        dcd.Clear(e.sCharge)
     end
     -- offscreen detectors are UIParent children: hide them with the entry
     if e.slotList then
@@ -7668,8 +7660,8 @@ SlashCmdList.ADBARS = function(msg)
         if e.kind == "cooldown" then
             print(("  %s [%s] m=%s c=%s fallback=%s curveTick=%s cdRef=%s taught=%s"):format(
                 tostring(e.rec.name), tostring(e.mode),
-                tostring(e.sCD and e.sCD:IsShown() or false),
-                tostring(e.sCharge and e.sCharge:IsShown() or false),
+                tostring(e.sCD ~= nil and NS.Shadows.Shown(e.sCD)),
+                tostring(e.sCharge ~= nil and NS.Shadows.Shown(e.sCharge)),
                 tostring(e.fbRunning or false), tostring(e.colorTicking or false),
                 tostring(CooldownRefSeconds(e)), tostring(e.cdLenPlain)))
         elseif e.kind == "aura" then

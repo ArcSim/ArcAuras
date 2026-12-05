@@ -15,8 +15,8 @@ local function Tr(s)
     return AT and AT.Tr and AT.Tr(s) or s
 end
 
--- the stat cache's shape: a new number reads every item again
-GL.SHAPE = 1
+-- the stat cache's shape: a new number reads every item again (2: weapons keep their speed)
+GL.SHAPE = 2
 -- items asked of the server at once, the time a frame may spend, how long an item may take to arrive
 GL.LOADS, GL.FRAME_MS, GL.WAIT_FOR, GL.SOURCES_PER_FRAME = 30, 4, 10, 150
 

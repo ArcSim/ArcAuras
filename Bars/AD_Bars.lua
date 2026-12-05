@@ -1449,6 +1449,8 @@ local function ApplyVisibility(entry)
     -- Conditions: 0 while the bar is inert, else its Visibility fade; 1 in edit
     -- sessions.
     if NS.Conditions then alpha = alpha * NS.Conditions.AlphaFor(rec) end
+    -- a trigger on another spell's opacity (Bars\AD_BarTriggers.lua); never in edit sessions
+    if Bars.Triggers and not IsEditMode() then alpha = alpha * Bars.Triggers.Alpha(entry) end
     entry.holder:SetAlpha(alpha)
     if entry.kind == "aura" and entry.traceAlpha ~= alpha and not (issecretvalue and issecretvalue(alpha)) then
         entry.traceAlpha = alpha
@@ -1458,9 +1460,14 @@ local function ApplyVisibility(entry)
     if Bars.Glow then Bars.Glow.Visible(entry) end
     -- so do a resource bar's colour rule layers (Bars\AD_ResColors.lua)
     if Bars.ResColor and entry.kind == "resource" then Bars.ResColor.Visible(entry) end
+    -- and a bar trigger's lanes (Bars\AD_BarTriggers.lua)
+    if Bars.Triggers then Bars.Triggers.Visible(entry) end
     -- a Bar Group packs on what this decided (Drivers\AD_BarGroups.lua)
     if Bars.ShownHook then Bars.ShownHook(entry) end
 end
+
+-- a bar trigger's spell turning repaints the opacity through it
+Bars.ApplyVisibility = ApplyVisibility
 
 -- The conditions module paints bars through this writer, since the holder
 -- alpha is set only here; every bar kind gets Load when and Visibility.
@@ -1937,6 +1944,18 @@ local function CooldownSchedulePostGCD(entry)
     end)
 end
 
+-- Where the game refuses its secret charge count to a bar (its tag rule):
+-- what the cooldowns say plainly. c = a charge recharging, m = the spell on
+-- cooldown, mx = its charge cap. None recharging = full, on cooldown = none,
+-- one of two recharging = one; nil when that does not settle it.
+function Bars.PlainChargeCount(c, m, mx)
+    if type(mx) ~= "number" or (issecretvalue and issecretvalue(mx)) then return nil end
+    if not c then return mx end
+    if m then return 0 end
+    if mx == 2 then return 1 end
+    return nil
+end
+
 local function FeedStatusBarTimer(bar, durObj, smooth, drain)
     if not (HAS_TIMER_API and bar.SetTimerDuration and durObj) then return false end
     -- Fall back to whatever interpolation exists rather than fail the feed.
@@ -2067,6 +2086,11 @@ local function CooldownRefresh(entry)
         local count
         if entry.isCharge then
             count = info and info.currentCharges
+            -- a secret the game refuses to a bar: what the cooldowns say
+            -- plainly, else the last state stays
+            if count ~= nil and NS.SinkOK and not NS.SinkOK(count) then
+                count = Bars.PlainChargeCount(c, m, entry.maxCharges)
+            end
         else
             count = m and 0 or 1     -- one slot: full exactly when ready
         end
@@ -2107,7 +2131,7 @@ local function CooldownRefresh(entry)
             for i = 1, n do
                 local s = entry.slotList[i]
                 if s then
-                    if entry.isCharge and info then
+                    if entry.isCharge and info and (not NS.SinkOK or NS.SinkOK(info.cooldownDuration)) then
                         s.recharge:SetMinMaxValues(0, info.cooldownDuration)
                     else
                         s.recharge:SetMinMaxValues(0, 1)
@@ -6674,6 +6698,7 @@ function Bars.EnsureBar(rec, holder)
             end
             LayoutTicks(cur)
             if Bars.Glow then Bars.Glow.Relayout(cur) end
+            if Bars.Triggers then Bars.Triggers.Relayout(cur) end
         end
         EnsureSharedEvents()
     end
@@ -6755,6 +6780,8 @@ function Bars.EnsureBar(rec, holder)
     e.shell:SetShown(Bars.screenRecId ~= rec.id)
     -- the glows last: every size (a pips row's too) and level is settled
     if Bars.Glow then Bars.Glow.Styled(e) end
+    -- its triggers on another spell or an aura (Bars\AD_BarTriggers.lua)
+    if Bars.Triggers then Bars.Triggers.Styled(e) end
     -- a resource bar's colour rules, on the settled fill (Bars\AD_ResColors.lua)
     if e.kind == "resource" and Bars.ResColor then Bars.ResColor.Styled(e) end
 end
@@ -6818,6 +6845,7 @@ function Bars.Release(barId)
     if e.kind == "swing" and Bars.SwingAbil then Bars.SwingAbil.Release(e) end
     if e.kind == "swing" and Bars.SwingColor then Bars.SwingColor.Release(e) end
     if Bars.Glow then Bars.Glow.Release(e) end
+    if Bars.Triggers then Bars.Triggers.Release(e) end
     if e.kind == "resource" and Bars.ResColor then Bars.ResColor.Release(e) end
     ReleaseSharedEvents()
     ReleaseSwingEvents()
@@ -7601,6 +7629,7 @@ function Bars.PreviewScreenStart(rec)
         le.shell:Hide()
         if Bars.Glow then Bars.Glow.Visible(le) end
         if Bars.ResColor and le.kind == "resource" then Bars.ResColor.Visible(le) end
+        if Bars.Triggers then Bars.Triggers.Visible(le) end
     end
     PV.Build(rec, f, true)
     return true
@@ -7619,6 +7648,7 @@ function Bars.PreviewScreenStop()
         le.shell:Show()
         if Bars.Glow then Bars.Glow.Visible(le) end
         if Bars.ResColor and le.kind == "resource" then Bars.ResColor.Visible(le) end
+        if Bars.Triggers then Bars.Triggers.Visible(le) end
     end
 end
 
@@ -7787,6 +7817,7 @@ Bars.Kit = {
         e.shellGate = flag
         if (had or flag ~= nil) and Bars.Glow then Bars.Glow.Visible(e) end
         if (had or flag ~= nil) and Bars.ResColor and e.kind == "resource" then Bars.ResColor.Visible(e) end
+        if (had or flag ~= nil) and Bars.Triggers then Bars.Triggers.Visible(e) end
     end,
 }
 -- the timer (custom) bar kind: its engine loads before this file, so the host

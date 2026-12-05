@@ -66,6 +66,15 @@ SF.HOLDS = {
     end,
 }
 
+-- the icon's triggers on another spell (Core\AD_ExtTriggers.lua)
+for k = 1, NS.Schema.EXT_SLOTS or 0 do
+    SF.HOLDS["xt" .. k] = function(f, rec)
+        local XT = NS.ExtTriggers
+        if not XT then return nil end
+        return XT.Holds(f, rec, k)
+    end
+end
+
 -- the glows: Schema.STATE_GLOWS, by their state's test
 SF.GLOWS = {}
 for _, g in ipairs(NS.Schema.STATE_GLOWS or {}) do

@@ -10,6 +10,35 @@ local Store = NS.Store
 local Factory = {}
 NS.Factory = Factory
 
+-- Whether v may go into a bar's value or range, or a texture's crop, turn or
+-- grey: plain always; a secret only where the game has no tag rule, or with a
+-- tag those calls take. SINK_TAGS names them (12.2: Quantity, for health,
+-- power, absorb, heal, stagger); a tag the game opens later goes in the list,
+-- and every bar that waited on it is fed the game's value again.
+Factory.SINK_TAGS = { "Quantity" }
+local sinkTags
+local function SinkTags()
+    if sinkTags then return sinkTags end
+    sinkTags = {}
+    local E = type(hassecrettag) == "function" and Enum and Enum.SecretTag
+    if E then
+        for _, name in ipairs(Factory.SINK_TAGS) do
+            if E[name] ~= nil then sinkTags[#sinkTags + 1] = E[name] end
+        end
+    end
+    return sinkTags
+end
+Factory.TAGGED = type(hassecrettag) == "function" and Enum ~= nil and Enum.SecretTag ~= nil
+function Factory.SinkOK(v)
+    if not (issecretvalue and issecretvalue(v)) then return true end
+    if not Factory.TAGGED then return true end
+    for _, tag in ipairs(SinkTags()) do
+        if hassecrettag(v, tag) == true then return true end
+    end
+    return false
+end
+NS.SinkOK = Factory.SinkOK
+
 local QUESTION_MARK = 134400
 -- an empty totem slot's art, the totem glyph (retail's file, Forever has it too)
 Factory.TOTEM_GLYPH = 310731
@@ -918,6 +947,7 @@ function Factory.Release(id)
         Factory.StopRangeGlow(f)
         Factory.StopRechargeGlow(f)
         if NS.StateFx then NS.StateFx.Drop(f) end
+        if NS.ExtTriggers then NS.ExtTriggers.Drop(id) end
         f._adStateSig = nil   -- the lanes just stopped: the next feed repaints
         Factory.SetPhase(f, nil, false)
         if NS.DriverWarn then NS.DriverWarn.Drop(f) end
@@ -2325,9 +2355,11 @@ end
 -- style the aura's number alone.
 function CdNum.On(rec)
     if not rec or rec.kind == "aura" then return false end
-    if Store.Resolve(rec, "text", "cdTextOwn") ~= true or Store.Resolve(rec, "text", "durationText") == false then
-        return false
-    end
+    if Store.Resolve(rec, "text", "durationText") == false then return false end
+    -- an aura that leaves the cooldown seen and shows its own time: the two
+    -- numbers take their own spots
+    local apart = Factory.AuraGlowOnly(rec) and Store.Resolve(rec, "text", "auraTime") ~= false
+    if Store.Resolve(rec, "text", "cdTextOwn") ~= true and not apart then return false end
     local DA = NS.DriverAura
     return DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(rec) == true
         and C_DurationUtil ~= nil and C_DurationUtil.CreateDurationTextBinding ~= nil
@@ -2358,6 +2390,11 @@ function CdNum.Apply(f, rec, kS)
     local fresh = bnd == nil
     if fresh then
         bnd = C_DurationUtil.CreateDurationTextBinding()
+        if not bnd then
+            f._adCdNumOn = nil
+            CdNum.Show(f)
+            return
+        end
         bnd:SetFontString(fs)
         if bnd.SetZeroDurationText then bnd:SetZeroDurationText("") end
         if bnd.SetExpiredText then bnd:SetExpiredText("") end
@@ -3273,7 +3310,7 @@ end
 -- mid-fight keeps the floor until the fight ends).
 -- A cooldown icon's aura set to show only its glows.
 function Factory.AuraGlowOnly(rec)
-    if not rec or rec.kind == "aura" or Store.Resolve(rec, "auraActive", "activeShows") ~= "glows" then return false end
+    if not rec or rec.kind == "aura" or Store.Resolve(rec, "auraActive", "overlayCover") ~= false then return false end
     local DA = NS.DriverAura
     return DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(rec) == true
 end
@@ -3834,7 +3871,18 @@ function Factory.ChargeCopyOn(rec)
     local DA = NS.DriverAura
     local g = DA and DA.ChargeGate and DA.ChargeGate(rec)
     local E = NS.LayoutEngine
+    -- an aura trigger's opacity lays a copy of the art there too
+    local XA = NS.ExtAuraTrig
+    if XA and XA.CopyOn and XA.CopyOn(rec) then return true end
     return g ~= nil and g.copy == true and not (E ~= nil and E.IsEditMode ~= nil and E.IsEditMode() == true)
+end
+
+-- The charge count a bar may take: the game's, or where the game refuses that
+-- secret, our own count (nil = not known: the bar keeps what it shows).
+function Factory.BarCharges(f, cur)
+    if Factory.SinkOK(cur) then return cur end
+    local DC = NS.DriverCooldown
+    return DC and DC.PlainCharges and DC.PlainCharges(f and f._adRecId) or nil
 end
 
 -- The count as the game gives it: SetValue takes a secret, nothing compares it.
@@ -3857,7 +3905,8 @@ function Factory.FeedChargeGate(f, ch)
         end
         ch = sid and C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
     end
-    if ch then bar:SetValue(ch.currentCharges) end
+    local v = ch and Factory.BarCharges(f, ch.currentCharges)
+    if v ~= nil then bar:SetValue(v) end
 end
 
 -- Pixels past a spell icon its texts and glows can reach: the charges window covers them.
@@ -3904,6 +3953,10 @@ function Factory.StyleAuraButton(b, rec, px, opts)
     -- custom texts out of the active dim (a hidden active look still hides them)
     local lb = (rec.kind == "aura") and R("auraActive", "activeLabelsBright") or R("states", "labelsFullOpacity")
     local labelA = (aA > 0 and lb == true) and 1 or textA
+    -- a cooldown icon's aura that leaves the cooldown seen: no picture, its
+    -- parts (time, stacks, swipe) at full, each by its own switch
+    local parts = rec.kind ~= "aura" and Factory.AuraGlowOnly(rec)
+    if parts then textA, labelA = 1, 1 end
     -- Active alpha goes on the pieces, so the button stays at 1.
     b:SetAlpha(1)
     -- the stacks state (DriverAura.CountGate); "Hide icon art" leaves it nothing to draw
@@ -4061,7 +4114,7 @@ function Factory.StyleAuraButton(b, rec, px, opts)
         -- active look still hides it); a spell's aura phase asks its States
         local swKeep = (rec.kind == "aura") and R("auraActive", "activePreserveSwipe")
             or R("states", "preserveSwipe")
-        local swA = (aA > 0 and swKeep == true) and 1 or aA
+        local swA = (parts or (aA > 0 and swKeep == true)) and 1 or aA
         sw:SetSwipeColor(sc[1], sc[2], sc[3], (sc[4] or 0.8) * swA)
         -- Edge colour and length as on the cooldown swipe (template art, no
         -- SetEdgeTexture); its alpha follows the swipe's.
@@ -4079,7 +4132,10 @@ function Factory.StyleAuraButton(b, rec, px, opts)
                 sw:SetCountdownFormatter(fmt)
             end
         end
-        sw:SetHideCountdownNumbers(R("text", "durationText") == false)
+        -- a cooldown icon's aura time is its own part
+        local hideNum = R("text", "durationText") == false
+        if rec.kind ~= "aura" then hideNum = R("text", "auraTime") == false end
+        sw:SetHideCountdownNumbers(hideNum)
         Pct.Button(b, rec, kS, sw, textA)
         local cfs = sw.GetCountdownFontString and sw:GetCountdownFontString()
         if cfs then
@@ -4093,6 +4149,8 @@ function Factory.StyleAuraButton(b, rec, px, opts)
     if st then
         local on = NS.Schema.Applies(NS.Schema.icon.text.fields.stackText, NS.Schema.icon.text, rec.kind)
             and R("text", "stackText") ~= false
+        -- a cooldown icon's aura stacks are their own part (its stack text is the charges')
+        if rec.kind ~= "aura" then on = R("text", "auraStacks") ~= false end
         StyleStackText(st, rec, kS, b)
         st:SetShown(on)
         PaintText(st, textA)
@@ -6518,6 +6576,22 @@ function Factory.SetState(f, rec, onCooldown, desatState)
             f.icon:SetVertexColor(nc[1], nc[2], nc[3], f._adArtAlpha or f._adShownAlpha or f._adStateAlpha or 1)
         end
     end
+    -- the icon's triggers on another spell (Core\AD_ExtTriggers.lua): over
+    -- every state above, each look the highest holder's
+    local XT = NS.ExtTriggers
+    if XT then
+        local xa, xg, xtc = XT.Looks(f, rec)
+        if xa ~= nil then
+            SetTimed(f, nil)
+            ApplyStateAlpha(f, xa, keepText, f._adUnderDim)
+        end
+        if xg and desatOK then f.icon:SetDesaturated(true) end
+        if xa ~= nil or xtc then
+            local cr, cg, cb = f.icon:GetVertexColor()
+            if xtc then cr, cg, cb = xtc[1], xtc[2], xtc[3] end
+            f.icon:SetVertexColor(cr, cg, cb, f._adArtAlpha or f._adShownAlpha or f._adStateAlpha or 1)
+        end
+    end
     StateTail(f, rec, onCooldown)
 end
 
@@ -6984,6 +7058,7 @@ local function BandsShow(f, text, value)
     local B = f._adChgBands
     if not (B and B.on) then return end
     for i = 1, B.n do B.clips[i].fs:SetText(text) end
+    if value ~= nil then value = Factory.BarCharges(f, value) end
     if value ~= nil then B.bar:SetValue(value) end
 end
 

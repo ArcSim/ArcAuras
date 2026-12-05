@@ -431,7 +431,10 @@ local OVERLAY = { key = "overlay", label = "Aura active", when = "while its aura
         if ListOrder(r) then return SlotGlowKeys(r, 0) end
         return ActiveGlowKeys(r)
     end, sound = { "alerts.auraGainSoundEnabled", "alerts.auraStackSoundEnabled" }, art = { "art.active" },
-        swipe = { "auraSwipe.look" }, border = { "auraActive.activeBorderOn" } } }
+        swipe = { "auraSwipe.look" }, border = { "auraActive.activeBorderOn" },
+        -- its parts: its own time and stacks, and its cover of the cooldown
+        time = { "text.auraTime" }, stacks = { "text.auraStacks" },
+        cooldown = { "auraActive.overlayCover", "text.cdTextOwn" } } }
 -- In list order, one trigger per listed aura (its ranks together): its
 -- glows show while that aura is the one on the icon (DriverAura RankOpts).
 local PER_AURA = {}
@@ -476,7 +479,8 @@ for k, v in pairs(OVERLAY) do TIMER_AURA[k] = v end
 TIMER_AURA.labelFn = nil
 TIMER_AURA.label = "Aura up"
 TIMER_AURA.fx = { glow = { "auraActive.activeGlow" }, sound = { "alerts.auraGainSoundEnabled" }, art = { "art.active" },
-    swipe = { "auraSwipe.look" }, border = { "auraActive.activeBorderOn" } }
+    swipe = { "auraSwipe.look" }, border = { "auraActive.activeBorderOn" },
+    time = { "text.auraTime" }, stacks = { "text.auraStacks" }, cooldown = { "auraActive.overlayCover" } }
 -- A Custom Icon with an aura or a cooldown on it, and one with a cooldown.
 function ET.CustomPhased(r)
     return Options.CustomPhased ~= nil and Options.CustomPhased(r) == true
@@ -789,6 +793,11 @@ function ET.StatesFor(rec)
     local list = rec and ET.STATES[rec.kind]
     if not list then return nil end
     local out = {}
+    -- its triggers on another spell first, top first (Core\AD_ExtTriggers.lua)
+    local XT = NS.ExtTriggers
+    if XT then
+        for _, st in ipairs(XT.States(rec)) do out[#out + 1] = st end
+    end
     for _, st in ipairs(list) do
         if RowShows(st, rec) then
             out[#out + 1] = st
@@ -878,7 +887,7 @@ end
 -- files each effect block (a glow or sound moment, an art block) under its key
 -- (ET.FxBlock) and the rows every state's effect shares (the sound channel)
 -- under the effect (ET.FxKindBlock); the editor under a table row draws them.
-ET.FX_ORDER = { "glow", "sound", "art", "swipe", "border" }
+ET.FX_ORDER = { "glow", "sound", "art", "swipe", "border", "time", "stacks", "cooldown" }
 ET.FX_WORD = { glow = "Glow", sound = "Sound", art = "Icon", swipe = "Swipe", border = "Border" }
 -- the Defaults page's state table: its columns (its Swipe and Border pages draw those)
 ET.TABLE_FX = { "glow", "sound", "art" }

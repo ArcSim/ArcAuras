@@ -38,10 +38,22 @@ function CB.TimeFmt(rec)
     return (R(rec, "text", "durDecimalsEnabled") == true) and "%.1f" or "%.0f"
 end
 
+-- Whether the game lets us touch its item now: from 12.2 its items refuse
+-- addon code while auras are secret (asked first, as the aura driver asks its
+-- buttons).
+local function Open(f)
+    if type(f) ~= "table" then return false end
+    local can = f.CanBeAccessedInContext
+    if type(can) ~= "function" then return true end
+    return can(f) ~= false
+end
+CB.Open = Open
+
 -- The bars following whatever entry this item shows now: the game hands item
 -- frames to other entries, so the item's ID is read on every call.
 local function Following(item)
-    local id = item and item.cooldownID
+    if not Open(item) then return nil end
+    local id = item.cooldownID
     if id == nil or IsSecret(id) then return nil end
     return CB.links[id]
 end
@@ -73,6 +85,8 @@ local function OnRange(bar, lo, hi)
     for e in pairs(set) do
         if stopped then
             if e.cbRunning ~= false then CB.Stop(e) end
+        elseif NS.SinkOK and not (NS.SinkOK(lo) and NS.SinkOK(hi)) then
+            -- a length the game refuses to our bar (12.2): the copy holds
         else
             e.shell.fill:SetMinMaxValues(lo, hi)
             if not e.cbRunning then CB.SetRunning(e, true) end
@@ -85,7 +99,8 @@ local function OnValue(bar, v)
     if not set then return end
     for e in pairs(set) do
         if e.cbRunning then
-            e.shell.fill:SetValue(v)
+            -- the time text takes any secret; the fill only one the game allows
+            if not NS.SinkOK or NS.SinkOK(v) then e.shell.fill:SetValue(v) end
             local fs = e.shell.texts.dur
             if fs and fs:IsShown() then fs:SetFormattedText(e.cbFmt or "%.0f", v) end
         end
@@ -105,7 +120,8 @@ end
 -- Widget hooks only: the item's own methods and scripts stay the game's. A
 -- child frame of ours reports the hide.
 function CB.HookItem(item)
-    local bar = type(item) == "table" and item.Bar
+    if not Open(item) then return end
+    local bar = item.Bar
     if type(bar) ~= "table" or CB.owner[bar] or type(bar.SetValue) ~= "function" then return end
     CB.owner[bar] = item
     hooksecurefunc(bar, "SetMinMaxValues", OnRange)
@@ -135,7 +151,7 @@ end
 function CB.ItemFor(id)
     if not id then return nil end
     for _, item in pairs(CB.owner) do
-        if item.cooldownID == id then return item end
+        if Open(item) and item.cooldownID == id then return item end
     end
     return nil
 end

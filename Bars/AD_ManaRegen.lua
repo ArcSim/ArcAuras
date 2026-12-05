@@ -492,6 +492,8 @@ function MR.GhostFeed(e, v, mode)
     local val
     if mode == "live" and MR.stop and GetTime() < MR.stop then val = casting else val = base end
     if val == nil then return false end
+    -- a regen the game refuses to a bar (its tag rule): no ghost this time
+    if NS.SinkOK and not NS.SinkOK(val) then return false end
     v.ghost:SetMinMaxValues(0, max / MR.TICK)
     v.flash:SetMinMaxValues(0, max / MR.TICK)
     v.ghost:SetValue(val)

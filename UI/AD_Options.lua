@@ -966,6 +966,13 @@ function Options.SetOverlayOn(rec, on)
             }
             Options.SetAuraSpellIDs(ov, ids)
             rec.driver.overlay = ov
+            -- a new aura's parts come as they are; a charge spell's count takes
+            -- its own spot so the aura's stacks never land on it
+            ov.partsV = 1
+            if rec.type == "icon" and rec.kind == "spell" and type(rec.o) == "table"
+                and Store.Resolve(rec, "text", "chargeTextOwn") ~= true then
+                Store.SetOverride(rec, "text", "chargeTextOwn", true)
+            end
         end
         ov.on = true
     elseif type(ov) == "table" then
@@ -1995,7 +2002,7 @@ local function SectionRows(pg, family, section, ctx, tabVisible, only, opts)
                 if r then Store.SetOverride(r, section, field, math.max(lo, math.min(hi, n))) end
             end
             local steps = {
-                { label = "+ Add " .. def.adds, w = 140,
+                { label = "+ Add " .. def.adds, w = 140, go = true,
                     visibleFn = function() return Cur() < hi end,
                     onClick = function() Put(Cur() + 1) end },
                 { label = "Remove last " .. def.adds, w = 170, quiet = true,
@@ -3176,706 +3183,12 @@ local function CondStatusRow(pg, ctx, visible, list, textFn)
     return row
 end
 
--- Load-condition rows for every record editor, never pushable, each group in a
--- collapsible section. Boxes show the effective state: no conditions shows every
--- box checked (loads everywhere), and unchecking one writes the allow-set.
+-- Every record editor's Load Conditions tab: UI\AD_LoadTab.lua draws it (a
+-- sentence of where it loads, then the rules in use); its kit is below.
 local function ConditionRows(pg, ctx, tabVisible)
-    local uiStore = Store.UI()
-    local matrix = Store.ClassSpecMatrix()
-    local anySpecs = false
-    for _, cls in ipairs(matrix) do
-        if #cls.specs > 0 then anySpecs = true break end
-    end
-
-    -- Never load first: kept without loading anywhere; the checks below fold
-    -- away while it is on, as none of them can load it
-    AT.Section(pg, "Load", { visibleFn = tabVisible })
-    AT.RowToggle(pg, "Never load",
-        function()
-            local r = ctx()
-            return r ~= nil and r.c ~= nil and r.c.never == true
-        end,
-        function(v)
-            local r = ctx()
-            if r and r.c then Store.SetNever(r, v) end
-            AT.LayoutPage(pg)
-            RefreshAll()
-        end,
-        tabVisible,
-        "Keeps it without loading it anywhere, until you untick this.")
-    local loadVisible = tabVisible
-    tabVisible = function()
-        local r = ctx()
-        return loadVisible() and not (r ~= nil and r.c ~= nil and r.c.never == true)
-    end
-
-    AT.Section(pg, anySpecs and "Class and Spec" or "Classes",
-        { collapsible = true, store = uiStore, visibleFn = tabVisible })
-    AT.RowDesc(pg, "Every box checked = shows everywhere.", 18, tabVisible)
-    -- Shortcuts: check all (loads everywhere) or clear all to pick a few.
-    local btnRow = AT.AddRow(pg, 24, tabVisible)
-    local allB = AT.MakeSmallButton(btnRow, "Check all", 76)
-    allB:SetPoint("LEFT", 4, 0)
-    allB:SetHeight(18)
-    allB.fs:SetFont(AT.FONT, 10, "")
-    local noneB = AT.MakeSmallButton(btnRow, "Uncheck all", 86)
-    noneB:SetPoint("LEFT", allB, "RIGHT", 6, 0)
-    noneB:SetHeight(18)
-    noneB.fs:SetFont(AT.FONT, 10, "")
-    AT.Tooltip(allB, "Check all", "Show everywhere - clears every class and spec restriction.")
-    AT.Tooltip(noneB, "Uncheck all", "Clears the whole matrix so you can check just the classes or specs you want.")
-    allB:SetScript("OnClick", function()
-        local r = ctx()
-        if r then Store.SetAllSpecs(r, true) end
-        AT.LayoutPage(pg)
-        RefreshAll()
-    end)
-    noneB:SetScript("OnClick", function()
-        local r = ctx()
-        if r then Store.SetAllSpecs(r, false) end
-        AT.LayoutPage(pg)
-        RefreshAll()
-    end)
-    if anySpecs then
-        -- Each row reads box, name, Talents button, then the spec columns, laid
-        -- out from measured widths so nothing clips or overlaps and the columns
-        -- line up across rows. Too narrow for that on one line (Druid's four
-        -- specs at the window's minimum width), every class row takes two:
-        -- name and button above, the specs below.
-        local lines, lastKey = {}, nil
-        local function At(f, row, x, line)
-            f:ClearAllPoints()
-            f:SetPoint("LEFT", row, "TOPLEFT", x, -11 - (line - 1) * 22)
-        end
-        local function PlaceClassRows()
-            if #lines == 0 then return false end
-            local w = lines[1].row:GetWidth() or 0
-            if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-            if w < 90 then w = 10000 end
-            local key = math.floor(w) .. "|" .. #lines .. "|" .. tostring(AT.FONT)
-            if key == lastKey then return false end
-            local nameW, specW = 0, 0
-            for _, l in ipairs(lines) do
-                nameW = math.max(nameW, math.ceil(l.fs:GetStringWidth() or 0))
-                for _, c in ipairs(l.cells) do
-                    specW = math.max(specW, math.ceil(c.fs:GetStringWidth() or 0))
-                end
-            end
-            -- a font that has not measured yet places now and measures again
-            lastKey = (nameW > 0 and specW > 0) and key or nil
-            local btnX = 28 + nameW + 6
-            local x0 = btnX + lines[1].tb:GetWidth() + 8
-            local step = math.max(104, 30 + specW)
-            local need = 0
-            for _, l in ipairs(lines) do
-                local n = #l.cells
-                if n > 0 then
-                    local last = math.ceil(l.cells[n].fs:GetStringWidth() or 0)
-                    need = math.max(need, x0 + (n - 1) * step + 22 + last)
-                end
-            end
-            local narrow = need > w - 4
-            local h = narrow and 44 or 22
-            local changed = false
-            for _, l in ipairs(lines) do
-                At(l.tb, l.row, btnX, 1)
-                for i, c in ipairs(l.cells) do
-                    if narrow then At(c.cb, l.row, 28 + (i - 1) * step, 2)
-                    else At(c.cb, l.row, x0 + (i - 1) * step, 1) end
-                end
-                if l.row._h ~= h then
-                    l.row._h = h
-                    l.row:SetHeight(h)
-                    changed = true
-                end
-            end
-            return changed
-        end
-        for _, cls in ipairs(matrix) do
-            Options.BuildYield()
-            local row = AT.AddRow(pg, 22, tabVisible)
-            local cb = AT.MakeCheckbox(row)
-            cb:SetPoint("LEFT", row, "TOPLEFT", 4, -11)
-            local fs = row:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(AT.FONT, 10, "")
-            fs:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-            fs:SetText(cls.name)
-            local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls.tag]
-            if cc then fs:SetTextColor(cc.r, cc.g, cc.b)
-            else fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3]) end
-            cb:SetScript("OnClick", function()
-                local r = ctx()
-                if r then
-                    local any = Store.ClassConditionState(r, cls.tag)
-                    Store.SetClassSpecs(r, cls.tag, not any)
-                end
-                AT.LayoutPage(pg)
-                RefreshAll()
-            end)
-            cb:HookScript("OnEnter", function() cb:SetHover(true) end)
-            cb:HookScript("OnLeave", function() cb:SetHover(false) end)
-            local tb = Options.TalentClassButton(row, ctx, cls.tag, cls.name)
-            row._spec = {}
-            lines[#lines + 1] = { row = row, fs = fs, tb = tb, cells = row._spec }
-            for si, sp in ipairs(cls.specs) do
-                local cell = { cb = AT.MakeCheckbox(row) }
-                cell.fs = row:CreateFontString(nil, "OVERLAY")
-                cell.fs:SetFont(AT.FONT, 10, "")
-                cell.fs:SetPoint("LEFT", cell.cb, "RIGHT", 4, 0)
-                cell.fs:SetText(sp.name)
-                cell.fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-                cell.cb:SetScript("OnClick", function()
-                    local r = ctx()
-                    if r then
-                        Store.SetSpecCondition(r, sp.id,
-                            not Store.SpecConditionState(r, cls.tag, sp.id))
-                    end
-                    AT.LayoutPage(pg)
-                    RefreshAll()
-                end)
-                cell.cb:HookScript("OnEnter", function() cell.cb:SetHover(true) end)
-                cell.cb:HookScript("OnLeave", function() cell.cb:SetHover(false) end)
-                row._spec[si] = cell
-            end
-            row._sync = function()
-                PlaceClassRows()
-                local r = ctx()
-                if not r then return end
-                local any = Store.ClassConditionState(r, cls.tag)
-                cb:SetOn(any)
-                for si, sp in ipairs(cls.specs) do
-                    row._spec[si].cb:SetOn(Store.SpecConditionState(r, cls.tag, sp.id))
-                end
-                tb.SetCount(Options.TalentClassCounts(r)[cls.tag])
-            end
-            -- a pane resize can change one line into two, and with it the height
-            row:SetScript("OnSizeChanged", function(_, w)
-                if row._adPlacing or not Options.WidthMoved(row, w) then return end
-                row._adPlacing = true
-                if PlaceClassRows() then Options.Relayout(pg) end
-                row._adPlacing = nil
-            end)
-        end
-    else
-        -- No specs (WoW Forever): one row per class would be a tall, mostly empty
-        -- stack, so the class toggles go in one grid that follows the panel
-        -- width: three columns while a cell holds the box, the longest name and
-        -- the Talents button whole, else two.
-        local row = AT.AddRow(pg, 22, tabVisible)
-        local cells = {}
-        for _, cls in ipairs(matrix) do
-            local cell = CreateFrame("Frame", nil, row)
-            cell:SetHeight(22)
-            local cb = AT.MakeCheckbox(cell)
-            cb:SetPoint("LEFT", 0, 0)
-            local fs = cell:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(AT.FONT, 11, "")
-            fs:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-            fs:SetText(cls.name)
-            local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls.tag]
-            if cc then fs:SetTextColor(cc.r, cc.g, cc.b)
-            else fs:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3]) end
-            -- placed by place(): after the longest name, so the buttons line up
-            local tb = Options.TalentClassButton(cell, ctx, cls.tag, cls.name)
-            cb:SetScript("OnClick", function()
-                local rr = ctx()
-                if rr then
-                    Store.SetClassSpecs(rr, cls.tag,
-                        not Store.ClassConditionState(rr, cls.tag))
-                end
-                AT.LayoutPage(pg)
-                RefreshAll()
-            end)
-            cb:HookScript("OnEnter", function() cb:SetHover(true) end)
-            cb:HookScript("OnLeave", function() cb:SetHover(false) end)
-            cells[#cells + 1] = { f = cell, cb = cb, tag = cls.tag, tb = tb, fs = fs }
-        end
-        -- OnSizeChanged catches the first real width; placing only from _sync
-        -- would leave the cells at the left edge until the next layout pass.
-        local lastKey
-        local function place()
-            if #cells == 0 then return false end
-            local w = row:GetWidth() or 0
-            if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-            if w < 90 then w = 10000 end
-            local nameW = 0
-            for _, c in ipairs(cells) do
-                nameW = math.max(nameW, math.ceil(c.fs:GetStringWidth() or 0))
-            end
-            local btnX = 18 + 6 + nameW + 6
-            local ncol = (math.floor(w / 3) - 8 >= btnX + cells[1].tb:GetWidth()) and 3 or 2
-            local key = math.floor(w) .. "|" .. ncol .. "|" .. btnX
-            if key == lastKey then return false end
-            -- a font that has not measured yet places now and measures again
-            lastKey = nameW > 0 and key or nil
-            local cw = math.floor(w / ncol)
-            for i, c in ipairs(cells) do
-                c.f:ClearAllPoints()
-                c.f:SetPoint("TOPLEFT", row, "TOPLEFT", ((i - 1) % ncol) * cw + 4,
-                    -math.floor((i - 1) / ncol) * 22)
-                c.f:SetWidth(cw - 8)
-                c.tb:ClearAllPoints()
-                c.tb:SetPoint("LEFT", c.f, "LEFT", btnX, 0)
-            end
-            local want = math.ceil(#cells / ncol) * 22
-            if row._h == want then return false end
-            row._h = want
-            row:SetHeight(want)
-            return true
-        end
-        row:SetScript("OnSizeChanged", function(_, w)
-            if row._adPlacing or not Options.WidthMoved(row, w) then return end
-            row._adPlacing = true
-            if place() then Options.Relayout(pg) end
-            row._adPlacing = nil
-        end)
-        row._sync = function()
-            place()
-            local rr = ctx()
-            if not rr then return end
-            local counts = Options.TalentClassCounts(rr)
-            for _, cell in ipairs(cells) do
-                cell.cb:SetOn(Store.ClassConditionState(rr, cell.tag))
-                cell.tb.SetCount(counts[cell.tag])
-            end
-        end
-    end
-    -- A group's own icons can carry class boxes of their own (an import made
-    -- on another class): they load only where both allow. Say so, and offer
-    -- the group's boxes, one copy on demand.
-    do
-        -- whole sentences per case: [specs?][icons?][one?]
-        local STRAY = anySpecs and {
-            [true] = { [true] = "%d icon in this group has class and spec checks that leave out some of the group's specs.",
-                [false] = "%d icons in this group have class and spec checks that leave out some of the group's specs." },
-            [false] = { [true] = "%d item in this group has class and spec checks that leave out some of the group's specs.",
-                [false] = "%d items in this group have class and spec checks that leave out some of the group's specs." },
-        } or {
-            [true] = { [true] = "%d icon in this group has class checks that leave out some of the group's classes.",
-                [false] = "%d icons in this group have class checks that leave out some of the group's classes." },
-            [false] = { [true] = "%d item in this group has class checks that leave out some of the group's classes.",
-                [false] = "%d items in this group have class checks that leave out some of the group's classes." },
-        }
-        local function Strays()
-            local r = ctx()
-            return (r and r.type == "group") and Store.ClassSpecStrays(r) or {}
-        end
-        local strayVis = function() return tabVisible() and #Strays() > 0 end
-        local note = AT.RowDesc(pg, "", 20, strayVis)
-        local fs = note:GetRegions()
-        local sync = note._sync
-        note._sync = function()
-            local list = Strays()
-            local icons = true
-            for _, rec in ipairs(list) do
-                if rec.type ~= "icon" then icons = false end
-            end
-            local n = #list
-            if fs then fs:SetText(AT.Tr(STRAY[icons][n == 1]):format(n)) end
-            if sync then sync() end
-        end
-        local row = AT.RowButton(pg, "Match the group", function()
-            local r = ctx()
-            if not (r and r.type == "group") then return end
-            Store.MatchClassSpecs(r, Store.ClassSpecStrays(r))
-            AT.LayoutPage(pg)
-            RefreshAll()
-        end, strayVis, 150, anySpecs and "Their own class and spec checks" or "Their own class checks")
-        AT.Tooltip(row.button, "Match the group", anySpecs
-            and "Copies this group's class and spec checks onto those icons, so they load wherever the group does."
-            or "Copies this group's class checks onto those icons, so they load wherever the group does.")
-    end
-    -- the layout's twin, Match the layout (UI\AD_LayoutFollow.lua)
-    if ctx == SelLayout and Options.LayoutFollow then
-        Options.LayoutFollow.Rows(pg, ctx, tabVisible, anySpecs)
-    end
-    -- Talents, in the class section under a hairline: the build-level gate
-    -- (on WoW Forever, with no specs, what "only on Enhancement" is on retail).
-    AT.RowDivider(pg, tabVisible)
-    local haveTree = function()
-        local cat = NS.TalentCatalog
-        return cat ~= nil and #cat.All() > 0
-    end
-    AT.RowDesc(pg, "No talent tree on this character: talent conditions do not apply.",
-        20, function() return tabVisible() and not haveTree() end)
-
-    -- The picks per class in one line that wraps, never cut. The Talents
-    -- button by each class above picks them.
-    local pickRow = AT.AddRow(pg, 24, tabVisible)
-    local pickFs = pickRow:CreateFontString(nil, "OVERLAY")
-    pickFs:SetFont(AT.FONT, 11, "")
-    pickFs:SetPoint("TOPLEFT", 10, -5)
-    pickFs:SetJustifyH("LEFT")
-    pickFs:SetJustifyV("TOP")
-    pickFs:SetWordWrap(true)
-    pickFs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    pickRow._adPickText = pickFs
-    pickRow._adSearch = function() return { "Talents" } end
-    pickRow._sync = function()
-        local r = ctx()
-        -- another class's (or retail spec's) picks are named from its tree,
-        -- read once a session while this list shows, never in combat
-        local T = NS.TalentCatalog
-        if r and T and T.LoadNames then
-            for _, e in ipairs(Store.TalentList(r)) do
-                if e.class and not e.named then T.LoadNames(e.class, e.spec) end
-            end
-        end
-        local sum = Options.TalentSummary(r)
-        pickFs:SetText(sum ~= "" and AT.Tr("Talents: %s"):format(sum)
-            or AT.Tr("Talents: none, shows on any build. The Talents button by a class picks its talents."))
-        local w = pickRow:GetWidth() or 0
-        if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-        if w > 90 then pickFs:SetWidth(w - 20) end
-        local want = math.max(24, math.floor((pickFs:GetStringHeight() or 12) + 10))
-        if pickRow._h ~= want then
-            pickRow._h = want
-            pickRow:SetHeight(want)
-        end
-    end
-
-    local haveMulti = function()
-        local r = ctx()
-        return r ~= nil and #Store.TalentList(r) > 1
-    end
-    AT.RowDropdown(pg, win, "Match",
-        function()
-            local r = ctx()
-            return (r and r.c.talentMode == "any") and "any" or "all"
-        end,
-        function(v)
-            local r = ctx()
-            if r then Store.SetTalentMode(r, v) end
-            RefreshAll()
-        end,
-        function() return {
-            { value = "all", text = "Need all of them" },
-            { value = "any", text = "Need any one" },
-        } end,
-        function() return tabVisible() and haveMulti() end)
-
-    local chosenRows = {}
-    for i = 1, 10 do
-        Options.BuildYield()
-        local row = AT.AddRow(pg, 22, function()
-            if not tabVisible() then return false end
-            local r = ctx()
-            if not r then return false end
-            return #Store.TalentList(r) >= i
-        end)
-        local tex = row:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(16, 16)
-        tex:SetPoint("LEFT", 10, 0)
-        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        local nameFs = row:CreateFontString(nil, "OVERLAY")
-        nameFs:SetFont(AT.FONT, 11, "")
-        nameFs:SetPoint("LEFT", 32, 0)
-        nameFs:SetPoint("RIGHT", -150, 0)
-        nameFs:SetJustifyH("LEFT")
-        nameFs:SetWordWrap(false)
-        local del = AT.MakeSmallButton(row, "Remove", 62)
-        del:SetPoint("RIGHT", -8, 0)
-        del:SetHeight(18)
-        del.fs:SetFont(AT.FONT, 10, "")
-        -- beside the button, which grows to fit its words
-        local stateFs = row:CreateFontString(nil, "OVERLAY")
-        stateFs:SetFont(AT.FONT, 10, "")
-        stateFs:SetPoint("RIGHT", del, "LEFT", -4, 0)
-        stateFs:SetJustifyH("RIGHT")
-        row._sync = function()
-            local r = ctx()
-            if not r then return end
-            local list = Store.TalentList(r)
-            local e = list[i]
-            if not e then return end
-            tex:SetTexture(e.icon)
-            -- a pick made for a class says so, in that class's colour
-            local label = ""
-            if e.class then
-                local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
-                local hex = cc and (cc.colorStr or string.format("ff%02x%02x%02x",
-                    math.floor((cc.r or 1) * 255 + 0.5), math.floor((cc.g or 1) * 255 + 0.5),
-                    math.floor((cc.b or 1) * 255 + 0.5)))
-                label = Options.TalentClassLabel(e.class, e.spec) .. ": "
-                if hex then label = "|c" .. hex .. label .. "|r" end
-            end
-            nameFs:SetText(label .. e.name)
-            if e.class and not e.here then
-                -- made for another class or spec: not tested on this character
-                nameFs:SetTextColor(0.7, 0.78, 0.88)
-                stateFs:SetText(AT.Tr(e.excluded and "excluded" or "required"))
-                stateFs:SetTextColor(0.55, 0.65, 0.78)
-            elseif not e.known then
-                -- stored from another class or a changed tree: say so rather
-                -- than quietly reading as "not taken"
-                nameFs:SetTextColor(0.55, 0.65, 0.78)
-                stateFs:SetText(AT.Tr("not in this tree"))
-                stateFs:SetTextColor(0.55, 0.65, 0.78)
-            elseif e.excluded then
-                -- a must-not-have: met while the node is not taken
-                if e.taken then
-                    nameFs:SetTextColor(0.7, 0.78, 0.88)
-                    stateFs:SetText(AT.Tr("excluded, taken"))
-                    stateFs:SetTextColor(0.95, 0.62, 0.30)
-                else
-                    nameFs:SetTextColor(0.95, 0.97, 1)
-                    stateFs:SetText(AT.Tr("excluded"))
-                    stateFs:SetTextColor(0.48, 0.85, 0.56)
-                end
-            elseif e.taken then
-                nameFs:SetTextColor(0.95, 0.97, 1)
-                stateFs:SetText(AT.Tr("taken"))
-                stateFs:SetTextColor(0.48, 0.85, 0.56)
-            else
-                nameFs:SetTextColor(0.7, 0.78, 0.88)
-                stateFs:SetText(AT.Tr("not taken"))
-                stateFs:SetTextColor(0.95, 0.62, 0.30)
-            end
-            del:SetScript("OnClick", function()
-                local rr = ctx()
-                if rr then Store.RemoveTalent(rr, e.nodeID) end
-                AT.LayoutPage(pg)
-                RefreshAll()
-            end)
-        end
-        chosenRows[i] = row
-    end
-    -- retail only: the Role row and the Hero Talents section (UI\AD_RetailWho.lua)
-    if Options.RetailWhoRows then Options.RetailWhoRows(pg, ctx, tabVisible, uiStore) end
-
-    -- Faction: like the classes, a record kept to one faction is released on the
-    -- other. Both boxes checked (no restriction) is the default.
-    local C = NS.Conditions
-    if C then
-        Options.BuildYield()
-        AT.Section(pg, "Faction",
-            { collapsible = true, store = uiStore, visibleFn = tabVisible })
-        local facRow = AT.AddRow(pg, 24, tabVisible)
-        local facCells = {}
-        for i, fac in ipairs(C.FACTIONS) do
-            local cb = AT.MakeCheckbox(facRow)
-            cb:SetPoint("LEFT", 4 + (i - 1) * 150, 0)
-            local fs = facRow:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(AT.FONT, 11, "")
-            fs:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-            fs:SetText((fac == "Alliance" and FACTION_ALLIANCE)
-                or (fac == "Horde" and FACTION_HORDE) or fac)
-            local fc = PLAYER_FACTION_COLORS
-                and PLAYER_FACTION_COLORS[(fac == "Horde") and 0 or 1]
-            if fc and fc.r then fs:SetTextColor(fc.r, fc.g, fc.b)
-            else fs:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3]) end
-            cb:SetScript("OnClick", function()
-                local r = ctx()
-                if r then C.ToggleFaction(r, fac) end
-                AT.LayoutPage(pg)
-                RefreshAll()
-            end)
-            cb:HookScript("OnEnter", function() cb:SetHover(true) end)
-            cb:HookScript("OnLeave", function() cb:SetHover(false) end)
-            facCells[i] = { cb = cb, fac = fac }
-        end
-        facRow._sync = function()
-            local r = ctx()
-            if not r then return end
-            for _, cell in ipairs(facCells) do
-                cell.cb:SetOn(C.FactionOn(r, cell.fac))
-            end
-        end
-    end
-
-    Options.BuildYield()
-    AT.Section(pg, "Character",
-        { collapsible = true, store = uiStore, visibleFn = tabVisible })
-    AT.RowToggle(pg, "Only this character",
-        function()
-            local r = ctx()
-            return r ~= nil and r.c.chars ~= nil and r.c.chars[Store.CharKey()] == true
-        end,
-        function()
-            local r = ctx()
-            if r then Store.ToggleCharCondition(r) end
-            RefreshAll()
-        end,
-        tabVisible,
-        "Restricts this to the current character. Off = every character on the account sees it.")
-    -- Stale character locks: a server rename or transfer orphans the saved
-    -- name-realm key, so the toggle above reads unchecked while the lock still
-    -- hides the record everywhere. This row shows the lock and offers Unlock.
-    local lockRow = AT.AddRow(pg, 24, function()
-        local r = ctx()
-        return tabVisible() and r ~= nil and r.c.chars ~= nil
-            and r.c.chars[Store.CharKey()] ~= true
-    end)
-    local lockFs = lockRow:CreateFontString(nil, "OVERLAY")
-    lockFs:SetFont(AT.FONT, 10, "")
-    lockFs:SetPoint("LEFT", 10, 0)
-    lockFs:SetPoint("RIGHT", -76, 0)
-    lockFs:SetJustifyH("LEFT")
-    lockFs:SetWordWrap(false)
-    lockFs:SetTextColor(0.95, 0.62, 0.30)
-    local lockBtn = AT.MakeSmallButton(lockRow, "Unlock", 60)
-    lockBtn:SetPoint("RIGHT", -8, 0)
-    lockBtn:SetScript("OnClick", function()
-        local r = ctx()
-        if r then Store.ClearCharCondition(r) end
-        RefreshAll()
-    end)
-    AT.Tooltip(lockBtn, "Unlock", "Clears the character lock so this loads for every character again (class boxes above still apply).")
-    lockRow._sync = function()
-        local r = ctx()
-        if not (r and r.c.chars) then return end
-        local names = {}
-        for k in pairs(r.c.chars) do names[#names + 1] = k end
-        table.sort(names)
-        lockFs:SetText(AT.Tr("Locked to another character: %s"):format(table.concat(names, ", ")))
-    end
-
-    -- Load When / Never Load When: a failing record is not released but goes
-    -- inert (invisible, no mouse or sounds, out of its dynamic cell) with its
-    -- frames kept, so it returns the moment the answer flips, in combat too.
-    if C then
-        local whenVis = function()
-            local r = ctx()
-            local _, packed = InAuraGroup(r)
-            -- a wheel's key cannot change in combat, so it takes no Load When rules
-            return tabVisible() and not packed and not (r and r.type == "bar" and r.barKind == "wheel")
-        end
-        Options.BuildYield()
-        AT.Section(pg, "Load When",
-            { collapsible = true, store = uiStore, visibleFn = whenVis })
-        CondStatusRow(pg, ctx, whenVis, "loadWhen", function(r, n)
-            if n == 0 then
-                return "Nothing checked: no condition, so the sections above decide alone."
-            end
-            local every = C.MatchAll(r, "loadWhen")
-            -- the game plays an aura icon's sounds itself, so unloading cannot stop them
-            if r and r.kind == "aura" then
-                return every
-                    and "Loads only while EVERY checked condition is true. Unloaded, it is hidden and returns when that changes. Aura sounds still play."
-                    or "Loads only while at least one checked condition is true. Unloaded, it is hidden and returns when that changes. Aura sounds still play."
-            end
-            return every
-                and "Loads only while EVERY checked condition is true. Unloaded, it is fully gone, and returns when that changes, in combat too."
-                or "Loads only while at least one checked condition is true. Unloaded, it is fully gone, and returns when that changes, in combat too."
-        end)
-        CondMatchRow(pg, ctx, whenVis, "loadWhen")
-        CondGrid(pg, ctx, whenVis, "loadWhen")
-        -- a checked row of the other game version is kept but decides nothing
-        AT.RowDesc(pg, "Some conditions here are for the other game version and are ignored.", 18,
-            function() return whenVis() and C.Foreign ~= nil and C.Foreign(ctx(), "loadWhen") > 0 end)
-        Options.BuildYield()
-        AT.Section(pg, "Never Load When",
-            { collapsible = true, store = uiStore, visibleFn = whenVis })
-        CondStatusRow(pg, ctx, whenVis, "loadNever", function(_, n)
-            if n == 0 then return "Nothing checked." end
-            return "Stays unloaded while any checked condition is true. This wins over Load When."
-        end)
-        CondGrid(pg, ctx, whenVis, "loadNever")
-        AT.RowDesc(pg, "Some conditions here are for the other game version and are ignored.", 18,
-            function() return whenVis() and C.Foreign ~= nil and C.Foreign(ctx(), "loadNever") > 0 end)
-        -- the set-pieces load rule (retail; UI\AD_SpecialOptions.lua)
-        if Options.SetPiecesRows then Options.SetPiecesRows(pg, ctx, whenVis, uiStore, win) end
-        -- level and zone (UI\AD_LoadRulesOptions.lua)
-        if Options.LoadRuleRows then Options.LoadRuleRows(pg, ctx, whenVis, uiStore, win) end
-        AT.Section(pg, nil)
-        -- A packed member keeps its own rules: they apply again once its group's
-        -- Close gaps is off. saved: the note for a member that has some.
-        local packedNote = function(saved)
-            local r = ctx()
-            local _, packed = InAuraGroup(r)
-            if not (tabVisible() and packed) then return false end
-            local own = (C.RangeRule ~= nil and C.RangeRule(r) ~= nil) or (C.SetRule ~= nil and C.SetRule(r) ~= nil)
-                or (NS.LoadRules ~= nil and NS.LoadRules.Has(r))
-            for _, list in ipairs(C.LISTS or {}) do
-                if C.Count(r, list) > 0 then own = true end
-            end
-            return own == saved
-        end
-        AT.RowDesc(pg, "With Close gaps on, set these on the Aura Group.", 20,
-            function() return packedNote(false) end)
-        AT.RowDesc(pg, "This icon's own rules wait until Close gaps is off: set these on the Aura Group.", 20,
-            function() return packedNote(true) end)
-        AT.RowDesc(pg, "A wheel loads by class, spec, talents and spells: its key cannot change during combat.", 20,
-            function()
-                local r = ctx()
-                return tabVisible() and r ~= nil and r.type == "bar" and r.barKind == "wheel"
-            end)
-    else
-        AT.Section(pg, nil)
-        AT.RowDesc(pg, COND_RESTART, 20, tabVisible)
-    end
-
-    -- The Known Spell rule on every kind of item: a "who" gate like the
-    -- talents (Store.IsLoaded), so a record failing it is released, and
-    -- SPELLS_CHANGED brings it back.
-    Options.BuildYield()
-    AT.Section(pg, "Known Spell", { collapsible = true, store = uiStore, visibleFn = tabVisible })
-    do
-        local row = AT.AddRow(pg, 24, tabVisible)
-        local fs = row:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(AT.FONT, 11, "")
-        fs:SetPoint("TOPLEFT", 10, -4)
-        fs:SetJustifyH("LEFT")
-        fs:SetJustifyV("TOP")
-        fs:SetWordWrap(true)
-        fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-        row._sync = function()
-            local r = ctx()
-            if not r then return end
-            fs:SetText(Options.KnownRuleText(r))
-            local w = row:GetWidth() or 0
-            if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-            if w > 90 then fs:SetWidth(w - 20) end
-            local want = math.max(24, math.floor((fs:GetStringHeight() or 12) + 10))
-            if row._h ~= want then
-                row._h = want
-                row:SetHeight(want)
-            end
-        end
-    end
-    AT.RowDropdown(pg, win, "Load only while",
-        function() local r = ctx() return (r and r.c.knownMode) or "off" end,
-        function(v)
-            local r = ctx()
-            if r then Store.SetKnownMode(r, v) end
-            RefreshAll()
-        end,
-        function() return {
-            { value = "off", text = "No spell rule" },
-            { value = "known", text = "I know this spell" },
-            { value = "unknown", text = "I don't know this spell" },
-        } end,
-        tabVisible)
-    local knownOn = function()
-        local r = ctx()
-        return tabVisible() and r ~= nil and r.c.knownMode ~= nil
-    end
-    AT.RowInput(pg, "Spell",
-        function()
-            local r = ctx()
-            return (r and r.c.knownSpell) and tostring(r.c.knownSpell) or ""
-        end,
-        function(v)
-            local r = ctx()
-            if not r then return end
-            local DR = NS.DriverRange
-            Store.SetKnownSpell(r, (DR and DR.ParseSpell(v)) or tonumber(v))
-            RefreshAll()
-        end,
-        knownOn, "A spell ID, a link, or the name of a spell you know. Any rank of it counts unless Only this rank is on.",
-        "e.g. 1495")
-    AT.RowToggle(pg, "Only this rank",
-        function() local r = ctx() return r ~= nil and r.c.knownRank == true end,
-        function(v)
-            local r = ctx()
-            if r then Store.SetKnownRank(r, v) end
-        end,
-        function() return knownOn() and NS.IsForever == true end,
-        "Counts only this exact rank (this spell ID), not any rank of the spell.")
-
-    -- Close the section, so rows a caller adds next are not put inside it.
-    AT.Section(pg, nil)
+    if Options.LoadTab then Options.LoadTab.Rows(pg, ctx, tabVisible, ctx == SelLayout) end
 end
+Options.LoadKit = { Owner = function() return win end, InAuraGroup = InAuraGroup, COND_RESTART = COND_RESTART }
 
 -- The Known Spell rule in words, for its status line.
 -- Translated, as drawn: the spell's name goes in as it is.
@@ -7235,7 +6548,7 @@ Options.BuildYield()
         AT.LayoutPage(pg)
     end, function()
         return listVis() and NS.Anchor.SlotCount(ctx()) < NS.Anchor.SLOTS
-    end, 80, "Another anchor")
+    end, 80, "Another anchor", "go")
     -- pick mode ends with the page that started it
     pg:HookScript("OnHide", function()
         if NS.FramePicker then NS.FramePicker.Stop() end
@@ -7372,9 +6685,8 @@ local function BuildLayoutPane()
     local del = AT.MakeDangerButton(layoutPane, "Delete Layout", 56)
     del:SetPoint("TOPRIGHT", -4, -2)
     del:SetScript("OnClick", function() Options.ConfirmDelete(SelLayout()) end)
-    local addBtn = AT.MakeSmallButton(layoutPane, "+ Add", 52)
+    local addBtn = AT.MakeGoButton(layoutPane, "+ Add", 52)
     addBtn:SetPoint("RIGHT", del, "LEFT", -5, 0)
-    addBtn.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     addBtn:SetScript("OnClick", function()
         local layout = SelLayout()
         if layout then Options.OpenAdd(layout.id) end
@@ -8214,6 +7526,7 @@ Options.GLOW_LANE_OF = { ["states.readyGlow"] = "ready", ["states.procGlow"] = "
     ["states.assistGlow"] = "assist", ["states.idleGlow"] = "idle", ["states.unusableGlow"] = "unusable",
     ["states.nomanaGlow"] = "nomana", ["states.outGlow"] = "out", ["states.stockGlow"] = "stock",
     ["states.noWeaponGlow"] = "noWeapon" }
+for k = 1, Schema.EXT_SLOTS or 0 do Options.GLOW_LANE_OF["states.xt" .. k .. "Glow"] = "xt" .. k end
 local function PreviewGlowLane(rec)
     local ET = Options.EditorTabs
     local EF = Options.EffectsTab
@@ -9393,8 +8706,19 @@ local function BuildIconEditor(parent)
 
     -- Tracking (driver block; per kind; retarget re-keys the driver only)
     local trackVis = IconTabVisible("Tracking")
+    -- a spell icon's Tracking in two steps (UI\AD_TrackList.lua)
+    local function StepSpell()
+        local r = SelIcon()
+        return Options.TrackList ~= nil and r ~= nil and r.kind == "spell"
+    end
+    if Options.TrackList then
+        Options.BuildYield()
+        Options.TrackList.Build(pg, win, SelIcon, trackVis, function() RefreshAll() end, function(vis)
+            SectionRows(pg, "icon", "states", SelIcon, vis, { "skipShortLocks" })
+        end)
+    end
     Options.BuildYield()
-    AT.Section(pg, "Tracking", { visibleFn = trackVis })
+    AT.Section(pg, "Tracking", { visibleFn = function() return trackVis() and not StepSpell() end })
     Options.BuildYield()
     AT.RowInput(pg, "Spell ID",
         function()
@@ -10028,6 +9352,11 @@ local function BuildIconEditor(parent)
     -- without which the aura could not work in combat.
     local ovSecVis = function()
         local r = SelIcon()
+        -- a spell icon's aura is its second step; a totem or set time keeps these rows
+        if StepSpell() then
+            local p = Options.OverlayPick(r)
+            if p == "none" or p == "aura" then return false end
+        end
         return trackVis() and r ~= nil and NS.DriverAura ~= nil
             and r.kind ~= "timer" and NS.DriverAura.OVERLAY_KINDS[r.kind] == true and NS.DriverAura.IsAvailable() == true
     end
@@ -10237,17 +9566,17 @@ local function BuildIconEditor(parent)
         ovVis)
     AT.Tooltip(ovCasterRow, "Cast by",
         "Me: only your own copy shows on this icon, the usual choice. Anyone: any copy. Anyone but me: only copies from other players.")
-    -- the same choice as Aura active's Look on the Effects tab (auraActive.activeShows)
+    -- the aura's cover (auraActive.overlayCover), the Cooldown effect on the Effects tab
     Options.BuildYield()
     local ovShowsRow = AT.RowDropdown(pg, win, "While the aura is up, show",
         function()
             local r = SelIcon()
-            return r and Store.Resolve(r, "auraActive", "activeShows") or "aura"
+            return (r and Store.Resolve(r, "auraActive", "overlayCover") == false) and "glows" or "aura"
         end,
         function(v)
             local r = SelIcon()
             if not r then return end
-            Store.SetOverride(r, "auraActive", "activeShows", (v ~= "aura") and v or nil)
+            Store.SetOverride(r, "auraActive", "overlayCover", v == "glows" and false or nil)
             Store.Dirty("style", r.id)
         end,
         function() return { { value = "aura", text = "The aura" }, { value = "glows", text = "Only its glows" } } end,
@@ -10547,6 +9876,9 @@ local function BuildIconEditor(parent)
         "swipeShow", "overlaySwipeColor", "overlaySwipeReverse", "swipeEdge", "edgeColor", "edgeScale", "swipeBling",
         "swipeInset", "separateInsets", "swipeInsetX", "swipeInsetY",
     }, { kindOnly = OV_KINDS }))
+    -- the aura's cover, the same switch as its Cooldown effect
+    Block("Appearance", "Swipe", "While the aura is up", "auraActive", { "overlayCover" }, { kindOnly = OV_KINDS,
+        applies = function(r) return NS.DriverAura ~= nil and NS.DriverAura.ButtonOver(r) == true end })
     NoEdgeNote(Block("Appearance", "Swipe", "Aura swipe", "auraSwipe", {
         "swipeShow", "swipeColor", "swipeReverse", "swipeEdge", "edgeColor", "edgeScale", "swipeBling",
         "swipeInset", "separateInsets", "swipeInsetX", "swipeInsetY",
@@ -10589,13 +9921,8 @@ local function BuildIconEditor(parent)
         end)
     end
     AddPart(stateDef, "auraMissing", { "showWhileMissing" })
-    -- a cooldown icon's aura: the aura's look, or only its glows (first in Aura active's LOOK)
-    if EF then
-        EF.LookRow("overlay", "auraActive", { "activeShows" }, function(r)
-            if Store.Resolve(r, "auraActive", "activeShows") == "glows" then return "Only its glows" end
-        end)
-    end
-    AddPart(stateDef, "auraActive", { "activeShows" })
+    -- a cooldown icon's aura: its cover and parts are effects of its own card (below)
+    AddPart(stateDef, "auraActive", { "overlayCover" })
     -- When Active starts is the clock on its opacity (ET.TimePop): no rows
     -- under the table, only the push parts.
     AddPart(stateDef, "auraActive", { "activeTimeOnly", "activeTimeUnit", "activeTimePct", "activeTimeSec",
@@ -10783,6 +10110,11 @@ local function BuildIconEditor(parent)
             { kindOnly = { ammo = true }, noLook = true })
         Card("While the hand holds no weapon", "states", "noWeaponGlow", nil, "Glow while the hand holds no weapon",
             "this hand holds no weapon", { kindOnly = { enchant = true }, noLook = true })
+        -- each trigger on another spell (Core\AD_ExtTriggers.lua): its own glow
+        for k = 1, Schema.EXT_SLOTS or 0 do
+            Card("While it holds", "states", "xt" .. k .. "Glow", nil, "Glow while it holds", "this trigger holds",
+                { noLook = true, applies = function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, k) ~= nil end })
+        end
         -- a totem or an enchant gone, you out of the stance: the cooldown bucket's glow
         Card("While missing", "states", "cooldownGlow", nil, "Glow while missing",
             function(r) return r.kind == "totem" and "no totem is out" or "the weapon has none" end,
@@ -10906,6 +10238,12 @@ local function BuildIconEditor(parent)
             { "When the aura appears", "auraGainSound", AURA_ICONS, AuraUp, true },
             { "When it gains a stack", "auraStackSound", AURA_CD, AuraOn, true },
             { "When the aura drops", "auraLostSound", AURA_CD, AuraOn, true },
+            { "When it starts", "xt1Sound", nil, function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, 1) == "spell" end },
+            { "When it starts", "xt2Sound", nil, function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, 2) == "spell" end },
+            { "When it starts", "xt3Sound", nil, function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, 3) == "spell" end },
+            { "When it starts", "xt4Sound", nil, function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, 4) == "spell" end },
+            { "When it starts", "xt5Sound", nil, function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, 5) == "spell" end },
+            { "When it starts", "xt6Sound", nil, function(r) return NS.ExtTriggers ~= nil and NS.ExtTriggers.Kind(r, 6) == "spell" end },
         }) do
             local en, snd = s[2] .. "Enabled", s[2]
             -- an aura's moment is the game's to play: a sound, never words
@@ -10945,6 +10283,34 @@ local function BuildIconEditor(parent)
     }, { fx = "auraSwipe.look", card = {}, lineName = false, noLook = true,
         labels = { swipeShow = "Show", swipeColor = "Color", overlaySwipeColor = "Color", swipeReverse = "Reverse",
             overlaySwipeReverse = "Reverse", swipeEdge = "Edge", edgeColor = "Edge color", swipeBling = "Finish flash" } })
+    -- A cooldown icon's aura in parts, each an effect of its card: its time and
+    -- its stacks (their look and colour bands with them), and its cover of the
+    -- cooldown (its time can stay seen over the aura). Each tab's switch is its
+    -- first field; the Text and Appearance tabs show the same fields.
+    local AURA_PART = { spell = true, item = true, trinket = true, timer = true }
+    Block(CT, nil, "Aura time", "text", {
+        "auraTime", "durationFont", "durationSize", "durationColor", "durationOutline", "durationAnchor", "durationX", "durationY",
+        "durationColorBands", "durationBandsPercent",
+        "durBand1Sec", "durBand1Pct", "durBand1Color", "durBand2Sec", "durBand2Pct", "durBand2Color",
+        "durBand3Sec", "durBand3Pct", "durBand3Color", "durBand4Sec", "durBand4Pct", "durBand4Color",
+        "durBand5Sec", "durBand5Pct", "durBand5Color", "durBandCount",
+    }, { fx = "text.auraTime", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
+        labels = { auraTime = "Show", durationFont = "Font", durationSize = "Size", durationColor = "Color",
+            durationOutline = "Outline", durationAnchor = "Anchor", durationX = "Offset X", durationY = "Offset Y" } })
+    Block(CT, nil, "Aura stacks", "text", {
+        "auraStacks", "stackFont", "stackSize", "stackColor", "stackOutline", "stackAnchor", "stackX", "stackY", "stackShowSingle",
+        "stackColorBands", "stkBand1Min", "stkBand1Color", "stkBand2Min", "stkBand2Color", "stkBand3Min", "stkBand3Color",
+        "stkBand4Min", "stkBand4Color", "stkBand5Min", "stkBand5Color", "stkBand6Min", "stkBand6Color", "stkBandCount",
+    }, { fx = "text.auraStacks", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
+        labels = { auraStacks = "Show", stackFont = "Font", stackSize = "Size", stackColor = "Color", stackOutline = "Outline",
+            stackAnchor = "Anchor", stackX = "Offset X", stackY = "Offset Y" } })
+    Block(CT, nil, "Cooldown", "auraActive", { "overlayCover" },
+        { fx = "auraActive.overlayCover", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
+            labels = { overlayCover = "Hide the cooldown" } })
+    Block(CT, nil, "Its time", "text", { "cdTextOwn", "cdTextAnchor", "cdTextX", "cdTextY", "cdTextSize", "cdTextColor" },
+        { fx = "text.cdTextOwn", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
+            labels = { cdTextOwn = "Keep its time seen over the aura", cdTextAnchor = "Anchor", cdTextX = "Offset X",
+                cdTextY = "Offset Y", cdTextSize = "Size", cdTextColor = "Color" } })
     Block(CT, nil, "Border while active", "auraActive", { "activeBorderOn", "activeBorderColor" },
         { fx = "auraActive.activeBorderOn", card = {}, lineName = false, noLook = true,
             labels = { activeBorderOn = "Border", activeBorderColor = "Color" } })
@@ -11037,6 +10403,8 @@ local function BuildIconEditor(parent)
     end
     Sub(durDef, "Cooldown text", "text", { "cdTextOwn", "cdTextAnchor", "cdTextX", "cdTextY", "cdTextSize", "cdTextColor" },
         { vis = function() return durDef.vis() and AuraOnIcon() end })
+    -- the aura's own countdown, the same switch as its Aura time effect
+    Sub(durDef, "Aura time left", "text", { "auraTime" }, { vis = function() return durDef.vis() and AuraOnIcon() end })
     -- One band when switched on; "+ Add band" (durBandCount) under the bands
     Sub(durDef, "Color by time left", "text", {
         "durationColorBands", "durationBandsPercent",
@@ -11078,6 +10446,8 @@ local function BuildIconEditor(parent)
     -- a charge spell with an aura on it: the charges apart from the aura's stacks
     Sub(stackDef, "Charges", "text", { "chargeTextOwn", "chargeAnchor", "chargeX", "chargeY", "chargeSize", "chargeColor" },
         { vis = function() return stackDef.vis() and AuraOnIcon("spell") end })
+    -- the aura's own stack count, the same switch as its Aura stacks effect
+    Sub(stackDef, "Aura stacks", "text", { "auraStacks" }, { vis = function() return stackDef.vis() and AuraOnIcon() end })
     Sub(stackDef, "Color by count", "text", {
         "stackColorBands",
         "stkBand1Min", "stkBand1Color", "stkBand2Min", "stkBand2Color",
@@ -11384,9 +10754,8 @@ local function BuildGroupPane()
     panes.group = groupPane
     groupHeader = MakeHeader(groupPane)
 
-    local addIcon = AT.MakeSmallButton(groupPane, "+ Add Icon", 82)
+    local addIcon = AT.MakeGoButton(groupPane, "+ Add Icon", 82)
     addIcon:SetPoint("TOPRIGHT", -4, -2)
-    addIcon.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     addIcon:SetScript("OnClick", function()
         local group = SelGroup()
         if group then Options.OpenAdd(group.layoutId, group.id) end
@@ -11941,10 +11310,9 @@ local function BuildFreePane()
     freePane:SetAllPoints()
     panes.free = freePane
     freeHeader = MakeHeader(freePane)
-    local addIcon = AT.MakeSmallButton(freePane, "+ Add Icon", 82)
+    local addIcon = AT.MakeGoButton(freePane, "+ Add Icon", 82)
     addIcon:SetPoint("TOPRIGHT", -4, -2)
     freeHeader._btns = { addIcon }
-    addIcon.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     addIcon:SetScript("OnClick", function()
         local layout = SelLayout()
         if layout then Options.OpenAdd(layout.id, nil, true) end
@@ -14316,6 +13684,10 @@ local function BuildBarPane()
         Options.BarGlowRows(pg, SelBar, win, { BarBlock = BarBlock, SubPush = SubPush,
             SectionRows = SectionRows, BarTabVisible = BarTabVisible })
     end
+    -- Effects: triggers on another spell or an aura, a block per slot (UI\AD_BarTriggersUI.lua)
+    if Options.BarTriggerRows then
+        Options.BarTriggerRows(pg, SelBar, win, { BarBlock = BarBlock })
+    end
     -- Conditions > Fade When: the fade rules.
     Options.BuildYield()
     do
@@ -14419,9 +13791,8 @@ local function BuildEmptyPane()
     fs:SetPoint("CENTER", 0, 40)
     fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
     fs:SetText(AT.Tr("Create a layout to begin - it is one movable block on your screen."))
-    local b = AT.MakeSmallButton(pane, "+ New Layout", 110)
+    local b = AT.MakeGoButton(pane, "+ New Layout", 110)
     b:SetPoint("CENTER", 0, 8)
-    b.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     b:SetScript("OnClick", function() Options.Select("newlayout") end)
 end
 
@@ -15306,7 +14677,6 @@ local function BuildAddWindow()
 
     AW.Finish(pg)
     local create = AW.foot._create
-    create.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
 
     -- What the click needs, mirrored so Create only lights when it will work: an
     -- aura stack bar needs the game's maximum or a typed one. A disabled Button
@@ -15372,14 +14742,7 @@ local function BuildAddWindow()
         local on = CanCreate()
         AW.RefreshHints()
         create:SetEnabled(on)
-        create:SetBackdropColor(COL.btn[1], COL.btn[2], COL.btn[3], 1)
-        if on then
-            create.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
-            create:SetBackdropBorderColor(COL.steel[1], COL.steel[2], COL.steel[3], 1)
-        else
-            create.fs:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-            create:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1)
-        end
+        AW.PaintCreate(on)
     end
     create:SetScript("OnClick", function()
         AT.CloseDropdown()
@@ -15803,8 +15166,8 @@ local function PaintAddonRows()
     for pane, r in pairs(railAddonRows) do
         PaintRailRow(r, ui.selType == pane, pane == "home" and "layout" or "child")
     end
-    -- the Modules row's dot, while a module card still says NEW
-    if Options.Modules then Options.Modules.PaintRailDot(railAddonRows.modules) end
+    -- the rail's Layouts / Modules side and its pins (UI\AD_ModulesNav.lua)
+    if Options.Modules and Options.Modules.Nav then Options.Modules.Nav.Sync() end
     -- the Home row's dot, while a layout pack update waits there
     if Options.Home then Options.Home.PaintRailDot(railAddonRows.home) end
     -- the Defaults row's NEW mark, for one version
@@ -18884,7 +18247,7 @@ function Options.Search.KeyOf(r)
         local shape = ""
         local ov = type(r.driver) == "table" and r.driver.overlay
         if r.kind ~= "aura" and type(ov) == "table" and ov.on == true then
-            shape = (Store.Resolve(r, "auraActive", "activeShows") == "glows") and "+go" or "+ov"
+            shape = (Store.Resolve(r, "auraActive", "overlayCover") == false) and "+go" or "+ov"
         end
         local DC = NS.DriverCooldown
         if r.kind == "spell" and DC and DC.IsCharge and DC.IsCharge(r) then shape = shape .. "+ch" end
@@ -20330,13 +19693,14 @@ local function Build()
     Options.Search.box = search
     AT.Tooltip(search, "Search", "Finds layouts, groups, icons and bars by name or ID, and options by name. Click a result to jump to it. Enter opens the top one.")
 
-    -- Home, the front page (UI\AD_Home.lua), under the search box
+    -- Home, the front page (UI\AD_Home.lua), under the search box and the
+    -- Layouts / Modules switch
     -- a raised button like a layout's header card, with a house, so it reads
     -- as a place to go even when it is not the open page
     local home = CreateFrame("Button", nil, rail, "BackdropTemplate")
     home:SetHeight(28)
-    home:SetPoint("TOPLEFT", 6, -34)
-    home:SetPoint("TOPRIGHT", -6, -34)
+    home:SetPoint("TOPLEFT", 6, -70)
+    home:SetPoint("TOPRIGHT", -6, -70)
     AT.Skin(home, COL.panel, COL.line)
     home.name = home:CreateFontString(nil, "OVERLAY")
     home.name:SetFont(AT.FONT, 13, "")
@@ -20354,7 +19718,7 @@ local function Build()
 Options.BuildYield()
     local cat = rail:CreateFontString(nil, "OVERLAY")
     cat:SetFont(AT.FONT, 9, "")
-    cat:SetPoint("TOPLEFT", 10, -70)
+    cat:SetPoint("TOPLEFT", 10, -106)
     cat:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
     cat:SetText(AT.Tr("LAYOUTS"))
     -- the View, on the caption's line: how the list below shows (RailView)
@@ -20362,7 +19726,7 @@ Options.BuildYield()
         function() return RailView() or "all" end,
         function(v) Store.SetSetting("railView", (v ~= "all") and v or nil) end,
         function() RefreshAll() end)
-    viewDD:SetPoint("TOPRIGHT", -6, -65)
+    viewDD:SetPoint("TOPRIGHT", -6, -101)
     AT.Tooltip(viewDD, "View", "Everything, only what loads on this character, a section per class, or one class's items with what every class shares.")
     local viewWord = rail:CreateFontString(nil, "OVERLAY")
     viewWord:SetFont(AT.FONT, 9, "")
@@ -20372,10 +19736,11 @@ Options.BuildYield()
     Options.railView = viewDD
 
     -- The layouts tree scrolls from under the caption down to the ADDON foot's
-    -- hairline (the foot is 156 tall); RefreshRail fills it, Options.RailFit sizes it.
+    -- hairline (the foot is 130 tall, more with pins); RefreshRail fills it,
+    -- Options.RailFit sizes it.
     local railHost, railList = AT.MakeScroll(rail)
-    railHost:SetPoint("TOPLEFT", 0, -88)
-    railHost:SetPoint("BOTTOMRIGHT", -6, 157)
+    railHost:SetPoint("TOPLEFT", 0, -124)
+    railHost:SetPoint("BOTTOMRIGHT", -6, 131)
     railHost:HookScript("OnSizeChanged", function(_, w)
         if w and w > 0 then railList:SetWidth(w - AT.ScrollExtra()) end
     end)
@@ -20461,7 +19826,7 @@ Options.BuildYield()
     local foot = CreateFrame("Frame", nil, rail)
     foot:SetPoint("BOTTOMLEFT", 1, 1)
     foot:SetPoint("BOTTOMRIGHT", -1, 1)
-    foot:SetHeight(156)
+    foot:SetHeight(130)
     foot:SetFrameLevel(rail:GetFrameLevel() + 19)
     foot:EnableMouse(true)   -- blocks clicks to anything under it
     local footBg = foot:CreateTexture(nil, "BACKGROUND")
@@ -20476,7 +19841,7 @@ Options.BuildYield()
     local acat = foot:CreateFontString(nil, "OVERLAY")
     acat:SetFont(AT.FONT, 9, "")
     acat:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-    acat:SetPoint("BOTTOMLEFT", 9, 137)
+    acat:SetPoint("BOTTOMLEFT", 9, 111)
     acat:SetText(AT.Tr("ADDON"))
     local function AddonRow(label, paneName, yOff)
         local r = CreateFrame("Button", nil, rail, "BackdropTemplate")
@@ -20495,7 +19860,6 @@ Options.BuildYield()
         railAddonRows[paneName] = r
         return r
     end
-    AddonRow("Modules", "modules", 110)
     AddonRow("Import / Export", "ie", 84)
     -- the account's bar skins (UI\AD_SkinsOptions.lua)
     AddonRow("Skins", "skins", 58)
@@ -20503,6 +19867,12 @@ Options.BuildYield()
     local defRow = AddonRow("Defaults", "defaults", 32)
     if Options.Defaults then Options.Defaults.RailRow(defRow) end
     AddonRow("Settings", "settings", 6)
+    -- the Layouts / Modules switch, the module list and the pins
+    if Options.Modules and Options.Modules.Nav then
+        Options.Modules.Nav.Build({ rail = rail, foot = foot, home = home, cat = cat,
+            viewDD = viewDD, viewWord = viewWord, railHost = railHost,
+            paint = PaintRailRow, chrome = RailChrome })
+    end
 
     -- The panes that build with the window, in the old order; each is one step
     -- of the loading bar. With the loader the heavy ones wait for their pick.

@@ -322,7 +322,7 @@ function Options.PinRows(pg, ctx, vis, owner)
     end, function()
         local r = ctx()
         return vis() and r ~= nil and P.Count(r) < P.MAX
-    end, 80, "Another frame")
+    end, 80, "Another frame", "go")
     -- a change places the frames a frame later: the words follow then
     P.OnChange("options", function()
         if not pg:IsVisible() then return end

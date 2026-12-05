@@ -1,7 +1,9 @@
--- AD_Modules: the Modules page, one card per module, and each module's own page;
--- the module registry and the one-version "new" marks (Options.NewBadge) live here.
--- AD_Options owns the pane and its header: it calls Fill as the window builds and
--- Refresh whenever the pane shows.
+-- AD_Modules: the Modules page (two shelves of tiles: in use, more modules) and
+-- each module's own page under a header block with its one switch and its pin;
+-- the module registry, the pins and the one-version "new" marks
+-- (Options.NewBadge) live here. AD_Options owns the pane and its header: it
+-- calls Fill as the window builds and Refresh whenever the pane shows. The
+-- rail's side (Layouts / Modules, the module list) is UI\AD_ModulesNav.lua.
 local ADDON, NS = ...
 local Options = NS.Options
 if not Options then return end
@@ -13,16 +15,13 @@ local Store = NS.Store
 local MOD = { list = {}, byKey = {}, pages = {}, cards = {} }
 Options.Modules = MOD
 
-MOD.CARD_H, MOD.GAP, MOD.MIN_W = 124, 12, 240
 -- the status word while a module is on: the Import / Export page's ok green
 MOD.ON = { 0.35, 0.85, 0.45 }
-MOD.LINE = "Extra features for the whole addon. Switch one on to use it; its settings open from its card."
 
--- spec = { key, name, desc, glyph, isOn(), setOn(v), build(pg, spec), available(),
--- unavailable, moved, switch }. glyph: bars for DrawGlyph, or a function(box).
--- unavailable: the card's line while available() says no. moved: where its rows
--- used to live, shown while the card wears its mark. switch: the setting key of the
--- page's first row. foreverOnly: a module retail has no use for never registers
+-- spec = { key, name, desc, isOn(), setOn(v), build(pg, spec), available(),
+-- unavailable, switch }. Its icon is Textures\Modules\<key>. unavailable: the
+-- tile's line while available() says no. switch: the setting key of the page's
+-- first row, the header's switch. foreverOnly: a module retail has no use for never registers
 -- there. The page reads the list once as the window builds, so a module
 -- registers at load.
 function MOD.Register(spec)
@@ -149,159 +148,440 @@ function MOD.PaintRailDot(row)
     row._adHalo:SetShown(on)
 end
 
--- Cards
+-- Icons, groups, pins and the modules that are also addons of their own
 
--- A glyph: flat bars on a 20-unit grid centred in its 34 box, each
--- { x, y, w, h, color key, degrees }, in whole units.
-function MOD.DrawGlyph(box, bars)
-    for _, b in ipairs(bars) do
-        local c = COL[b[5]] or COL.faint
-        local t = box:CreateTexture(nil, "ARTWORK")
-        t:SetColorTexture(c[1], c[2], c[3], 1)
-        t:SetSize(b[3], b[4])
-        t:SetPoint("TOPLEFT", box, "TOPLEFT", 7 + b[1], -(7 + b[2]))
-        if b[6] then t:SetRotation(math.rad(b[6])) end
+MOD.ICON_DIR = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Modules\\"
+MOD.PIN_TEX = MOD.ICON_DIR .. "pin"
+MOD.GLOW_TEX = MOD.ICON_DIR .. "glow"
+
+-- Modules that also come as an addon of their own: its title, the folders it
+-- loads as (an older name too), its CurseForge project, and how it opens its
+-- own options (a global function, or its slash command and words).
+MOD.ALONE = {
+    kickAssist = { title = "Kick Assist", folders = { "KickAssist", "SetMyKick" }, project = 1582317,
+        slash = "KICKASSIST", msg = "options" },
+    pings = { title = "Arc Pings", folders = { "ArcPings", "ArcPingFeed" }, project = 1648853,
+        fn = "ArcPings_ToggleOptions" },
+    lfgFilter = { title = "Arc LFG Filter", folders = { "ArcLFGFilter" }, project = 1706273,
+        slash = "ARCLFG", msg = "" },
+    itemFinds = { title = "Forever Item Finder", folders = { "ForeverItemFinder" }, project = 1773037,
+        slash = "FOREVERITEMFINDER", msg = "options" },
+}
+
+MOD.GOLD = { 0.878, 0.722, 0.353 }
+MOD.GOLD_EDGE = { 0.353, 0.290, 0.133 }
+MOD.GOLD_HEAD = { 0.165, 0.141, 0.078 }
+MOD.PIN_EDGE = { 0.949, 0.757, 0.306 }
+MOD.PIN_FILL = { 0.227, 0.188, 0.078 }
+MOD.PIN_INK = { 1, 0.847, 0.4 }
+MOD.ON_EDGE = { 0.176, 0.353, 0.227 }
+MOD.ON_FILL = { 0.075, 0.149, 0.102 }
+
+function MOD.Icon(m) return MOD.ICON_DIR .. m.key end
+
+-- Its own addon is loaded on this character.
+function MOD.AloneLoaded(m)
+    local a, A = MOD.ALONE[m.key], C_AddOns
+    if not (a and A and A.IsAddOnLoaded) then return false end
+    for _, f in ipairs(a.folders) do
+        if A.IsAddOnLoaded(f) then return true end
+    end
+    return false
+end
+
+-- The first of its own addon's folders installed on this computer, or nil.
+function MOD.AloneFolder(m)
+    local a, A = MOD.ALONE[m.key], C_AddOns
+    if not (a and A and A.DoesAddOnExist) then return nil end
+    for _, f in ipairs(a.folders) do
+        if A.DoesAddOnExist(f) then return f end
     end
 end
 
--- The Settings button: raised with a cyan label while its module is on, quiet
--- while it is off, the theme's hover either way.
-function MOD.PaintButton(b)
-    local fill, edge, ink, a = COL.btn, COL.steel, COL.arc, 1
-    if b._hot then
-        fill, edge, ink = COL.btnHover, COL.arc, COL.ink
-    elseif not b._on then
-        edge, ink, a = COL.line2, COL.dim, 0
-    end
-    b:SetBackdropColor(fill[1], fill[2], fill[3], a)
-    b:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
-    b.fs:SetTextColor(ink[1], ink[2], ink[3])
+function MOD.CharName()
+    return UnitName and UnitName("player") or nil
 end
 
--- The card's switch writes the module's own setting, the one its page's first
--- row shows.
-function MOD.Flip(c)
+-- A folder set to load for this character.
+function MOD.FolderOn(folder)
+    local A = C_AddOns
+    if not (folder and A and A.GetAddOnEnableState) then return false end
+    local s = A.GetAddOnEnableState(folder, MOD.CharName())
+    return type(s) == "number" and s > 0
+end
+
+-- The opener of its own addon's options, while that addon runs here.
+function MOD.AloneOpener(m)
+    local a = MOD.ALONE[m.key]
+    if not (a and MOD.AloneLoaded(m)) then return nil end
+    if a.fn and type(_G[a.fn]) == "function" then return _G[a.fn] end
+    local cmds = _G.SlashCmdList
+    local f = a.slash and cmds and cmds[a.slash]
+    if type(f) == "function" then return function() f(a.msg or "") end end
+end
+
+function MOD.OpenAlone(m)
     AT.CloseDropdown()
-    local m = c._mod
+    local f = MOD.AloneOpener(m)
+    if f then f() end
+end
+
+-- In use: on here, or running as its own addon.
+function MOD.InUse(m)
+    if MOD.AloneLoaded(m) then return true end
+    return MOD.Available(m) and m.isOn() == true
+end
+
+-- What a module is here: "own" (its own addon runs), "on", "off", or "na"
+-- (it cannot work here).
+function MOD.State(m)
+    if MOD.AloneLoaded(m) then return "own" end
+    if not MOD.Available(m) then return "na" end
+    return m.isOn() and "on" or "off"
+end
+
+-- The word for a module's state, and its color.
+function MOD.Tag(m)
+    local st = MOD.State(m)
+    if st == "own" then return "Runs as its own addon", MOD.GOLD end
+    if st == "na" then
+        local why = Tr(m.unavailable or "Not available")
+        return (why:gsub("%.$", "")), COL.faint
+    end
+    if st == "on" then return "Enabled", MOD.ON end
+    return "Disabled", COL.faint
+end
+
+-- The pinned keys that name a registered module, in the order pinned.
+function MOD.Pins()
+    local u = Store.UI()
+    local out = {}
+    for _, k in ipairs((u and u.modulePins) or {}) do
+        if MOD.byKey[k] then out[#out + 1] = k end
+    end
+    return out
+end
+
+function MOD.IsPinned(key)
+    local u = Store.UI()
+    for _, k in ipairs((u and u.modulePins) or {}) do
+        if k == key then return true end
+    end
+    return false
+end
+
+-- A pin puts the module on the rail's Layouts side and in the game's addon menu.
+function MOD.SetPinned(key, on)
+    local u = Store.UI()
+    if not (u and MOD.byKey[key]) then return end
+    local list = u.modulePins or {}
+    for i = #list, 1, -1 do
+        if list[i] == key then table.remove(list, i) end
+    end
+    if on then list[#list + 1] = key end
+    u.modulePins = (#list > 0) and list or nil
+    if MOD.Nav then MOD.Nav.SyncMenu() end
+    PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
+                 or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "Master")
+    Options.RefreshAll()
+end
+
+-- A square pin button; lit, it wears a soft yellow glow.
+function MOD.MakePin(parent, size)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(size, size)
+    AT.Skin(b, COL.well, COL.line2)
+    b.glow = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+    b.glow:SetTexture(MOD.GLOW_TEX)
+    b.glow:SetPoint("CENTER", 0, 0)
+    b.glow:SetSize(size * 2, size * 2)
+    b.glow:SetVertexColor(MOD.PIN_EDGE[1], MOD.PIN_EDGE[2], MOD.PIN_EDGE[3], 0.65)
+    b.glow:Hide()
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetTexture(MOD.PIN_TEX)
+    local s = math.floor(size * 0.5 + 0.5)
+    b.icon:SetSize(s, s)
+    b.icon:SetPoint("CENTER", 0, 0)
+    b:SetScript("OnEnter", function(s2) s2._hot = true MOD.PaintPin(s2) end)
+    b:SetScript("OnLeave", function(s2) s2._hot = nil MOD.PaintPin(s2) end)
+    b:SetScript("OnClick", function(s2)
+        AT.CloseDropdown()
+        if s2._key then MOD.SetPinned(s2._key, not MOD.IsPinned(s2._key)) end
+    end)
+    AT.Tooltip(b, "Pin", function()
+        if not b._key then return nil end
+        if MOD.IsPinned(b._key) then return Tr("Unpin %s"):format(Tr(b._name)) end
+        return Tr("Pin %s to the sidebar and the game's addon menu"):format(Tr(b._name))
+    end)
+    return b
+end
+
+function MOD.PaintPin(b)
+    local pinned = b._key and MOD.IsPinned(b._key)
+    local fill, edge, ink = COL.well, COL.line2, COL.faint
+    if pinned then
+        fill, edge, ink = MOD.PIN_FILL, MOD.PIN_EDGE, MOD.PIN_INK
+    elseif b._hot then
+        fill, edge, ink = COL.btnHover, COL.focus, COL.ink
+    end
+    b:SetBackdropColor(fill[1], fill[2], fill[3], 1)
+    b:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+    b.icon:SetVertexColor(ink[1], ink[2], ink[3], 1)
+    if b.fs then b.fs:SetTextColor(ink[1], ink[2], ink[3]) end
+    b.glow:SetShown(pinned and true or false)
+end
+
+-- Points a pin at its module.
+function MOD.WirePin(b, m)
+    b._key, b._name = m.key, m.name
+end
+
+-- The shelves (the landing view)
+
+MOD.TILE_H, MOD.GAP, MOD.TILE_MIN = 150, 12, 170
+-- the icon and the name beside it: a 44 icon leaves a four-wide shelf's names
+-- room for "Action Bars" on one line
+MOD.TILE_ICON, MOD.TILE_NAME_X = 44, 68
+
+-- The switch the page's header and a tile's Remove / + Add share.
+function MOD.SetUse(m, v)
+    AT.CloseDropdown()
     if not MOD.Available(m) then return end
-    local v = not m.isOn()
     m.setOn(v)
-    -- a switch flipped is the card seen to: its mark goes
+    -- a switch flipped is the module seen to: its mark goes
     Options.ClearNew(MOD.NewKey(m))
     PlaySound(v and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
                  or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "Master")
-    if MOD.listPage then AT.LayoutPage(MOD.listPage) end
 end
 
-function MOD.MakeCard(parent, m)
-    local c = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-    c:SetHeight(MOD.CARD_H)
-    AT.Skin(c, COL.panel, COL.line)
-    c._mod = m
-    local box = CreateFrame("Frame", nil, c, "BackdropTemplate")
-    box:SetSize(34, 34)
-    box:SetPoint("TOPLEFT", 10, -10)
-    AT.Skin(box, COL.well, COL.line2)
-    if type(m.glyph) == "function" then m.glyph(box)
-    elseif type(m.glyph) == "table" then MOD.DrawGlyph(box, m.glyph) end
-    c.glyph = box
-    c.name = c:CreateFontString(nil, "OVERLAY")
-    c.name:SetFont(AT.FONT, 13, "")
-    c.name:SetPoint("TOPLEFT", box, "TOPRIGHT", 10, -3)
-    c.name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
-    c.name:SetText(Tr(m.name))
-    -- the search reads a card by its name
-    c._colLabel = c.name
-    c.state = c:CreateFontString(nil, "OVERLAY")
-    c.state:SetFont(AT.FONT, 9, "")
-    c.state:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -5)
-    c.new = AT.NewChip(c)
-    c.new:SetPoint("LEFT", c.name, "RIGHT", 6, 0)
-    c.check = AT.MakeCheckbox(c)
-    c.check:SetPoint("TOPRIGHT", -10, -18)
-    c.check:SetScript("OnClick", function() MOD.Flip(c) end)
-    c.check:HookScript("OnEnter", function() c.check:SetHover(true) end)
-    c.check:HookScript("OnLeave", function() c.check:SetHover(false) end)
-    c.desc = c:CreateFontString(nil, "OVERLAY")
-    c.desc:SetFont(AT.FONT, 11, "")
-    c.desc:SetPoint("TOPLEFT", 10, -52)
-    c.desc:SetPoint("TOPRIGHT", -10, -52)
-    c.desc:SetJustifyH("LEFT")
-    c.desc:SetJustifyV("TOP")
-    c.desc:SetWordWrap(true)
-    c.desc:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    c.set = AT.MakeSmallButton(c, "Settings", 80)
-    c.set:SetPoint("BOTTOMLEFT", 10, 10)
-    c.set:SetScript("OnEnter", function(s) s._hot = true MOD.PaintButton(s) end)
-    c.set:SetScript("OnLeave", function(s) s._hot = nil MOD.PaintButton(s) end)
-    c.set:SetScript("OnClick", function()
+function MOD.Flip(t)
+    local m = t._mod
+    MOD.SetUse(m, not m.isOn())
+    Options.RefreshAll()
+end
+
+-- An accent-worded button of the shelf: Settings (cyan, raised) or + Add
+-- (green, on the well).
+function MOD.WordButton(parent, label, w, ink, edge, fill)
+    local b = AT.MakeSmallButton(parent, label, w)
+    local function paint(hot)
+        local f = hot and COL.btnHover or fill or COL.btn
+        local e = hot and COL.focus or edge
+        b:SetBackdropColor(f[1], f[2], f[3], 1)
+        b:SetBackdropBorderColor(e[1], e[2], e[3], 1)
+        b.fs:SetTextColor(ink[1], ink[2], ink[3])
+    end
+    b:SetScript("OnEnter", function() paint(true) end)
+    b:SetScript("OnLeave", function() paint(false) end)
+    paint(false)
+    return b
+end
+
+function MOD.MakeTile(parent, m)
+    local t = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    t:SetHeight(MOD.TILE_H)
+    t._mod = m
+    t.icon = t:CreateTexture(nil, "ARTWORK")
+    t.icon:SetSize(MOD.TILE_ICON, MOD.TILE_ICON)
+    t.icon:SetPoint("TOPLEFT", 14, -14)
+    t.icon:SetTexture(MOD.Icon(m))
+    t.name = t:CreateFontString(nil, "OVERLAY")
+    t.name:SetFont(AT.FONT, 13, "")
+    t.name:SetPoint("TOPLEFT", MOD.TILE_NAME_X, -16)
+    t.name:SetJustifyH("LEFT")
+    -- a name never truncates: it wraps to a second line beside the icon
+    t.name:SetWordWrap(true)
+    if t.name.SetMaxLines then t.name:SetMaxLines(2) end
+    t.name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+    t.name:SetText(Tr(m.name))
+    -- the search reads a tile by its name
+    t._colLabel = t.name
+    t.new = AT.NewChip(t)
+    t.new:SetPoint("LEFT", t.name, "RIGHT", 6, 0)
+    -- the state: a dot and its word, in the state's color
+    t.dot = t:CreateTexture(nil, "ARTWORK")
+    t.dot:SetSize(6, 6)
+    t.dot:SetPoint("TOPLEFT", t.name, "BOTTOMLEFT", 0, -9)
+    MOD.Round(t, t.dot)
+    t.sub = t:CreateFontString(nil, "OVERLAY")
+    t.sub:SetFont(AT.FONT, 10, "")
+    t.sub:SetPoint("LEFT", t.dot, "RIGHT", 6, 0)
+    t.sub:SetPoint("RIGHT", -10, 0)
+    t.sub:SetJustifyH("LEFT")
+    t.sub:SetWordWrap(false)
+    t.desc = t:CreateFontString(nil, "OVERLAY")
+    t.desc:SetFont(AT.FONT, 10, "")
+    t.desc:SetPoint("TOPLEFT", 14, -70)
+    t.desc:SetPoint("TOPRIGHT", -14, -70)
+    t.desc:SetHeight(40)
+    t.desc:SetJustifyH("LEFT")
+    t.desc:SetJustifyV("TOP")
+    t.desc:SetWordWrap(true)
+    if t.desc.SetMaxLines then t.desc:SetMaxLines(3) end
+    t.desc:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    t.desc:SetText(Tr(m.desc or ""))
+    local function open()
         AT.CloseDropdown()
         Options.Select("modules", m.key)
-    end)
-    c.moved = c:CreateFontString(nil, "OVERLAY")
-    c.moved:SetFont(AT.FONT, 10, "")
-    c.moved:SetPoint("LEFT", c.set, "RIGHT", 8, 0)
-    c.moved:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-    return c
-end
-
--- seen: the page is on screen, so a mark drawn now counts as seen.
-function MOD.PaintCard(c, seen)
-    local m = c._mod
-    local avail = MOD.Available(m)
-    local on = avail and m.isOn() == true
-    local edge = on and COL.arcDeep or COL.line
-    c:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
-    c.state:SetText(Tr(on and "ON" or "OFF"))
-    local sc = on and MOD.ON or COL.faint
-    c.state:SetTextColor(sc[1], sc[2], sc[3])
-    c.check:SetShown(avail)
-    c.check:SetOn(on)
-    c.desc:SetText(Tr((not avail and m.unavailable) or m.desc or ""))
-    local badge = Options.NewBadge(MOD.NewKey(m), not seen)
-    if badge then c.new:SetText(badge) end
-    c.new:SetShown(badge ~= nil)
-    c.moved:SetText(Tr((badge and m.moved) or ""))
-    c.set._on = on
-    MOD.PaintButton(c.set)
-end
-
--- The narrowest a card may be with its name, mark and switch clear of each other.
-function MOD.NeedW(cards)
-    local need = MOD.MIN_W
-    for _, c in ipairs(cards) do
-        local fs = c.name
-        local nw = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth())
-            or fs:GetStringWidth() or 0
-        local w = 10 + 34 + 10 + math.ceil(nw) + 12 + 18 + 10
-        if c.new:IsShown() then w = w + 6 + (c.new:GetWidth() or 0) end
-        if w > need then need = w end
     end
-    return need
+    t:SetScript("OnClick", open)
+    t:SetScript("OnEnter", function(s) s._hot = true MOD.PaintTile(s) end)
+    t:SetScript("OnLeave", function(s) s._hot = nil MOD.PaintTile(s) end)
+    t.set = MOD.WordButton(t, "Settings", 70, COL.arc, COL.steel)
+    t.set:SetPoint("BOTTOMLEFT", 14, 10)
+    t.set:SetScript("OnClick", open)
+    t.remove = AT.MakeDangerButton(t, "Remove", 70)
+    t.remove:SetPoint("BOTTOMRIGHT", -14, 10)
+    t.remove:SetScript("OnClick", function() MOD.Flip(t) end)
+    AT.Tooltip(t.remove, "Remove", "Turns this module off. Its settings stay for when you add it again.")
+    -- a module running as its own addon: that addon's own options
+    t.open = MOD.WordButton(t, "Addon options", 70, MOD.GOLD, MOD.GOLD_EDGE)
+    t.open:SetPoint("BOTTOMRIGHT", -14, 10)
+    t.open:SetScript("OnClick", function() MOD.OpenAlone(m) end)
+    t.add = AT.MakeGoButton(t, "+ Add", 70)
+    t.add:SetPoint("BOTTOMLEFT", 14, 10)
+    t.add:SetScript("OnClick", function()
+        MOD.SetUse(m, true)
+        Options.Select("modules", m.key)
+    end)
+    t.why = t:CreateFontString(nil, "OVERLAY")
+    t.why:SetFont(AT.FONT, 10, "")
+    t.why:SetPoint("BOTTOMLEFT", 14, 16)
+    t.why:SetPoint("RIGHT", -14, 0)
+    t.why:SetJustifyH("LEFT")
+    t.why:SetWordWrap(false)
+    t.pin = MOD.MakePin(t, 22)
+    t.pin:SetPoint("TOPRIGHT", -8, -8)
+    MOD.WirePin(t.pin, m)
+    return t
 end
 
--- Two cards to a line when both fit, else one. A row sits 12 inside the page and
--- the cards start on the label margin, so a page w wide gives them w - 44.
-function MOD.Grid(row, pageW, seen)
-    for _, c in ipairs(row._cards) do MOD.PaintCard(c, seen) end
+-- seen: the shelves are on screen, so a mark drawn now counts as seen.
+function MOD.PaintTile(t, seen)
+    local m = t._mod
+    local avail, own = MOD.Available(m), MOD.AloneLoaded(m)
+    local used = MOD.InUse(m)
+    t._used = used
+    -- a pinned module keeps its pin while off, so it can be unpinned
+    local pinOn = used or MOD.IsPinned(m.key)
+    -- enabled tiles wear a green edge, its own addon's a gold one; the rest sit
+    -- back, their icon grey
+    local fill, edge, ink = COL.well, COL.line, COL.dim
+    if own then fill, edge, ink = COL.panel, MOD.GOLD_EDGE, COL.ink
+    elseif used then fill, edge, ink = COL.panel, MOD.ON_EDGE, COL.ink end
+    if t._hot then edge = COL.focus end
+    AT.Skin(t, fill, edge)
+    t.icon:SetAlpha(used and 1 or 0.55)
+    if t.icon.SetDesaturated then t.icon:SetDesaturated(not used) end
+    t.name:SetTextColor(ink[1], ink[2], ink[3])
+    local tag, tc = MOD.Tag(m)
+    -- the reason itself is the line over the buttons
+    if not (avail or own) then tag = "Unavailable" end
+    t.sub:SetText(Tr(tag))
+    t.sub:SetTextColor(tc[1], tc[2], tc[3])
+    t.dot:SetColorTexture(tc[1], tc[2], tc[3], 1)
+    if seen ~= nil then
+        local badge = Options.NewBadge(MOD.NewKey(m), not seen)
+        if badge then t.new:SetText(badge) end
+        t.new:SetShown(badge ~= nil)
+    end
+    local nameW = math.max(40, (t:GetWidth() or 0) - MOD.TILE_NAME_X - (pinOn and 38 or 14)
+        - (t.new:IsShown() and (6 + (t.new:GetWidth() or 0)) or 0))
+    t.name:SetWidth(nameW)
+    t.set:SetShown(used)
+    t.remove:SetShown(used and not own)
+    t.open:SetShown(own and MOD.AloneOpener(m) ~= nil)
+    t.add:SetShown((not used) and avail)
+    t.why:SetShown((not used) and not avail)
+    t.why:SetText(Tr((not avail and m.unavailable) or ""))
+    t.why:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+    t.pin:SetShown(pinOn)
+    if pinOn then MOD.PaintPin(t.pin) end
+end
+
+-- The two shelves' columns: up to four tiles to a line, at least TILE_MIN wide.
+-- A row sits 12 inside the page and the tiles start on the label margin, so a
+-- page w wide gives them w - 44.
+function MOD.Cols(usable)
+    local cols = math.floor((usable + MOD.GAP) / (MOD.TILE_MIN + MOD.GAP))
+    if cols < 1 then cols = 1 elseif cols > 4 then cols = 4 end
+    return cols
+end
+
+function MOD.Shelves(row, pageW, seen)
     if pageW < 60 then row._pg._sizeUnresolved = true return end
     local usable = math.floor(pageW - 44)
-    local cols = (usable >= 2 * MOD.NeedW(row._cards) + MOD.GAP) and 2 or 1
+    local cols = MOD.Cols(usable)
     local cw = math.floor((usable - (cols - 1) * MOD.GAP) / cols)
-    for i, c in ipairs(row._cards) do
-        local col, r = (i - 1) % cols, math.floor((i - 1) / cols)
-        c:SetWidth(cw)
-        c:ClearAllPoints()
-        c:SetPoint("TOPLEFT", row, "TOPLEFT", 10 + col * (cw + MOD.GAP), -4 - r * (MOD.CARD_H + MOD.GAP))
+    local used, more = {}, {}
+    for _, t in ipairs(row._tiles) do
+        t:SetWidth(cw)
+        MOD.PaintTile(t, seen)
+        if t._used then used[#used + 1] = t else more[#more + 1] = t end
     end
-    local n = math.max(1, math.ceil(#row._cards / cols))
-    local want = 4 + n * MOD.CARD_H + (n - 1) * MOD.GAP + 6
+    local y = 4
+    local function shelf(cap, note, noteText, list, empty, emptyText)
+        cap:ClearAllPoints()
+        cap:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -y - 8)
+        note:SetText(noteText)
+        y = y + 30
+        empty:SetShown(#list == 0)
+        if #list == 0 then
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -y)
+            empty:SetWidth(usable)
+            empty.fs:SetText(Tr(emptyText))
+            y = y + 60
+            return
+        end
+        for i, t in ipairs(list) do
+            local col, r = (i - 1) % cols, math.floor((i - 1) / cols)
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", row, "TOPLEFT", 10 + col * (cw + MOD.GAP), -y - r * (MOD.TILE_H + MOD.GAP))
+        end
+        local n = math.ceil(#list / cols)
+        y = y + n * MOD.TILE_H + (n - 1) * MOD.GAP
+    end
+    row.cap1:SetText(Tr("ENABLED (%d)"):format(#used))
+    row.cap2:SetText(Tr("DISABLED (%d)"):format(#more))
+    shelf(row.cap1, row.note1, "", used, row.empty1, "Nothing enabled yet: add a module below.")
+    y = y + 18
+    shelf(row.cap2, row.note2, Tr("Add one to use it"), more, row.empty2, "Every module is enabled.")
+    local want = y + 6
     if row._h ~= want then row._h = want row:SetHeight(want) end
+    MOD.inUse, MOD.total = #used, #row._tiles
+end
+
+-- A shelf's caption and the quiet note beside it.
+function MOD.Caption(row)
+    local cap = row:CreateFontString(nil, "OVERLAY")
+    cap:SetFont(AT.FONT, 10, "")
+    cap:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    local note = row:CreateFontString(nil, "OVERLAY")
+    note:SetFont(AT.FONT, 10, "")
+    note:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+    note:SetPoint("LEFT", cap, "RIGHT", 10, 0)
+    return cap, note
+end
+
+function MOD.EmptyBox(row)
+    local e = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    e:SetHeight(60)
+    AT.Skin(e, COL.well, COL.line)
+    e.fs = e:CreateFontString(nil, "OVERLAY")
+    e.fs:SetFont(AT.FONT, 11, "")
+    e.fs:SetPoint("LEFT", 14, 0)
+    e.fs:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+    e:Hide()
+    return e
 end
 
 -- The pane
 
--- "< Modules" on a module page's header, before the module's name.
+MOD.TOP_H = 96
+MOD.PAGE_TOP = 36 + MOD.TOP_H + 4
+
+-- "< Modules" on a module page's header.
 function MOD.MakeBack(h)
     local b = CreateFrame("Button", nil, h)
     b:SetHeight(20)
@@ -330,8 +610,8 @@ function MOD.MakeBack(h)
     return b
 end
 
--- m: the module whose page shows, nil for the list. The back link counts as a
--- header button, so a narrow pane shortens the name before it runs under.
+-- m: the module whose page shows, nil for the shelves. The page's own header
+-- block names the module, so the bar holds the back link alone.
 function MOD.SetHeader(m)
     local h, b = MOD.header, MOD.back
     if not (h and b) then return end
@@ -343,51 +623,362 @@ function MOD.SetHeader(m)
         b:SetWidth(14 + math.ceil(tw) + 4)
         b:Show()
         h.name:SetPoint("LEFT", b, "RIGHT", 10, 0)
-        h.name:SetText(Tr(m.name))
+        h.name:SetText("")
+        h.chip1:Hide()
         h._btns = { b }
     else
         b:Hide()
         h.name:SetPoint("LEFT", 4, 0)
         h.name:SetText(Tr("Modules"))
+        if MOD.total then
+            h.chip1:Set(Tr("%d of %d enabled"):format(MOD.inUse or 0, MOD.total), COL.dim)
+        else
+            h.chip1:Hide()
+        end
         h._btns = nil
     end
+    h.chip2:Hide()
     Options.FitHeader(h)
 end
 
+-- The header block over a module's page: its icon and name, the module's one
+-- switch (or why it has none here), its line, and the pin.
+function MOD.MakeTop(pane)
+    local top = CreateFrame("Frame", nil, pane)
+    top:SetPoint("TOPLEFT", 0, -36)
+    top:SetPoint("TOPRIGHT", 0, -36)
+    top:SetHeight(MOD.TOP_H)
+    local bg = top:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(COL.well[1], COL.well[2], COL.well[3], 1)
+    local hr = top:CreateTexture(nil, "BORDER")
+    hr:SetColorTexture(COL.line[1], COL.line[2], COL.line[3], 1)
+    hr:SetPoint("BOTTOMLEFT", 0, 0)
+    hr:SetPoint("BOTTOMRIGHT", 0, 0)
+    hr:SetHeight(1)
+    top.icon = top:CreateTexture(nil, "ARTWORK")
+    top.icon:SetSize(60, 60)
+    top.icon:SetPoint("LEFT", 18, 0)
+    top.name = top:CreateFontString(nil, "OVERLAY")
+    top.name:SetFont(AT.FONT, 18, "")
+    top.name:SetPoint("TOPLEFT", top.icon, "TOPRIGHT", 14, -4)
+    top.name:SetWordWrap(false)
+    top.name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+    -- the switch: a box and its word, on a green or a quiet pill
+    local sw = CreateFrame("Button", nil, top, "BackdropTemplate")
+    sw:SetHeight(26)
+    sw:SetPoint("LEFT", top.name, "RIGHT", 12, 0)
+    sw.box = AT.MakeCheckbox(sw)
+    sw.box:SetPoint("LEFT", 8, 0)
+    sw.box:EnableMouse(false)
+    sw.fs = sw:CreateFontString(nil, "OVERLAY")
+    sw.fs:SetFont(AT.FONT, 12, "")
+    sw.fs:SetPoint("LEFT", sw.box, "RIGHT", 8, 0)
+    sw:SetScript("OnClick", function()
+        local m = top._mod
+        if not m then return end
+        MOD.SetUse(m, not m.isOn())
+        Options.RefreshAll()
+    end)
+    sw:SetScript("OnEnter", function(s) s._hot = true MOD.PaintTop(top._mod) end)
+    sw:SetScript("OnLeave", function(s) s._hot = nil MOD.PaintTop(top._mod) end)
+    top.sw = sw
+    top.tag = CreateFrame("Frame", nil, top, "BackdropTemplate")
+    top.tag:SetHeight(20)
+    top.tag:SetPoint("LEFT", top.name, "RIGHT", 12, 0)
+    top.tag.fs = top.tag:CreateFontString(nil, "OVERLAY")
+    top.tag.fs:SetFont(AT.FONT, 10, "")
+    top.tag.fs:SetPoint("CENTER", 0, 0)
+    -- the same small pin the tiles wear, in the block's corner
+    top.pin = MOD.MakePin(top, 26)
+    top.pin:SetPoint("TOPRIGHT", -16, -14)
+    top.desc = top:CreateFontString(nil, "OVERLAY")
+    top.desc:SetFont(AT.FONT, 11, "")
+    top.desc:SetPoint("TOPLEFT", top.icon, "TOPRIGHT", 14, -34)
+    top.desc:SetPoint("RIGHT", top.pin, "LEFT", -18, 0)
+    top.desc:SetPoint("BOTTOM", 0, 10)
+    top.desc:SetJustifyH("LEFT")
+    top.desc:SetJustifyV("TOP")
+    top.desc:SetWordWrap(true)
+    top.desc:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    top:Hide()
+    MOD.top = top
+    return top
+end
+
+function MOD.PaintTop(m)
+    local top = MOD.top
+    if not top then return end
+    top._mod = m
+    top:SetShown(m ~= nil)
+    if not m then return end
+    local avail, own = MOD.Available(m), MOD.AloneLoaded(m)
+    top.icon:SetTexture(MOD.Icon(m))
+    top.icon:SetAlpha((avail or own) and 1 or 0.55)
+    top.name:SetText(Tr(m.name))
+    top.desc:SetText(Tr(m.desc or ""))
+    local sw = top.sw
+    sw:SetShown(avail)
+    top.tag:SetShown(not avail)
+    if avail then
+        local on = m.isOn() == true
+        local fill, edge, ink = COL.well, COL.line2, COL.dim
+        if on then fill, edge, ink = MOD.ON_FILL, MOD.ON_EDGE, MOD.ON end
+        if sw._hot then edge = COL.focus end
+        AT.Skin(sw, fill, edge)
+        sw.box:SetOn(on)
+        sw.fs:SetText(Tr(on and "On" or "Off"))
+        sw.fs:SetTextColor(ink[1], ink[2], ink[3])
+        sw:SetWidth(8 + 16 + 8 + math.ceil(sw.fs:GetStringWidth() or 20) + 12)
+    else
+        local text, c = MOD.Tag(m)
+        top.tag.fs:SetText(Tr(text))
+        AT.PaintPill(top.tag, top.tag.fs, c)
+        top.tag:SetWidth(math.ceil(top.tag.fs:GetStringWidth() or 40) + 14)
+    end
+    MOD.WirePin(top.pin, m)
+    top.pin:SetShown(MOD.InUse(m) or MOD.IsPinned(m.key))
+    MOD.PaintPin(top.pin)
+end
+
+-- The "Its own addon" card
+
+MOD.CARD_H = 118
+MOD.switched = {}
+
+-- Which copy runs, and the way to the other: "alone" (its own addon runs),
+-- "rest" (it is turned off here, this copy runs after a reload), "back" (it is
+-- set to run again after a reload), "off" (installed, turned off here: this
+-- copy runs), "none" (not installed).
+function MOD.AloneState(m)
+    local s = MOD.switched[m.key]
+    if s == "off" then return "rest" end
+    if s == "on" then return "back" end
+    if MOD.AloneLoaded(m) then return "alone" end
+    local folder = MOD.AloneFolder(m)
+    if folder then return MOD.FolderOn(folder) and "back" or "off" end
+    return "none"
+end
+
+-- Turns its own addon off (or on) for this character; a reload applies it.
+function MOD.SwitchAlone(m, on)
+    local a, A = MOD.ALONE[m.key], C_AddOns
+    if not (a and A and A.EnableAddOn and A.DisableAddOn) then return end
+    local who = MOD.CharName()
+    for _, f in ipairs(a.folders) do
+        if not A.DoesAddOnExist or A.DoesAddOnExist(f) then
+            if on then A.EnableAddOn(f, who) else A.DisableAddOn(f, who) end
+        end
+    end
+    local loaded = MOD.AloneLoaded(m)
+    if on then
+        MOD.switched[m.key] = (not loaded) and "on" or nil
+    else
+        MOD.switched[m.key] = loaded and "off" or nil
+    end
+    Options.RefreshAll()
+end
+
+function MOD.DownloadURL(m)
+    local a = MOD.ALONE[m.key]
+    return a and ("https://www.curseforge.com/projects/" .. a.project) or ""
+end
+
+-- A small box to copy a link from: the game cannot open a browser.
+function MOD.ShowCopy(text, anchor)
+    local d = MOD.copy
+    if not d then
+        d = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+        d:SetSize(340, 70)
+        d:SetFrameStrata("FULLSCREEN_DIALOG")
+        d:SetToplevel(true)
+        AT.Skin(d, COL.panel, COL.arc)
+        local t = d:CreateFontString(nil, "OVERLAY")
+        t:SetFont(AT.FONT, 12, "")
+        t:SetPoint("TOP", 0, -10)
+        t:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+        t:SetText(Tr("Press Ctrl+C to copy, then open it in your browser"))
+        local eb = CreateFrame("EditBox", nil, d, "BackdropTemplate")
+        eb:SetSize(312, 22)
+        eb:SetPoint("TOP", 0, -32)
+        AT.Skin(eb, COL.well)
+        eb:SetFont(AT.FONT, 12, "")
+        eb:SetTextInsets(6, 6, 0, 0)
+        eb:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+        eb:SetAutoFocus(false)
+        eb:SetScript("OnEscapePressed", function() d:Hide() end)
+        eb:SetScript("OnEnterPressed", function() d:Hide() end)
+        eb:SetScript("OnEditFocusLost", function() d:Hide() end)
+        d.box = eb
+        MOD.copy = d
+    end
+    d:ClearAllPoints()
+    d:SetPoint("BOTTOM", anchor, "TOP", 0, 6)
+    d:Show()
+    d:Raise()
+    d.box:SetText(text)
+    d.box:SetFocus()
+    d.box:HighlightText()
+end
+
+-- The card: a gold box above the module's options, its icon and title on a
+-- head strip, two lines and up to two buttons.
+function MOD.AloneCard(pg, m)
+    local a = MOD.ALONE[m.key]
+    AT.Section(pg, nil)
+    local row = AT.AddRow(pg, MOD.CARD_H + 8)
+    local c = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    c:SetPoint("TOPLEFT", 10, -2)
+    c:SetPoint("BOTTOMRIGHT", -10, 6)
+    AT.Skin(c, COL.box, MOD.GOLD_EDGE)
+    local head = c:CreateTexture(nil, "BORDER")
+    head:SetColorTexture(MOD.GOLD_HEAD[1], MOD.GOLD_HEAD[2], MOD.GOLD_HEAD[3], 1)
+    head:SetPoint("TOPLEFT", 1, -1)
+    head:SetPoint("TOPRIGHT", -1, -1)
+    head:SetHeight(26)
+    local ic = c:CreateTexture(nil, "ARTWORK")
+    ic:SetSize(18, 18)
+    ic:SetPoint("TOPLEFT", 8, -5)
+    ic:SetTexture(MOD.Icon(m))
+    local title = c:CreateFontString(nil, "OVERLAY")
+    title:SetFont(AT.FONT, 11, "")
+    title:SetPoint("LEFT", ic, "RIGHT", 8, 0)
+    title:SetTextColor(MOD.GOLD[1], MOD.GOLD[2], MOD.GOLD[3])
+    title:SetText(Tr("Its own addon"))
+    local function line(y)
+        local fs = c:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(AT.FONT, 11, "")
+        fs:SetPoint("TOPLEFT", 12, y)
+        fs:SetPoint("RIGHT", -12, 0)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(true)
+        return fs
+    end
+    c.l1, c.l2 = line(-36), line(-56)
+    -- while it runs: its own options first, then the switch to this copy
+    c.open = MOD.WordButton(c, "Open", 100, MOD.GOLD, MOD.GOLD_EDGE)
+    c.open:SetPoint("BOTTOMLEFT", 12, 10)
+    c.open:SetScript("OnClick", function() MOD.OpenAlone(m) end)
+    c.b1 = AT.MakeSmallButton(c, "Use this copy instead", 150)
+    c.b1:SetPoint("BOTTOMLEFT", 12, 10)
+    c.b2 = AT.MakeSmallButton(c, "Reload now", 100)
+    c.b2:SetPoint("LEFT", c.b1, "RIGHT", 8, 0)
+    c.b1:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        local st = MOD.AloneState(m)
+        if st == "alone" or st == "back" then MOD.SwitchAlone(m, false)
+        elseif st == "rest" or st == "off" then MOD.SwitchAlone(m, true)
+        else MOD.ShowCopy(MOD.DownloadURL(m), c.b1) end
+    end)
+    c.b2:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        ReloadUI()
+    end)
+    c._mod, c._alone = m, a
+    row._sync = function() MOD.PaintAlone(c) end
+    MOD.cardsAlone = MOD.cardsAlone or {}
+    MOD.cardsAlone[m.key] = c
+    return c
+end
+
+function MOD.PaintAlone(c)
+    local m, a = c._mod, c._alone
+    local st = MOD.AloneState(m)
+    local name, title = Tr(a.title), Tr(m.name)
+    local dim, gold = COL.dim, MOD.GOLD
+    local l1, l2, c1 = "", "", dim
+    local b1, b2 = nil, false
+    if st == "alone" then
+        l1 = Tr("%s is installed and running on this character, so this copy rests."):format(name)
+        l2 = Tr("Each copy keeps its own settings.")
+        b1 = "Use this copy instead"
+    elseif st == "rest" then
+        l1 = Tr("%s is turned off for this character; this copy runs after a reload."):format(name)
+        c1 = gold
+        b1, b2 = Tr("Run %s again"):format(name), true
+    elseif st == "back" then
+        l1 = Tr("%s runs on this character after a reload; this copy rests then."):format(name)
+        c1 = gold
+        b1, b2 = "Use this copy instead", MOD.switched[m.key] == "on"
+    elseif st == "off" then
+        l1 = Tr("%s is installed but turned off for this character, so this copy runs."):format(name)
+        b1 = Tr("Run %s again"):format(name)
+    else
+        l1 = Tr("Love %s? It also comes as its own addon, %s, without the rest of Arc Auras."):format(title, name)
+        l2 = Tr("It keeps settings of its own.")
+        b1 = "Copy the download link"
+    end
+    c.l1:SetText(l1)
+    c.l1:SetTextColor(c1[1], c1[2], c1[3])
+    c.l2:SetText(l2)
+    c.l2:SetTextColor(dim[1], dim[2], dim[3])
+    c.b1:SetLabel(b1)
+    c.b2:SetShown(b2 and true or false)
+    local canOpen = st == "alone" and MOD.AloneOpener(m) ~= nil
+    c.open:SetShown(canOpen)
+    if canOpen then c.open:SetLabel(Tr("Open %s options"):format(name)) end
+    c.b1:ClearAllPoints()
+    if canOpen then c.b1:SetPoint("LEFT", c.open, "RIGHT", 8, 0)
+    else c.b1:SetPoint("BOTTOMLEFT", 12, 10) end
+end
+
+-- Every module page: the card for a module that is also its own addon, then
+-- its own rows. Its first switch row is the header's switch, so it stays out of
+-- sight; the search's jump to it, or to a row hidden while the module is off,
+-- flashes the header's switch.
 function MOD.BuildPage(pane, m)
     local pg = AT.NewPage(pane)
     AT.MakeScrollable(pg)
-    pg:SetPoint("TOPLEFT", 0, -36)
+    pg:SetPoint("TOPLEFT", 0, -MOD.PAGE_TOP)
     pg:SetPoint("BOTTOMRIGHT", 0, 0)
     MOD.pages[m.key] = pg
+    if MOD.ALONE[m.key] then MOD.AloneCard(pg, m) end
     if m.build then m.build(pg, m) end
+    local sw = MOD.switchRows[m.key]
+    if sw then sw._visibleFn = function() return false end end
+    local card = {
+        On = function() return MOD.Available(m) and m.isOn() == true end,
+    }
+    local off = { On = function() return false end }
+    for _, sec in ipairs(pg._sections or {}) do
+        for _, r in ipairs(sec.rows) do
+            if r._adMeta and r._adMeta.family == "modules" then
+                r._adCard = (r == sw) and off or card
+            end
+        end
+    end
+    card.head, off.head = MOD.top and MOD.top.sw, MOD.top and MOD.top.sw
     return pg
 end
 
--- The list and every module's page, built into the host's pane once.
+-- The shelves and every module's page, built into the host's pane once.
 function MOD.Fill(pane, header, win)
     MOD.pane, MOD.header, MOD.win = pane, header, win
     header.name:SetText(Tr("Modules"))
     header.chip1:Hide()
     header.chip2:Hide()
     MOD.MakeBack(header)
+    MOD.MakeTop(pane)
     local pg = AT.NewPage(pane)
     AT.MakeScrollable(pg)
     pg:SetPoint("TOPLEFT", 0, -36)
     pg:SetPoint("BOTTOMRIGHT", 0, 0)
     pg:Show()
     MOD.listPage = pg
-    AT.Section(pg, "Modules")
+    AT.Section(pg, nil)
     MOD.listSec = pg._sections[#pg._sections]
-    AT.RowDesc(pg, MOD.LINE, 20)
-    local row = AT.AddRow(pg, MOD.CARD_H + 10)
-    row._cards = {}
+    local row = AT.AddRow(pg, MOD.TILE_H * 2 + 80)
+    row._tiles = {}
+    -- the shelves write their counts in
+    row.cap1, row.note1 = MOD.Caption(row)
+    row.cap2, row.note2 = MOD.Caption(row)
+    row.empty1, row.empty2 = MOD.EmptyBox(row), MOD.EmptyBox(row)
     for i, m in ipairs(MOD.list) do
-Options.BuildYield()
-        row._cards[i] = MOD.MakeCard(row, m)
-        MOD.cards[i] = row._cards[i]
+        Options.BuildYield()
+        row._tiles[i] = MOD.MakeTile(row, m)
+        MOD.cards[i] = row._tiles[i]
     end
-    row._sync = function() MOD.Grid(row, pg:GetWidth() or 0, pg:IsVisible()) end
+    row._sync = function() MOD.Shelves(row, pg:GetWidth() or 0, pg:IsVisible()) end
     MOD.grid = row
     Options.SEARCH_SRC = Options.SEARCH_SRC or {}
     Options.SEARCH_SRC.modules = { page = pg }
@@ -397,7 +988,8 @@ Options.BuildYield()
     end
 end
 
--- The list, or the module page ui.selId names; a key no module has shows the list.
+-- The shelves, or the module page ui.selId names; a key no module has shows
+-- the shelves.
 function MOD.Refresh()
     local list = MOD.listPage
     if not list then return end
@@ -406,32 +998,37 @@ function MOD.Refresh()
     local show = (m and MOD.pages[m.key]) or list
     list:SetShown(show == list)
     for _, pg in pairs(MOD.pages) do pg:SetShown(pg == show) end
+    if show == list then AT.LayoutPage(list) end
     MOD.SetHeader((show ~= list) and m or nil)
-    -- a module's page opened takes its card's mark down
+    MOD.PaintTop((show ~= list) and m or nil)
+    -- a module's page opened takes its tile's mark down
     if show ~= list and show:IsVisible() then Options.ClearNew(MOD.NewKey(m)) end
     -- the search's jump flashes its row on the page shown now
     if Options.SEARCH_SRC and Options.SEARCH_SRC.modules then
         Options.SEARCH_SRC.modules.page = show
     end
-    AT.LayoutPage(show)
-    -- the cards just drawn count as seen: the rail's dot goes with them
+    if show ~= list then AT.LayoutPage(show) end
+    -- the tiles just drawn count as seen: the rail's dot goes with them
     if MOD.railRow then MOD.PaintRailDot(MOD.railRow) end
 end
 
 -- Search
 
+MOD.switchRows = {}
+
 -- Found by the search while the module is off; the jump then flashes the
--- module's switch, which the search finds by field and section. The label is
--- the row's own; t is the row's kind in schema words ("bool", "num", ...).
+-- module's switch in the page header. The label is the row's own; t is the
+-- row's kind in schema words ("bool", "num", ...).
 function MOD.Stamp(row, m, field, t, baseVis, isSwitch)
     local fs = row._colLabel or (row.button and row.button.fs)
     row._adMeta = { family = "modules", section = m.key, field = field,
         def = { label = fs and fs:GetText(), t = t,
             dep = (not isSwitch) and { field = m.switch, label = m.name } or nil },
         baseVis = baseVis or MOD.Always }
+    if isSwitch then MOD.switchRows[m.key] = row end
 end
 
--- Every card (its words are its description), then each module's page the way
+-- Every tile (its words are its description), then each module's page the way
 -- the index reads any page. fn(row, sec, sub, words, key).
 function MOD.SearchWalk(fn)
     if not MOD.listPage then return end
@@ -605,12 +1202,6 @@ MOD.Register({
     name = "Button Press Highlight",
     desc = "Lights up an icon the moment you press its button, cast it from a macro or use a trinket.",
     moved = "from Settings",
-    glyph = {
-        { 5, 5, 10, 2, "arc" }, { 5, 13, 10, 2, "arc" }, { 5, 5, 2, 10, "arc" }, { 13, 5, 2, 10, "arc" },
-        { 9, 0, 2, 3 }, { 9, 17, 2, 3 }, { 0, 9, 3, 2 }, { 17, 9, 3, 2 },
-        { 0, 1, 4, 2, "faint", -45 }, { 16, 1, 4, 2, "faint", 45 },
-        { 0, 17, 4, 2, "faint", 45 }, { 16, 17, 4, 2, "faint", -45 },
-    },
     isOn = function() return Store.GetSetting("pressHighlight") == true end,
     setOn = function(v)
         Store.SetSetting("pressHighlight", v and true or nil)
@@ -627,10 +1218,6 @@ MOD.Register({
     name = "Tooltip IDs",
     desc = "Adds spell, item, icon and Cooldown Manager IDs to game tooltips.",
     moved = "from Settings",
-    glyph = {
-        { 2, 3, 16, 2, "arc" }, { 2, 15, 16, 2, "arc" }, { 2, 3, 2, 14, "arc" }, { 16, 3, 2, 14, "arc" },
-        { 6, 7, 8, 2 }, { 6, 11, 5, 2 },
-    },
     -- on until switched off: a fresh or unloaded SavedVariables file shows IDs
     isOn = function() return Store.GetSetting("tooltipIDs") ~= false end,
     setOn = function(v)
@@ -648,13 +1235,6 @@ MOD.Register({
     unavailable = "Spell ranks only exist on WoW Forever.",
     foreverOnly = true,
     moved = "from QOL",
-    glyph = function(box)
-        MOD.DrawGlyph(box, { { 3, 17, 14, 2 }, { 5, 10, 2, 6 }, { 9, 7, 2, 9 }, { 13, 10, 2, 6 } })
-        local up = AT.MakeChevron(box)
-        up:SetDir("up")
-        up:SetColor(COL.arc)
-        up:SetPoint("CENTER", box, "TOPLEFT", 17, -10)
-    end,
     available = function()
         local AR = NS.AutoRank
         return AR ~= nil and AR.Supported() == true
@@ -670,11 +1250,6 @@ MOD.Register({
     name = "Masque Skins",
     desc = "Your Masque skins on Arc Auras icons, aura icons included: pick one per icon group in Masque.",
     unavailable = "Needs the Masque addon.",
-    -- an icon in a skin's frame, its gloss along the top
-    glyph = {
-        { 2, 2, 16, 2, "arc" }, { 2, 16, 16, 2, "arc" }, { 2, 2, 2, 16, "arc" }, { 16, 2, 2, 16, "arc" },
-        { 6, 6, 8, 8, "dim" }, { 6, 6, 8, 2, "ink" },
-    },
     available = function() return NS.Skins ~= nil and NS.Skins.Lib() ~= nil end,
     -- on until switched off: with Masque installed, its skins are what the player wants
     isOn = function() return Store.GetSetting("masqueSkins") ~= false end,

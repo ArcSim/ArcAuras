@@ -132,7 +132,10 @@ function RP.Current(pt)
     if pt == RP.MSW then return AuraStacks(SPELL.msw) end
     if pt == RP.FRAGMENTS then
         if not (C_Spell and C_Spell.GetSpellCastCount) then return 0 end
-        return C_Spell.GetSpellCastCount(SPELL.soulCleave)
+        local n = C_Spell.GetSpellCastCount(SPELL.soulCleave)
+        -- a cast count is no quantity: where the game refuses it to a bar, unknown
+        if NS.SinkOK and not NS.SinkOK(n) then return nil end
+        return n
     end
     if pt == RP.DEVOURER then
         return AuraStacks(InVoidMeta() and SPELL.whispers or SPELL.darkHeart)

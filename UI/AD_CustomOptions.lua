@@ -1323,7 +1323,7 @@ function CO.RuleRows(pg, Rec, vis, owner, isBar, opts)
     end
     AT.Section(pg, nil, { visibleFn = vis })
     local add = AT.RowActions(pg, {
-        { label = "+ Add rule", w = 100,
+        { label = "+ Add rule", w = 100, go = true,
           onClick = function() Edit(function(E, r) E.AddRule(r) end) end },
     }, "left", function() return vis() and #Rules() < S.CUSTOM_MAX_RULES end)
     Stamp(add, "ruleAdd", "+ Add rule")
@@ -2116,17 +2116,8 @@ function CO.RuleSentences(pg, Rec, vis, owner)
     end
     -- + Add rule in the panel's add green: a green edge and words on no fill
     local addRow = AT.AddRow(pg, 32, function() return vis() and #Rules() < S.CUSTOM_MAX_RULES end)
-    local addB = AT.MakeSmallButton(addRow, "+ Add rule", 100)
+    local addB = AT.MakeGoButton(addRow, "+ Add rule", 100)
     addB:SetPoint("LEFT", 12, 0)
-    local function PaintAdd(hot)
-        local e = hot and CO.ADD_GREEN or CO.ADD_EDGE
-        addB:SetBackdropColor(COL.btn[1], COL.btn[2], COL.btn[3], hot and 1 or 0)
-        addB:SetBackdropBorderColor(e[1], e[2], e[3], 1)
-        addB.fs:SetTextColor(CO.ADD_GREEN[1], CO.ADD_GREEN[2], CO.ADD_GREEN[3])
-    end
-    PaintAdd(false)
-    addB:SetScript("OnEnter", function() PaintAdd(true) end)
-    addB:SetScript("OnLeave", function() PaintAdd(false) end)
     addB:SetScript("OnClick", function()
         AT.CloseDropdown()
         local r = Rec()

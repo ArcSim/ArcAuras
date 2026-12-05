@@ -267,7 +267,7 @@ end
 local function KBSlot(bar, i)
     local name = bar.button .. i
     local btn = _G[name]
-    if btn and btn.IsForbidden and btn:IsForbidden() then btn = nil end
+    if btn and btn.IsForbidden and Store.PlainBool(btn:IsForbidden(), true) then btn = nil end
     local slot = bar.start + i - 1
     local bindingAction = bar.binding .. i
     if btn then
@@ -278,7 +278,7 @@ local function KBSlot(bar, i)
     end
     local key = GetBindingKey(bindingAction)
     if not key and btn then key = GetBindingKey("CLICK " .. name .. ":LeftButton") end
-    local visible = (btn == nil) or (btn:IsVisible() == true)
+    local visible = (btn == nil) or Store.PlainBool(btn:IsVisible(), true)
     return slot, key, visible
 end
 
@@ -328,7 +328,7 @@ local ADDON_BUTTONS = {
 local addonButtons, addonButtonsBuilt = {}, false
 
 local function ForbiddenFrame(f)
-    return f.IsForbidden and f:IsForbidden() == true
+    return f.IsForbidden ~= nil and Store.PlainBool(f:IsForbidden(), true)
 end
 
 local function BuildAddonButtons()
@@ -384,7 +384,7 @@ local function KBWalkAddons()
     if not addonButtonsBuilt or #addonButtons == 0 then BuildAddonButtons() end
     for _, e in ipairs(addonButtons) do
         local btn = e.btn
-        if not ForbiddenFrame(btn) and btn:IsVisible() == true then
+        if not ForbiddenFrame(btn) and Store.PlainBool(btn:IsVisible(), true) then
             local slot = tonumber(rawget(btn, "action"))
             if slot and slot > 0 and HasAction and HasAction(slot) then
                 local txt = KBShort(AddonButtonKey(btn, e.name))
@@ -603,7 +603,7 @@ SlashCmdList.ADKEYS = function(msg)
                         n = n + 1
                         print(("  %s (addon, slot %d): %s [%d], key %s, %s"):format(
                             e.name, slot, nm or "?", id, tostring(AddonButtonKey(btn, e.name) or "none"),
-                            btn:IsVisible() and "visible" or "HIDDEN"))
+                            Store.PlainBool(btn:IsVisible(), true) and "visible" or "HIDDEN"))
                     end
                 end
             end
@@ -2098,6 +2098,8 @@ function Driver.Attach(rec, f)
         else
             Factory.SetState(f, rec, false)
         end
+        -- its triggers on an aura, over the look its driver set up
+        if NS.ExtAuraTrig then NS.ExtAuraTrig.Attach(rec, f) end
         return
     end
     local a = attached[rec.id]
@@ -2146,11 +2148,15 @@ function Driver.Attach(rec, f)
     if NS.AuraSounds then NS.AuraSounds.Attach(rec) end
     -- its totem or a set duration instead: our own button (Drivers\AD_DriverPhase.lua)
     if NS.DriverPhase then NS.DriverPhase.Attach(rec, f) end
+    -- its triggers on an aura, over the look its driver set up
+    if NS.ExtAuraTrig then NS.ExtAuraTrig.Attach(rec, f) end
 end
 
 function Driver.Detach(id)
     -- Every kind is released here. The aura driver parks its slots: engine
-    -- slots cannot be destroyed.
+    -- slots cannot be destroyed. An aura trigger's lanes park first: their
+    -- erasers must be off before the stage gives its picture back.
+    if NS.ExtAuraTrig then NS.ExtAuraTrig.Detach(id) end
     if NS.DriverAura then NS.DriverAura.Detach(id) end
     if NS.DriverPhase then NS.DriverPhase.Detach(id) end
     if NS.AuraSounds then NS.AuraSounds.Detach(id) end
@@ -2492,6 +2498,17 @@ function Driver.SpellState(owner)
     if not (w and w.kn and w.m ~= nil) then return false, false, false end
     local m, c = w.m, w.c
     return not m and not c, c and not m, m
+end
+
+-- Our own count of a spell icon's charges (a cast takes one, a recharge's end
+-- gives one back, full while none recharges), or nil while not known: where
+-- the game's count is secret and may not reach a bar, the looks follow this.
+function Driver.PlainCharges(id)
+    local a = id and attached[id]
+    if not (a and a.isCharge) then return nil end
+    local n = a.chg
+    if type(n) ~= "number" or (issecretvalue and issecretvalue(n)) then return nil end
+    return n
 end
 
 -- Whether a spell (its rank and override as a watch would read it) has charges.

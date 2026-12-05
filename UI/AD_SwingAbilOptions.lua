@@ -150,7 +150,7 @@ function Options.SwingAbilRows(pg, ctx, vis, owner)
         if box:HasFocus() then box:ClearFocus() end
         AT.LayoutPage(pg)
     end
-    local add = AT.MakeSmallButton(addRow, "Add", 56)
+    local add = AT.MakeGoButton(addRow, "Add", 56)
     add:SetPoint("LEFT", box, "RIGHT", 6, 0)
     add:SetScript("OnClick", function()
         AT.CloseDropdown()

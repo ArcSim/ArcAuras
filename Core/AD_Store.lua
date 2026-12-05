@@ -961,6 +961,8 @@ local function CleanWho(rec)
     if c.knownRank ~= true then c.knownRank = nil end
     -- Never load: kept, never shown, until it is switched off
     if c.never ~= true then c.never = nil end
+    -- the Custom Code rule's shape (Core\AD_CustomCode.lua)
+    if NS.CustomCode then NS.CustomCode.Clean(c) end
 end
 
 -- Normalize enforces the schema: drops dangling member ids, clamps typed fields
@@ -1259,6 +1261,12 @@ function Store.Normalize()
                 end
             end
             d.spellAlts = (#out > 0) and out or nil
+        end
+        if rec.type == "icon" and rec.kind == "spell" and type(rec.driver) == "table" then
+            Store.CleanTrackOpts(rec.driver)
+        end
+        if rec.type == "icon" and rec.kind ~= "aura" and type(rec.driver) == "table" then
+            Store.FoldAuraParts(rec)
         end
         -- a stance icon's pick is a whole positive spell ID or none
         if rec.type == "icon" and rec.kind == "stance" then
@@ -3090,6 +3098,13 @@ local function PlainNum(v)
     return type(v) == "number" and v or nil
 end
 
+-- A game frame's yes / no (IsShown, IsVisible, IsForbidden) can be secret in
+-- combat and a boolean test on it throws: a secret reads as `ifSecret`.
+function Store.PlainBool(v, ifSecret)
+    if issecretvalue and issecretvalue(v) then return ifSecret == true end
+    return v == true
+end
+
 -- ONE RESOLVE PER QUESTION. Every ID handed to the game goes through the
 -- entry point for its question, so no reader can drift onto an ID the others
 -- left (skill arcdisplay-drivers; tools\spell_resolve_audit.lua checks it):
@@ -3228,9 +3243,46 @@ end
 -- Auto rank (a spell followed by name to the rank you know): on by default
 -- on Forever, where ranks exist, so only off (false) is stored. A true saved
 -- before keeps working anywhere.
-function Store.AutoRankOn(d)
-    if type(d) ~= "table" or d.autoRank == false then return false end
-    return d.autoRank == true or NS.IsForever == true
+-- One spell's own Tracking settings on an icon with several spells
+-- (driver.spellOpts[sid]); a setting it does not hold is the icon's own field.
+Store.SPELL_OPT_FIELDS = { noOverride = "ignoreSpellOverride", learned = "onlyKnown", exact = "knownExact",
+    autoRank = "autoRank" }
+local function PerSpell(d, sid)
+    local t = type(d) == "table" and d.spellOpts
+    sid = tonumber(sid)
+    return (type(t) == "table" and sid) and t[sid] or nil
+end
+function Store.SpellOpt(d, sid, key)
+    if type(d) ~= "table" then return nil end
+    local p = PerSpell(d, sid)
+    if p and p[key] ~= nil then return p[key] end
+    return d[Store.SPELL_OPT_FIELDS[key]]
+end
+-- A one-spell icon writes its own field; with more spells, the spell's entry
+-- (cleared when it matches the icon's own).
+function Store.SetSpellOpt(d, sid, key, v)
+    if type(d) ~= "table" or not Store.SPELL_OPT_FIELDS[key] then return end
+    sid = tonumber(sid)
+    local field = Store.SPELL_OPT_FIELDS[key]
+    if not (sid and Store.HasSpellAlts(d)) then
+        d[field] = v
+        if sid and type(d.spellOpts) == "table" and d.spellOpts[sid] then d.spellOpts[sid][key] = nil end
+        return
+    end
+    d.spellOpts = type(d.spellOpts) == "table" and d.spellOpts or {}
+    local p = d.spellOpts[sid] or {}
+    -- an entry holds a plain on or off; auto rank is on unless off
+    local function On(x) if key == "autoRank" then return x ~= false end return x == true end
+    if On(v) == On(d[field]) then p[key] = nil else p[key] = On(v) end
+    d.spellOpts[sid] = next(p) and p or nil
+    if not next(d.spellOpts) then d.spellOpts = nil end
+end
+
+function Store.AutoRankOn(d, sid)
+    if type(d) ~= "table" then return false end
+    local v = Store.SpellOpt(d, sid, "autoRank")
+    if v == false then return false end
+    return v == true or NS.IsForever == true
 end
 
 -- Whether the book shows a spell; a replaced spell's slot is hidden. nil
@@ -3338,7 +3390,7 @@ function Store.RecordSpellID(d, sid)
     sid = sid or (d and Store.ShownSpell(d))
     -- a typed box can leave the number as text
     if type(sid) == "string" then sid = tonumber(sid) end
-    if d then return Store.TrackedSpellID(sid, Store.AutoRankOn(d), d.ignoreSpellOverride == true) end
+    if d then return Store.TrackedSpellID(sid, Store.AutoRankOn(d, sid), Store.SpellOpt(d, sid, "noOverride") == true) end
     return Store.TrackedSpellID(sid, NS.IsForever == true, false)
 end
 
@@ -3346,7 +3398,7 @@ end
 -- an override in effect: Shimmer for Blink), or nil. The bar and the game's
 -- current art show that form; the icon keeps the pinned spell's own.
 function Store.PinnedReplacedBy(d)
-    if type(d) ~= "table" or d.ignoreSpellOverride ~= true then return nil end
+    if type(d) ~= "table" or Store.SpellOpt(d, Store.ShownSpell(d), "noOverride") ~= true then return nil end
     local sid = Store.RecordSpellID(d)
     if not sid then return nil end
     local ov = OverrideOf(sid)
@@ -3434,6 +3486,131 @@ function Store.AuraIDList(d)
     add(d.spellID)
     if type(d.spellIDs) == "table" then
         for _, v in ipairs(d.spellIDs) do add(v) end
+    end
+    return out
+end
+
+-- One aura's own type, unit and caster on a spell icon's aura with several
+-- (overlay.per[id]); one it does not hold is the shape's own. Caster "any" is
+-- anyone, so it can differ from a shape cast by you.
+Store.AURA_OPT_KEYS = { auraType = true, unit = true, caster = true }
+local SHAPE_UNITS = { player = true, target = true, focus = true, pet = true,
+    party1 = true, party2 = true, party3 = true, party4 = true }
+local function BaseAuraOpt(d, key)
+    if key == "auraType" then return d.auraType == "debuff" and "debuff" or "buff" end
+    if key == "unit" then
+        if SHAPE_UNITS[d.unit] then return d.unit end
+        return (d.auraType == "debuff" and "target") or (d.auraType == "petbuff" and "pet") or "player"
+    end
+    local c = d.caster
+    if c == "mine" or c == "others" then return c end
+    return d.ownOnly and "mine" or "any"
+end
+function Store.AuraOpt(d, id, key)
+    if type(d) ~= "table" or not Store.AURA_OPT_KEYS[key] then return nil end
+    local p = type(d.per) == "table" and d.per[tonumber(id) or 0]
+    if p and p[key] ~= nil then return p[key] end
+    return BaseAuraOpt(d, key)
+end
+-- The first aura writes the shape itself (the icon's other readers follow it);
+-- a later one its own entry, cleared when it matches the shape's.
+function Store.SetAuraOpt(d, id, key, v)
+    if type(d) ~= "table" or not Store.AURA_OPT_KEYS[key] then return end
+    id = tonumber(id)
+    local ids = Store.AuraIDList(d)
+    if not id or id == ids[1] then
+        if key == "caster" then d.caster = (v ~= "any") and v or nil; d.ownOnly = nil
+        elseif key == "unit" then d.unit, d.unit2, d.units = v, nil, nil
+        else d.auraType = v end
+        return
+    end
+    d.per = type(d.per) == "table" and d.per or {}
+    local p = d.per[id] or {}
+    if v == BaseAuraOpt(d, key) then p[key] = nil else p[key] = v end
+    d.per[id] = next(p) and p or nil
+    if not next(d.per) then d.per = nil end
+end
+-- A cooldown icon's aura in parts (once per icon, overlay.partsV): the old
+-- "Only its glows" leaves the cooldown seen with no aura time, stacks or
+-- swipe; a hidden duration or stack text hides the aura's own the same way.
+-- Every look stays as it was.
+function Store.FoldAuraParts(rec)
+    local ov = rec.driver.overlay
+    if type(ov) ~= "table" or ov.partsV == 1 or type(rec.o) ~= "table" then return end
+    ov.partsV = 1
+    local R = function(s, k) return Store.Resolve(rec, s, k) end
+    if R("auraActive", "activeShows") == "glows" then
+        Store.SetOverride(rec, "auraActive", "overlayCover", false)
+        Store.SetOverride(rec, "text", "auraTime", false)
+        Store.SetOverride(rec, "text", "auraStacks", false)
+        Store.SetOverride(rec, "auraSwipe", "swipeShow", false)
+    else
+        if R("text", "durationText") == false then Store.SetOverride(rec, "text", "auraTime", false) end
+        if R("text", "stackText") == false then Store.SetOverride(rec, "text", "auraStacks", false) end
+    end
+    if rec.o and rec.o.auraActive and rec.o.auraActive.activeShows ~= nil then
+        Store.SetOverride(rec, "auraActive", "activeShows", nil)
+    end
+end
+
+-- A spell icon's per-spell and per-aura settings: only for spells and auras it
+-- still has, only known keys and values; none = no table.
+local AURA_OPT_OK = { auraType = { buff = true, debuff = true }, unit = SHAPE_UNITS,
+    caster = { any = true, mine = true, others = true } }
+function Store.CleanTrackOpts(d)
+    if type(d.spellOpts) == "table" then
+        local keep = {}
+        for _, id in ipairs(Store.SpellChoices(d)) do keep[id] = true end
+        local out = {}
+        for k, p in pairs(d.spellOpts) do
+            local id = tonumber(k)
+            if id and keep[id] and type(p) == "table" then
+                local q = {}
+                for key in pairs(Store.SPELL_OPT_FIELDS) do
+                    if type(p[key]) == "boolean" then q[key] = p[key] end
+                end
+                if next(q) then out[id] = q end
+            end
+        end
+        d.spellOpts = next(out) and out or nil
+    elseif d.spellOpts ~= nil then
+        d.spellOpts = nil
+    end
+    local ov = d.overlay
+    if type(ov) ~= "table" or ov.per == nil then return end
+    local ids = Store.AuraIDList(ov)
+    local keep = {}
+    for i = 2, #ids do keep[ids[i]] = true end
+    local out = {}
+    if type(ov.per) == "table" then
+        for k, p in pairs(ov.per) do
+            local id = tonumber(k)
+            if id and keep[id] and type(p) == "table" then
+                local q = {}
+                for key, ok in pairs(AURA_OPT_OK) do
+                    if ok[p[key]] then q[key] = p[key] end
+                end
+                if next(q) then out[id] = q end
+            end
+        end
+    end
+    ov.per = next(out) and out or nil
+end
+
+-- The auras by their type, unit and caster, in list order: one group unless
+-- some aura holds its own. { unit, harmful, caster, ids }
+function Store.AuraGroups(d)
+    local out, byKey = {}, {}
+    for _, id in ipairs(Store.AuraIDList(d)) do
+        local u, t, c = Store.AuraOpt(d, id, "unit"), Store.AuraOpt(d, id, "auraType"), Store.AuraOpt(d, id, "caster")
+        local key = u .. ":" .. t .. ":" .. c
+        local g = byKey[key]
+        if not g then
+            g = { unit = u, harmful = t == "debuff", caster = c, ids = {} }
+            byKey[key] = g
+            out[#out + 1] = g
+        end
+        g.ids[#g.ids + 1] = id
     end
     return out
 end
@@ -3756,7 +3933,23 @@ end
 -- learned, else true or nil (off, or no answer, which never gates).
 function Store.LearnedGate(rec)
     local d = rec and rec.driver
-    if not (d and d.onlyKnown == true) then return nil end
+    if not d then return nil end
+    -- a spell icon with spells of their own settings: loaded while any of them
+    -- counts (one not set to wait, or one you know)
+    if rec.kind == "spell" and type(d.spellOpts) == "table" and Store.HasSpellAlts(d) then
+        local gated, ok = false, false
+        for _, id in ipairs(Store.SpellChoices(d)) do
+            if Store.SpellOpt(d, id, "learned") == true then
+                gated = true
+                if Store.KnowsSpell(id, Store.SpellOpt(d, id, "exact") == true) ~= false then ok = true end
+            else
+                ok = true
+            end
+        end
+        if not gated then return nil end
+        return ok
+    end
+    if d.onlyKnown ~= true then return nil end
     if rec.kind == "aura" and d.cdmID then
         -- a Cooldown Manager aura: learned as the Cooldown Manager answers it, since
         -- the aura's own id is often no spell you learn (a proc's buff)
@@ -4045,6 +4238,19 @@ function Store.ToggleRole(rec, role)
         if not set[r] then full = false end
     end
     rec.c.roles = (not full) and set or nil
+    Store.Dirty("load")
+end
+
+-- Back to any role / any hero tree: the Load Conditions tab's remove.
+function Store.ClearRoles(rec)
+    if not (rec and rec.c.roles) then return end
+    rec.c.roles = nil
+    Store.Dirty("load")
+end
+
+function Store.ClearHeroes(rec)
+    if not (rec and rec.c.heroes) then return end
+    rec.c.heroes = nil
     Store.Dirty("load")
 end
 
@@ -7032,6 +7238,8 @@ end
 -- A character list names the maker's characters: never anyone else's.
 local function DropPersonal(rec)
     if type(rec.c) == "table" then rec.c.chars = nil end
+    -- someone else's code arrives off, until its new owner reads it and turns it on
+    if type(rec.c) == "table" and type(rec.c.code) == "table" then rec.c.code.armed = nil end
     -- a wheel's key is its maker's own binding
     rec.wheelKey = nil
     -- the pack items its player deleted are theirs to keep out
@@ -7459,7 +7667,7 @@ local PART_OF_SECTION = {
         predict = "appearance",
         range = "appearance", regen = "appearance", resource = "appearance", segments = "appearance",
         stacklook = "appearance",
-        size = "position",
+        size = "position", states = "showhide",
         stackcolors = "appearance", texlook = "appearance", texstate = "showhide", pictext = "text",
         text = "text", textel = "text",
         thresholds = "appearance", ticks = "appearance", wheel = "appearance" },

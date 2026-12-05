@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 16001
+## Interface: 120100, 120105, 120200, 16001
 ## Title: |cff3fc9f2Arc|r Auras
 ## Notes: Icons, icon groups and bars for your cooldowns, auras and resources, all set up from one panel. /arcauras or /arcui2
 ## Notes-deDE: Symbole, Symbolgruppen und Balken für deine Abklingzeiten, Auren und Ressourcen, alles in einem Fenster eingerichtet. /arcauras oder /arcui2
@@ -7,7 +7,7 @@
 ## Notes-zhCN: 为你的技能冷却、光环和资源提供图标、图标组和状态条，全部在一个面板中设置。/arcauras 或 /arcui2
 ## Notes-zhTW: 為你的技能冷卻、光環和資源提供圖示、圖示群組和量條，全部在一個面板中設定。/arcauras 或 /arcui2
 ## Author: Arc
-## Version: 3.4.0.b
+## Version: 3.4.1
 ## IconTexture: Interface\AddOns\ArcAuras\Textures\ArcAuras_Icon_256
 ## SavedVariables: ArcAurasDB
 ## OptionalDeps: ArcUI, Masque
@@ -52,6 +52,7 @@ Core\AD_TextAnchor.lua
 Core\AD_TextDrag.lua
 Core\AD_Conditions.lua
 Core\AD_LoadRules.lua
+Core\AD_CustomCode.lua
 Core\AD_OwnLooks.lua
 Core\AD_SpellCatalog.lua
 Core\AD_BarSkins.lua
@@ -68,6 +69,7 @@ QOL\AD_GearList.lua
 QOL\AD_GearTracker.lua
 Core\AD_Skins.lua
 Core\AD_Factory.lua
+Core\AD_ExtTriggers.lua
 Core\AD_StateFx.lua
 Core\AD_PressHighlight.lua
 Modules\AD_Pings.lua
@@ -92,6 +94,7 @@ Drivers\AD_AuraSounds.lua
 Drivers\AD_DriverAuraGroups.lua
 Drivers\AD_DriverGroupBuff.lua
 Drivers\AD_TotemRange.lua
+Drivers\AD_ExtAuraTrig.lua
 Drivers\AD_TotemButton.lua
 Bars\AD_Bars.lua
 Bars\AD_ResourcePowers.lua
@@ -108,6 +111,7 @@ Bars\AD_ManaRegen.lua
 Bars\AD_BarGlow.lua
 Bars\AD_BarTint.lua
 Bars\AD_ResColors.lua
+Bars\AD_BarTriggers.lua
 Bars\AD_Castbar.lua
 Bars\AD_EnchantBar.lua
 Bars\AD_RangeBar.lua
@@ -153,6 +157,7 @@ UI\AD_DefaultsOptions.lua
 UI\AD_ThemeOptions.lua
 UI\AD_LayoutFollow.lua
 UI\AD_Modules.lua
+UI\AD_ModulesNav.lua
 UI\AD_GearValueOptions.lua
 UI\AD_GearListWindow.lua
 UI\AD_PingsOptions.lua
@@ -164,6 +169,8 @@ UI\AD_AutoLogOptions.lua
 UI\AD_BarRestoreOptions.lua [ExcludeLoadGameType standard]
 UI\AD_EditorTabs.lua
 UI\AD_EffectsTab.lua
+UI\AD_ExtTriggersUI.lua
+UI\AD_TrackList.lua
 UI\AD_CombinedTriggers.lua
 UI\AD_CopyTrigger.lua
 UI\AD_BarEffects.lua
@@ -190,6 +197,7 @@ UI\AD_CustomOptions.lua
 UI\AD_SwingColorOptions.lua
 UI\AD_SwingAbilOptions.lua
 UI\AD_BarGlowOptions.lua
+UI\AD_BarTriggersUI.lua
 UI\AD_CastSpellOptions.lua
 UI\AD_ResColorOptions.lua
 UI\AD_UnitAuraOptions.lua
@@ -206,6 +214,7 @@ UI\AD_RetailWho.lua
 UI\AD_TalentPickerRetail.lua
 UI\AD_SpecialOptions.lua
 UI\AD_LoadRulesOptions.lua
+UI\AD_LoadTab.lua
 UI\AD_ProcsPick.lua
 UI\AD_CDMBarOptions.lua
 UI\AD_TotemBarOptions.lua

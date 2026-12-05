@@ -1,5 +1,29 @@
 # Arc Auras
 
+## 3.4.1
+
+Triggers on any spell or aura, a rebuilt Tracking tab for cooldown icons, a new Modules page, a cleaner Load Conditions tab, and prepared for patch 12.2.
+
+### New Features
+
+- **Spell and aura triggers** - An item's Effects tab can now glow, grey out, tint, fade or play a sound when another spell is ready or on cooldown, or when any aura is up or missing, and bars get them too.
+- **While** - A While trigger changes an item's look while a condition holds, such as in combat or mounted; your Fade when rules moved into it and look the same.
+- **Custom Code** - Load Conditions can run your own Lua to decide when an item shows, and imported code arrives switched off.
+- **Aura parts** - An aura on a cooldown icon shows its time, stacks, swipe and glow as separate effects, so it can show just the buff's stacks over the cooldown.
+- **Modules page** - The sidebar switches between your layouts and your modules, and every module sits on one page split into Enabled and Disabled.
+- **Pin a module** - A pinned module stays one click away in the sidebar and in the game's addon menu.
+
+### Improvements
+
+- **Patch 12.2** - Charge looks, charge bars, the Vengeance soul fragments bar, the incoming mana glow, the Cooldown Manager Bar and anything pinned to a Cooldown Manager icon are ready for patch 12.2's new rules.
+- **Tracking tab** - A cooldown icon's spells and its aura are now two short lists, each with one field to add by name or ID.
+- **An aura's own unit** - Each aura on a cooldown icon can have its own type, unit and caster, so one icon can show your buff or a debuff on your target.
+- **Charges and stacks apart** - Adding an aura to a charge spell gives the charge count its own spot, clear of the aura's stacks.
+- **Load Conditions tab** - It now reads as one sentence on top and lists only the rules in use; add more from its menus.
+- **Module icons** - Every module wears its own icon, and modules that also come as their own addon wear that addon's logo.
+- **Modules as their own addon** - When Kick Assist or Arc Pings runs as its own addon, its module says so and opens that addon's options.
+- **Green add buttons** - Add, New and Create buttons are green across the options window, and the Add window's Create sits at the bottom right.
+
 ## 3.4.0
 
 An Aura Bar Group that packs your aura bars, layouts in the order you choose, and bar fixes.

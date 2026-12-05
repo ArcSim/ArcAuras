@@ -30,6 +30,8 @@ loader:SetScript("OnEvent", function(self, event, arg1)
         if NS.DriverAuraRows and NS.DriverAuraRows.PreBuild then
             NS.DriverAuraRows.PreBuild()
         end
+        -- icons' triggers on an aura: their game buttons, parked
+        if NS.ExtAuraTrig and NS.ExtAuraTrig.PreBuild then NS.ExtAuraTrig.PreBuild() end
         self:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         -- On Forever the client can assign the saved variables global after

@@ -897,6 +897,8 @@ local function WhenOK(rec)
     if not SetHolds(rec) then return false end
     -- level and zone (Core\AD_LoadRules.lua)
     if NS.LoadRules and not NS.LoadRules.Holds(rec) then return false end
+    -- the player's own code (Core\AD_CustomCode.lua)
+    if NS.CustomCode and not NS.CustomCode.Holds(rec) then return false end
     return true
 end
 
@@ -920,8 +922,12 @@ local function FadeTarget(rec)
     if SetHas(c.showWhen) then full = SetMatch(c.showWhen, c.showWhenAll == true) end
     if full and not RangeHolds(rec) then full = false end
     if full and SetHas(c.fadeWhen) and SetMatch(c.fadeWhen, c.fadeWhenAll == true) then full = false end
-    if full then return 1 end
-    return FadeValue(c, "fadeAlpha")
+    local target = full and 1 or FadeValue(c, "fadeAlpha")
+    -- an item's While triggers fade it the same way (Core\AD_ExtTriggers.lua): the lower wins
+    local XT = NS.ExtTriggers
+    local w = XT and XT.WhileAlpha and XT.WhileAlpha(rec)
+    if w ~= nil and w < target then target = w end
+    return target
 end
 
 local function EditMode()
@@ -1237,6 +1243,8 @@ function Conditions.Pass()
     wipe(rangeUse)
     setUse = false
     if NS.LoadRules then NS.LoadRules.BeginPass() end
+    local CC = NS.CustomCode
+    if CC then CC.BeginPass() end
     local flipped = false
     for _, recType in ipairs(subjectOrder) do
         subjects[recType].each(function(id)
@@ -1244,6 +1252,14 @@ function Conditions.Pass()
             if rec and rec.c then
                 if Evaluate(rec, now, edit) and rec.type == "icon" then flipped = true end
                 CollectKeys(rec.c)
+                -- its While triggers' keys arm their events too
+                local XT = NS.ExtTriggers
+                if XT and XT.WhileKeys then
+                    for key in pairs(XT.WhileKeys(rec)) do
+                        if Live(key) then inUse[key] = true end
+                    end
+                end
+                if CC then CC.Collect(rec) end
             end
         end)
     end
@@ -1264,6 +1280,7 @@ function Conditions.Pass()
     end
     Arm()
     if NS.LoadRules then NS.LoadRules.Arm() end
+    if CC then CC.Arm() end
     Kick()
     -- An icon that went inert or came back leaves or retakes its dynamic
     -- cell; the engine re-places only its dynamic groups.
@@ -1443,6 +1460,13 @@ function Conditions.ToggleFaction(rec, fac)
     Store.Dirty("load", rec.id)
 end
 
+-- Back to every faction.
+function Conditions.ClearFactions(rec)
+    if not (rec and rec.c.factions) then return end
+    rec.c.factions = nil
+    Store.Dirty("load", rec.id)
+end
+
 -- "in", "out", or nil for no target range rule.
 function Conditions.SetRangeMode(rec, mode)
     if not rec then return end
@@ -1530,6 +1554,8 @@ function Conditions.Normalize(rec)
         c.setPieces = n and math.max(1, math.min(SET_SLOTS, math.floor(n))) or nil
     end
     if NS.LoadRules then NS.LoadRules.Normalize(c) end
+    -- an item's Fade when becomes a While trigger (Core\AD_ExtTriggers.lua)
+    if NS.ExtTriggers and NS.ExtTriggers.FoldFade then NS.ExtTriggers.FoldFade(rec) end
     -- An empty faction set is legal: it means "nowhere", like classes.
     if c.factions ~= nil then
         if type(c.factions) ~= "table" then

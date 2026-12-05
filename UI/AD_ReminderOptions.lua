@@ -267,9 +267,8 @@ function Options.ReminderGroupRows(pg, ctx, tabFn, kit)
         if g and R and not R.Test(g) then RP.Flash(test, "Add one first") end
     end)
     AT.Tooltip(test, "Test Alert", "Plays the first reminder once, with this group's look and sound.")
-    local add = AT.MakeSmallButton(act, "+ Add Reminder", 110)
+    local add = AT.MakeGoButton(act, "+ Add Reminder", 110)
     add:SetPoint("LEFT", test, "RIGHT", 8, 0)
-    add.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     add:SetScript("OnClick", function()
         AT.CloseDropdown()
         local g = G()
@@ -454,7 +453,7 @@ function Options.ReminderGroupRows(pg, ctx, tabFn, kit)
             function() return RP[key] or "" end,
             function(v) RP[key] = v end,
             remVis, desc, hint, true)
-        local b = AT.MakeSmallButton(row, "Add", 52)
+        local b = AT.MakeGoButton(row, "Add", 52)
         b:SetPoint("LEFT", row._colCtrl, "RIGHT", 6, 0)
         b:SetScript("OnClick", function()
             AT.CloseDropdown()
@@ -483,7 +482,7 @@ function Options.ReminderGroupRows(pg, ctx, tabFn, kit)
         function(v) RP.addHand = v end,
         function() return Options.EnchantHandItems() end,
         remVis)
-    local encAdd = AT.MakeSmallButton(encRow, "Add", 52)
+    local encAdd = AT.MakeGoButton(encRow, "Add", 52)
     encAdd:SetPoint("LEFT", encRow._colCtrl, "RIGHT", 6, 0)
     encAdd:SetScript("OnClick", function()
         AT.CloseDropdown()
@@ -1070,7 +1069,7 @@ function RP.Build(kit)
     end
     AT.Section(pg, nil, { visibleFn = addVis })
     AT.RowActions(pg, {
-        { label = "+ Add Trigger", w = 110, onClick = function()
+        { label = "+ Add Trigger", w = 110, go = true, onClick = function()
             local r, R = Rec(), NS.Reminders
             if r and R then R.AddTrigger(r) end
             AT.LayoutPage(pg)

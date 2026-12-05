@@ -635,7 +635,7 @@ function P.ScaleRow(sp, vis)
     local dd = row._colCtrl
     dd:SetWidth(P.SCALE_DD_W)
     AT.Tooltip(dd, "Scale", "The scale to look at and change. What tooltips show is ticked above.")
-    local new = AT.MakeSmallButton(row, "New scale", 80)
+    local new = AT.MakeGoButton(row, "New scale", 80)
     new:SetPoint("LEFT", dd, "RIGHT", 8, 0)
     new:SetScript("OnClick", function()
         AT.CloseDropdown()

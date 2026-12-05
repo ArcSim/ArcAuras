@@ -692,6 +692,12 @@ Anchor.RaiseOver = RaiseOver
 -- should fall back to its own free placement.
 function Anchor.Apply(rec, frame)
     if not (rec and frame) then return false end
+    -- a pin on a Cooldown Manager icon holds where it is while the game locks
+    -- its icons (12.2: cooldowns or auras secret); it looks again after
+    if Anchor.IsEnabled(rec) and R(rec, "anchorTargetKind") == "cdm" then
+        local SA = NS.SpellAnchor
+        if SA and SA.Hold and SA.Hold() then return true end
+    end
     -- a nameplate or the cursor never matches a size
     if Anchor.IsEnabled(rec) and IsPlateKind(rec) then
         UnpinMouse(frame)

@@ -22,14 +22,16 @@ GV.CACHE_CAP = 32
 -- The stats a scale can weigh, per game, in the order the page lists them.
 -- pct = weighed per 1%: Forever items give hit, crit and haste as rating the
 -- client turns into a percent at the player's level (rating index, rating a 1%
--- when the client cannot say).
+-- when the client cannot say). speed = a main-hand or two-hand weapon's speed,
+-- per 1.0 s: a slow weapon's bigger hits are worth more than its DPS says.
 GV.STATS = {
     forever = {
         { "str", "Strength" }, { "agi", "Agility" }, { "sta", "Stamina" }, { "int", "Intellect" },
         { "spi", "Spirit" }, { "ap", "Attack Power" }, { "sp", "Spell Power" },
         { "nature", "Nature spell power" }, { "fire", "Fire spell power" }, { "mp5", "MP5" },
         { "hit", "1% hit", pct = { 6, 10 } }, { "crit", "1% crit", pct = { 9, 14 } },
-        { "haste", "1% haste", pct = { 18, 10 } }, { "dps", "Weapon DPS" }, { "pen", "Spell penetration" },
+        { "haste", "1% haste", pct = { 18, 10 } }, { "dps", "Weapon DPS" }, { "speed", "Weapon speed" },
+        { "pen", "Spell penetration" },
     },
     retail = {
         { "str", "Strength" }, { "agi", "Agility" }, { "int", "Intellect" }, { "sta", "Stamina" },
@@ -85,7 +87,11 @@ GV.EQUIP = {
         { "pen", "^your spells pierce (%d+)" },
         { "pen", "^increases spell piercing by (%d+)" },
     },
+    -- a weapon's speed: the damage line's right text
+    speed = "^speed (%d+%.?%d*)",
 }
+-- the weapons whose speed counts: those that go in the main hand
+GV.SPEED_LOCS = { INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true, INVTYPE_2HWEAPON = true }
 -- a client language missing here values gear by the stat call alone
 GV.EQUIP_BY_LOCALE = { enUS = GV.EQUIP, enGB = GV.EQUIP }
 
@@ -537,9 +543,22 @@ function GV.FromLines(lines)
     return out
 end
 
+-- A weapon's speed from its lines (the stat call has none); nil when unread.
+function GV.SpeedOf(lines)
+    local E = GV.EquipWords()
+    if not (E and E.speed) or type(lines) ~= "table" or Secret(lines) then return nil end
+    for _, line in ipairs(lines) do
+        local t = type(line) == "table" and line.rightText or nil
+        if Secret(t) then return nil end
+        local n = type(t) == "string" and tonumber(Plain(t):match(E.speed))
+        if n and n > 0 then return n end
+    end
+    return nil
+end
+
 -- An item's stats: the stat call, then the equip lines, the larger of the two
--- for each stat, so a bonus both report counts once. Returns the stats and
--- whether anything was read at all.
+-- for each stat, so a bonus both report counts once; a main-hand weapon's speed
+-- where this game weighs it. Returns the stats and whether anything was read at all.
 function GV.ItemStats(link, lines)
     local out, any = {}, false
     if Secret(link) or type(link) ~= "string" then return out, false end
@@ -561,6 +580,10 @@ function GV.ItemStats(link, lines)
             if v > (out[s] or 0) then out[s] = v end
         end
     end
+    if GV.StatInfo("speed") and GV.SPEED_LOCS[GV.EquipLoc(link) or ""] then
+        local speed = GV.SpeedOf(lines)
+        if speed then out.speed, any = speed, true end
+    end
     return out, any
 end
 
@@ -577,13 +600,19 @@ function GV.Amount(key, n, cr)
 end
 
 -- An item's worth to a scale: each stat x its weight; dpsShare scales weapon
--- damage (an off hand hits for half).
+-- damage (an off hand hits for half), and a weapon's speed counts only in the
+-- main hand (dpsShare 1).
 function GV.Worth(stats, scale, dpsShare)
     local v, w = 0, scale.w or {}
+    local share = dpsShare or 1
     for k, n in pairs(stats) do
         local each = w[k]
         if each and type(n) == "number" then
-            if k == "dps" then n = n * (dpsShare or 1) end
+            if k == "dps" then
+                n = n * share
+            elseif k == "speed" and share < 1 then
+                n = 0
+            end
             v = v + GV.Amount(k, n) * each
         end
     end
@@ -1310,7 +1339,7 @@ end
 GV.SHARE_NAMES = {
     forever = { str = "Strength", agi = "Agility", sta = "Stamina", int = "Intellect", spi = "Spirit", ap = "Ap",
         sp = "SpellDamage", nature = "NatureDamage", fire = "FireDamage", mp5 = "Mp5", hit = "HitRating",
-        crit = "CritRating", haste = "HasteRating", dps = "MeleeDps", pen = "SpellPenetration" },
+        crit = "CritRating", haste = "HasteRating", dps = "MeleeDps", speed = "Speed", pen = "SpellPenetration" },
     retail = { str = "Strength", agi = "Agility", int = "Intellect", sta = "Stamina", crit = "CritRating",
         haste = "HasteRating", mastery = "MasteryRating", vers = "Versatility", dps = "MeleeDps" },
 }
@@ -1339,7 +1368,8 @@ GV.RATE_SHARE = { spi = "RegenSpirit", int = "RegenIntellect" }
 -- weight wins, the class's own).
 GV.SHARE_ALIASES = {
     forever = { naturespelldamage = "nature", firespelldamage = "fire", spellhitrating = "hit",
-        spellcritrating = "crit", spellhasterating = "haste", spellpen = "pen" },
+        spellcritrating = "crit", spellhasterating = "haste", spellpen = "pen",
+        mainhandspeed = "speed", twohandspeed = "speed" },
 }
 
 -- A scale and its goals: one package.

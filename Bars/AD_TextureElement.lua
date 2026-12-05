@@ -1386,6 +1386,7 @@ function TP.FeedCooldown(e)
     local chDur = isCharge and C_Spell.GetSpellChargeDuration and C_Spell.GetSpellChargeDuration(sid, true) or nil
     NS.Shadows.Feed(e.tpCharge, chDur, sid, "charge")
     e.tpMainDur, e.tpChargeDur, e.tpIsCharge = main, chDur, isCharge
+    e.tpMaxCharges = isCharge and maxC or nil
     -- the charges now, only ever fed to a bar (secret in instances)
     e.tpChargesNow = isCharge and ch.currentCharges or nil
     local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
@@ -1447,8 +1448,26 @@ end
 -- A cooldown's count now: its charges (maybe secret), or 1 ready / 0 not
 -- for a spell without charges.
 function TP.ChargeCount(e)
-    if e.tpIsCharge == true then return e.tpChargesNow or 0 end
+    if e.tpIsCharge == true then
+        local n = e.tpChargesNow
+        if n == nil then return 0 end
+        if not NS.SinkOK or NS.SinkOK(n) then return n end
+        return TP.PlainCharges(e)
+    end
     return (e.tpCD ~= nil and NS.Shadows.Shown(e.tpCD)) and 0 or 1
+end
+
+-- Where the game refuses its secret count to a bar: what the cooldowns say
+-- plainly (none recharging = full, the spell on cooldown = none, one of two
+-- recharging = one); nil when that does not settle it.
+function TP.PlainCharges(e)
+    local mx = e.tpMaxCharges
+    if type(mx) ~= "number" or IsSecret(mx) then return nil end
+    local c = e.tpCharge ~= nil and NS.Shadows.Shown(e.tpCharge)
+    if not c then return mx end
+    if e.tpCD ~= nil and NS.Shadows.Shown(e.tpCD) then return 0 end
+    if mx == 2 then return 1 end
+    return nil
 end
 
 -- A cooldown at a charge count: a hidden bar of our own, 0 .. M, fed the
@@ -1473,7 +1492,8 @@ function TP.CountGate(e, W, H, edit)
     cb:SetPoint("TOPLEFT", e.tpPicFrame, "TOPLEFT", 0, 1)
     cb:SetSize(M * TP.Step(W), H + 2)
     cb:SetMinMaxValues(0, M)
-    cb:SetValue(TP.ChargeCount(e))
+    local n = TP.ChargeCount(e)
+    if n ~= nil then cb:SetValue(n) end
     cb:Show()
     local fill = cb:GetStatusBarTexture()
     return function(owner) return TP.WindowMask(owner, "c", fill, lo, hi, W, M) end

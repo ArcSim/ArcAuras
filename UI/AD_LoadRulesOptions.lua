@@ -38,11 +38,12 @@ function Options.LoadRuleText(r)
     return table.concat(parts, " ")
 end
 
-function Options.LoadRuleRows(pg, ctx, tabVisible, uiStore, owner)
+-- bare: no section strip, the rows go under the Load Conditions rule that opened them
+function Options.LoadRuleRows(pg, ctx, tabVisible, uiStore, owner, bare)
     local AT, COL, LR = NS.AT, NS.AT.COL, NS.LoadRules
     if not LR then return end
     local vis = function() return tabVisible() and ctx() ~= nil end
-    AT.Section(pg, "Level and Zone", { collapsible = true, store = uiStore, visibleFn = vis })
+    if not bare then AT.Section(pg, "Level and Zone", { collapsible = true, store = uiStore, visibleFn = vis }) end
     do
         local row = AT.AddRow(pg, 24, vis)
         local fs = row:CreateFontString(nil, "OVERLAY")
@@ -147,5 +148,5 @@ function Options.LoadRuleRows(pg, ctx, tabVisible, uiStore, owner)
             fs:SetText(e and LR.EntryName(e) or "")
         end
     end
-    AT.Section(pg, nil)
+    if not bare then AT.Section(pg, nil) end
 end

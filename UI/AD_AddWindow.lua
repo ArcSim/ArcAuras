@@ -895,12 +895,14 @@ function AW.BuildFoot()
     rule:SetPoint("TOPLEFT", 0, 0)
     rule:SetPoint("TOPRIGHT", 0, 0)
     rule:SetHeight(1)
-    local create = AT.MakeSmallButton(foot, "Create", 94)
+    -- one line read right to left: Create (green, where the eye ends), Cancel,
+    -- then where it goes
+    local create = AT.MakeGoButton(foot, "Create", 94)
     create:SetHeight(26)
-    create:SetPoint("LEFT", 12, 0)
+    create:SetPoint("RIGHT", -12, 0)
     local cancel = AT.MakeSmallButton(foot, "Cancel", 72)
     cancel:SetHeight(26)
-    cancel:SetPoint("LEFT", create, "RIGHT", 6, 0)
+    cancel:SetPoint("RIGHT", create, "LEFT", -8, 0)
     cancel:SetScript("OnClick", function() win:Hide() end)
     local st = AW.st
     local dd = AT.MakeDropdown(win, foot, 222, AW.hooks.destItems,
@@ -908,12 +910,19 @@ function AW.BuildFoot()
         function(v) st.destGroupId = (v ~= 0) and v or nil end,
         function() AT.LayoutPage(AW.pg) end)
     dd:SetHeight(24)
-    dd:SetPoint("RIGHT", -12, 0)
+    dd:SetPoint("RIGHT", cancel, "LEFT", -20, 0)
     local label = NewFS(foot, 12, COL.ink)
     label:SetPoint("RIGHT", dd, "LEFT", -8, 0)
     label:SetText(Tr("Add to"))
     foot._create, foot._cancel, foot._dd, foot._label = create, cancel, dd, label
     AW.foot = foot
+    AW.PaintCreate(false)
+end
+
+-- Create: the theme's green while it will work, quiet while it cannot.
+function AW.PaintCreate(on)
+    local b = AW.foot and AW.foot._create
+    if b then AT.PaintGo(b, on) end
 end
 
 function AW.ClassItems()

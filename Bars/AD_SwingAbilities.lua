@@ -467,7 +467,8 @@ local function PaintSlot(L, i, a, sStart, sDur, now)
         local m, c = S.rulers[k + 1], S.curves[k + 1]
         local lo, hi = k * sDur - e, (k + 1) * sDur - e
         m.bar:SetMinMaxValues(lo, hi)
-        m.bar:SetValue(R)
+        -- a client with the tag rule refuses this secret: the marker holds
+        if not NS.SinkOK or NS.SinkOK(R) then m.bar:SetValue(R) end
         Paint(L, m, a.icon, k == 0 and L.col.now or L.col.later, (k > 0 and L.badgeOn) and ("+" .. k) or nil)
         SetWindow(c, lo, hi)
         m:SetAlpha(dur:EvaluateRemainingDuration(c))

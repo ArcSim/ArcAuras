@@ -148,6 +148,16 @@ local function WolfWindowOpen()
     end)
 end
 
+-- From 12.2 the Cooldown Manager's frames refuse addon code while auras are
+-- secret: asked first, as the aura driver asks its buttons (the path then
+-- counts nothing until they open).
+local function Open(f)
+    if type(f) ~= "table" then return false end
+    local can = f.CanBeAccessedInContext
+    if type(can) ~= "function" then return true end
+    return can(f) ~= false
+end
+
 -- Which callback fires is the signal: Blizzard calls OnAuraInstanceInfoSet
 -- only when its own compare saw a different instance; OnUnitAuraAddedEvent
 -- fires on every active frame for any added batch and only resyncs here.
@@ -156,7 +166,7 @@ local function HookDWFrame(frame)
     frame._arcSpecialDWHooked = true
 
     hooksecurefunc(frame, "OnAuraInstanceInfoSet", function(self)
-        if self ~= dwCDMFrame then return end
+        if self ~= dwCDMFrame or not Open(self) then return end
         local instID = self.auraInstanceID
         if not instID then return end
         local same = SameAuraID(instID, dwLastAuraInstID)
@@ -169,14 +179,14 @@ local function HookDWFrame(frame)
     end)
 
     hooksecurefunc(frame, "OnAuraInstanceInfoCleared", function(self)
-        if self ~= dwCDMFrame then return end
+        if self ~= dwCDMFrame or not Open(self) then return end
         dwAuraActive = false
         dwLastClearedAt = GetTime()
         -- the last id stays: a flap is a clear then a set of the same instance
     end)
 
     hooksecurefunc(frame, "OnUnitAuraAddedEvent", function(self)
-        if self ~= dwCDMFrame then return end
+        if self ~= dwCDMFrame or not Open(self) then return end
         local instID = self.auraInstanceID
         if not instID then return end
         if dwAuraActive then return end
@@ -185,7 +195,7 @@ local function HookDWFrame(frame)
     end)
 
     hooksecurefunc(frame, "OnUnitAuraUpdatedEvent", function(self)
-        if self ~= dwCDMFrame then return end
+        if self ~= dwCDMFrame or not Open(self) then return end
         local instID = self.auraInstanceID
         if not instID then return end
         if not dwAuraActive then
@@ -208,7 +218,7 @@ local function FindDWCDMFrame()
         local viewer = _G[viewerName]
         if viewer and viewer.itemFramePool then
             for frame in viewer.itemFramePool:EnumerateActive() do
-                if frame.cooldownID == DW_CDM_ID then return frame end
+                if Open(frame) and frame.cooldownID == DW_CDM_ID then return frame end
             end
         end
     end
@@ -216,7 +226,7 @@ local function FindDWCDMFrame()
 end
 
 local function RehookDWCDMFrame()
-    if dwCDMFrame and dwCDMFrame.cooldownID ~= DW_CDM_ID then
+    if dwCDMFrame and Open(dwCDMFrame) and dwCDMFrame.cooldownID ~= DW_CDM_ID then
         dwCDMFrame = nil
     end
     local frame = FindDWCDMFrame()
@@ -225,7 +235,7 @@ local function RehookDWCDMFrame()
             dwCDMFrame = frame
             frame._arcSpecialDWHooked = nil
             -- a rebind is not a gain: resync the state without counting
-            dwAuraActive = frame.auraInstanceID ~= nil
+            dwAuraActive = Open(frame) and frame.auraInstanceID ~= nil
         end
         HookDWFrame(frame)
     end
@@ -372,7 +382,8 @@ local function Read(drv)
         chance = SP.DeckChance(DECK_SIZE, DECK_PROCS, pos, dwDeckProcs, spend),
         viol = dwViolations, deck = dwDeckNumber,
         -- on the Cooldown Manager path with no Doom Winds icon bound, no proc counts
-        cdmWarn = dwEnabled and not wolfMode and not (dwCDMFrame ~= nil and dwCDMFrame.cooldownID == DW_CDM_ID),
+        cdmWarn = dwEnabled and not wolfMode and not (dwCDMFrame ~= nil
+            and (not Open(dwCDMFrame) or dwCDMFrame.cooldownID == DW_CDM_ID)),
     }
 end
 
@@ -385,7 +396,7 @@ local function Reset()
     dwGainCount = 0
     dwSnapTotal = 0
     dwLastAuraInstID = nil
-    dwAuraActive = dwCDMFrame ~= nil and dwCDMFrame.auraInstanceID ~= nil
+    dwAuraActive = dwCDMFrame ~= nil and Open(dwCDMFrame) and dwCDMFrame.auraInstanceID ~= nil
     dwProcThisConsume = false
     dwLastProcTime = 0
     hardCastBuf = {}
@@ -414,6 +425,7 @@ end
 
 local function CDMTracking()
     if not dwCDMFrame then return false end
+    if not Open(dwCDMFrame) then return true end
     return dwCDMFrame.cooldownID == DW_CDM_ID
 end
 

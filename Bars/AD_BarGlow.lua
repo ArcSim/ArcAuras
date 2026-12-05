@@ -261,8 +261,10 @@ function G.Shape(rec, k)
     return G.GlowRec(rec, k, false) or {}
 end
 
--- the aura a lane watches: the zero always the bar's own
+-- the aura a lane watches: the zero always the bar's own; a bar trigger's
+-- lane carries its own (Bars\AD_BarTriggers.lua)
 function G.LaneShape(lane)
+    if lane.shape then return lane.shape end
     local rec = lane.st.rec
     if not rec then return nil end
     if lane.kind == "zero" then return rec.driver or {} end
@@ -439,6 +441,8 @@ end
 -- button gets the piece that covers its glow, a zero lane's the piece that
 -- covers its "0".
 function G.WireLane(lane, b)
+    -- a bar trigger's fill lane dresses its own button
+    if lane.wire then return lane.wire(lane, b) end
     local st = lane.st
     b:EnableMouse(false)
     b:ClearAllPoints()
@@ -473,7 +477,7 @@ end
 
 function G.LevelButton(lane, b)
     local st = lane.st
-    local lvl = (st.base or 1) + G.BtnRung(lane.kind)
+    local lvl = (st.base or 1) + (lane.rung or G.BtnRung(lane.kind))
     if st.strata then b:SetFrameStrata(st.strata) end
     b:SetFrameLevel(lvl)
     lane.level, lane.strata = lvl, st.strata
@@ -531,12 +535,14 @@ local function CanCreate()
     return not (K.AuraSecretNow() and not Bars.loadWindow)
 end
 
--- look, gm: the glow's look and geometry, in place before the button can be born
-function G.MakeLane(st, k, kind, shape, unit, harmful, look, gm)
+-- look, gm: the glow's look and geometry, in place before the button can be born;
+-- extra: a bar trigger's own fields (its shape, wiring, rung), in place as well
+function G.MakeLane(st, k, kind, shape, unit, harmful, look, gm, extra)
     if not CanCreate() then return nil end
     local DA = NS.DriverAura
     local lane = { kind = kind, slot = k, unit = unit, harmful = harmful, st = st,
         look = look, gm = gm, on = true, combat = look and look.combat }
+    for f, v in pairs(extra or {}) do lane[f] = v end
     local parent
     if kind ~= "up" then
         if not DA.EraserAvailable() then return nil end

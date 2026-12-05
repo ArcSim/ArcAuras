@@ -27,15 +27,23 @@ function RW.SpecWords(tree)
     return table.concat(names, ", ")
 end
 
-function Options.RetailWhoRows(pg, ctx, tabVisible, uiStore)
+-- opts.bare: no section strip, the rows go under the Load Conditions rule
+-- that opened them; opts.part = "role" or "hero" draws that one alone.
+function Options.RetailWhoRows(pg, ctx, tabVisible, uiStore, opts)
     if NS.IsForever == true then return end
+    opts = opts or {}
+    if opts.part ~= "hero" then RW.RoleRows(pg, ctx, tabVisible, uiStore, opts.bare) end
+    if opts.part ~= "role" then RW.HeroRows(pg, ctx, tabVisible, uiStore, opts.bare) end
+end
+
+function RW.RoleRows(pg, ctx, tabVisible, uiStore, bare)
     local AT, Store = NS.AT, NS.Store
     local COL = AT.COL
 
     -- Role: the spec's role, a section of its own, since under the spec columns
     -- it read as part of the spec pick. Every box checked is any role; the set
     -- collapses back to nothing when all three are back.
-    AT.Section(pg, "Role", { collapsible = true, store = uiStore, visibleFn = tabVisible })
+    if not bare then AT.Section(pg, "Role", { collapsible = true, store = uiStore, visibleFn = tabVisible }) end
     AT.RowDesc(pg, "Every box checked = any role. It applies together with class and spec.", 18, tabVisible)
     local roleRow = AT.AddRow(pg, 22, tabVisible)
     local cells = {}
@@ -65,11 +73,18 @@ function Options.RetailWhoRows(pg, ctx, tabVisible, uiStore)
         if not r then return end
         for _, cell in ipairs(cells) do cell.cb:SetOn(Store.RoleOn(r, cell.role)) end
     end
+end
+
+function RW.HeroRows(pg, ctx, tabVisible, uiStore, bare)
+    local AT, Store = NS.AT, NS.Store
+    local COL = AT.COL
 
     -- Hero Talents: one box per hero tree of the player's class, its specs in
     -- dim text. Same rule as the roles: every box checked is no restriction.
-    AT.Section(pg, "Hero Talents",
-        { collapsible = true, store = uiStore, visibleFn = tabVisible })
+    if not bare then
+        AT.Section(pg, "Hero Talents",
+            { collapsible = true, store = uiStore, visibleFn = tabVisible })
+    end
     local function Trees() return Store.HeroTrees() end
     AT.RowDesc(pg, "Every box checked = any hero talent tree.", 18,
         function() return tabVisible() and #Trees() > 0 end)

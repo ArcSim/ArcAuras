@@ -157,7 +157,62 @@ local function ShownOf(r)
     return BX.shown[key]
 end
 
-function BX.Def(sub) return BX.TRIGGERS[sub] or {} end
+-- A trigger on another spell or an aura (Core\AD_ExtTriggers.lua, Bars\AD_BarTriggers.lua):
+-- its sub-tab is its slot's key, "xt<k>"; the tiles that add one, "xt:spell" / "xt:aura".
+function BX.XtSlot(sub)
+    local n = type(sub) == "string" and tonumber(sub:match("^xt(%d+)$"))
+    return n
+end
+local XT_DEFS = {}
+local function XtDef(sub, k)
+    local d = XT_DEFS[sub]
+    if d then return d end
+    d = { remove = function(r)
+        local XT = NS.ExtTriggers
+        if XT then XT.Remove(r, k) end
+    end }
+    XT_DEFS[sub] = d
+    return d
+end
+BX.TRIGGERS["xt:spell"] = { line = "While another spell is ready or on cooldown" }
+BX.TRIGGERS["xt:aura"] = { line = "While an aura is up or missing" }
+BX.TRIGGERS["xt:while"] = { line = "While a condition is true" }
+BX.TILE_NAME = { ["xt:spell"] = "A spell's cooldown", ["xt:aura"] = "An aura", ["xt:while"] = "A condition" }
+
+-- where triggers take Fade when (it folds into a While trigger), the old
+-- While card keeps Full opacity when and the range rule as "Fade rules"
+local function Folded(r)
+    local XT = NS.ExtTriggers
+    return XT ~= nil and r ~= nil and XT.Takes(r) == true
+end
+
+function BX.Def(sub)
+    local k = BX.XtSlot(sub)
+    if k then return XtDef(sub, k) end
+    return BX.TRIGGERS[sub] or {}
+end
+
+-- a trigger's name and when as drawn: a slot's own words, else the sub-tab's
+function BX.Name(r, sub)
+    local k = BX.XtSlot(sub)
+    local XT = NS.ExtTriggers
+    if k and XT and r then return XT.Label(r, k) end
+    if sub == "While" and Folded(r) then return Tr("Fade rules") end
+    return Tr(BX.TILE_NAME[sub] or sub)
+end
+function BX.WhenWords(r, sub)
+    local k = BX.XtSlot(sub)
+    local XT = NS.ExtTriggers
+    if k and XT and r then return XT.When(r, k) end
+    if sub == "While" and Folded(r) then return Tr("Full opacity when, or a target range rule") end
+    return Tr(BX.Def(sub).when or "")
+end
+
+-- a tile's line, the old While card's as its folded words where triggers take Fade when
+function BX.TileLine(r, sub)
+    if sub == "While" and Folded(r) then return Tr("Full opacity when, or a target range rule") end
+    return Tr(BX.Def(sub).line or "")
+end
 
 function BX.IsListed(r, sub)
     if ShownOf(r)[sub] then return true end
@@ -225,10 +280,33 @@ end
 
 -- Effects: Time left takes a fill color and a text color, Stacks its fill
 -- color. Every other trigger has one tab of its own and no effects to add.
-BX.FX_WORD = { fill = "Fill color", text = "Text color", look = "Look" }
+BX.FX_WORD = { fill = "Fill color", text = "Text color", look = "Look", alpha = "Opacity", glow = "Glow" }
+-- a trigger slot's effects, their switches and the words on their strips
+BX.XT_FX = { { fx = "alpha", on = "AlphaOn" }, { fx = "fill", on = "FillOn" }, { fx = "glow", on = "Glow" } }
+BX.XT_STRIP = { alpha = "Opacity while it holds", fill = "Fill color while it holds", glow = "Glow while it holds" }
+-- the effects slot k can take: no opacity on an aura (it would need the bar
+-- inside the game's button), no fill colour without a fill of the bar's own
+function BX.XtCan(r, k, fx)
+    local XT = NS.ExtTriggers
+    local BT = NS.Bars and NS.Bars.Triggers
+    local kind = XT and XT.Kind(r, k)
+    -- a While trigger's opacity is the conditions' fade; it has no glow
+    if fx == "alpha" then return kind == "spell" or kind == "while" end
+    if fx == "fill" then return BT ~= nil and BT.FillOK(r) end
+    if fx == "glow" then return kind ~= "while" end
+    return true
+end
 BX.FX_OF = { ["Time left"] = { "fill", "text" }, ["Stacks"] = { "fill" } }
 -- the effects a trigger has, in tab order; nil for a trigger with one fixed tab
 function BX.Effects(r, sub)
+    local k = BX.XtSlot(sub)
+    if k then
+        local out = {}
+        for _, d in ipairs(BX.XT_FX) do
+            if BX.XtCan(r, k, d.fx) and R(r, "states", "xt" .. k .. d.on) == true then out[#out + 1] = d.fx end
+        end
+        return out
+    end
     if sub == "Time left" then
         local out = {}
         if R(r, "thresholds", "threshFill") ~= false then out[#out + 1] = "fill" end
@@ -240,6 +318,15 @@ function BX.Effects(r, sub)
 end
 -- what + Add effect offers: the effects it can take and has not
 function BX.Missing(r, sub)
+    local k = BX.XtSlot(sub)
+    if k then
+        local out, have = {}, {}
+        for _, e in ipairs(BX.Effects(r, sub)) do have[e] = true end
+        for _, d in ipairs(BX.XT_FX) do
+            if not have[d.fx] and BX.XtCan(r, k, d.fx) then out[#out + 1] = d.fx end
+        end
+        return out
+    end
     local out, have = {}, {}
     for _, e in ipairs(BX.Effects(r, sub) or {}) do have[e] = true end
     for _, e in ipairs(BX.FX_OF[sub] or {}) do
@@ -268,6 +355,15 @@ end
 function BX.PickFx(r, sub, fx) PickOf(r)[sub] = fx end
 
 function BX.AddEffect(r, sub, fx)
+    local k = BX.XtSlot(sub)
+    if k then
+        for _, d in ipairs(BX.XT_FX) do
+            if d.fx == fx then Store.SetOverride(r, "states", "xt" .. k .. d.on, true) end
+        end
+        BX.PickFx(r, sub, fx)
+        Store.Dirty("style", r.id)
+        return
+    end
     local f = sub == "Time left" and FX_FIELD[fx]
     if f then Store.SetOverride(r, "thresholds", f, true) end
     BX.PickFx(r, sub, fx)
@@ -277,6 +373,15 @@ end
 -- Takes an effect off a trigger; its last one takes the trigger off the list
 -- (Stacks' fill color is its trigger). True when the trigger went.
 function BX.RemoveEffect(r, sub, fx, secs, avail)
+    -- a trigger slot keeps its place with no effect left
+    local k = BX.XtSlot(sub)
+    if k then
+        for _, d in ipairs(BX.XT_FX) do
+            if d.fx == fx then Store.SetOverride(r, "states", "xt" .. k .. d.on, nil) end
+        end
+        Store.Dirty("style", r.id)
+        return false
+    end
     local list = BX.Effects(r, sub) or {}
     local others = 0
     for _, e in ipairs(list) do if e ~= fx then others = others + 1 end end
@@ -294,7 +399,14 @@ end
 function BX.Offered(r, avail)
     local out = {}
     for _, s in ipairs(avail) do
-        if not BX.IsListed(r, s) then out[#out + 1] = s end
+        if not BX.IsListed(r, s) and not BX.XtSlot(s) then out[#out + 1] = s end
+    end
+    -- a trigger on another spell or an aura, while a slot is free
+    local XT = NS.ExtTriggers
+    if XT and r and XT.Takes(r) and #XT.Order(r) < XT.SLOTS then
+        out[#out + 1] = "xt:spell"
+        if XT.TakesAura(r) then out[#out + 1] = "xt:aura" end
+        out[#out + 1] = "xt:while"
     end
     return out
 end
@@ -334,6 +446,19 @@ function BX.Ensure(r, availFn, secs)
 end
 
 function BX.Add(r, sub, secs)
+    local kind = type(sub) == "string" and sub:match("^xt:(%a+)$")
+    if kind then
+        -- on a free slot, on top, open, its list open
+        local XT = NS.ExtTriggers
+        local key = XT and XT.Add(r, kind)
+        if key then
+            secs[BX.TAB] = key
+            local XU = Options.ExtTriggersUI
+            if XU and XU.WantPicker then XU.WantPicker(r, key) end
+        end
+        BX.picking = false
+        return
+    end
     ShownOf(r)[sub] = true
     for _, f in ipairs(BX.Def(sub).add or {}) do
         local v = f[3]
@@ -443,6 +568,8 @@ function BX.Cells(r, sub)
         return out
     end
     local c = BX.MiniColor(r, sub)
+    local k = BX.XtSlot(sub)
+    if k and R(r, "states", "xt" .. k .. "FillOn") == true then c = R(r, "states", "xt" .. k .. "FillColor") or c end
     for i = 1, 10 do out[i] = c end
     return out
 end
@@ -780,7 +907,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             rw._name:SetPoint("TOPLEFT", rw, "TOPLEFT", BX.TEXT_X, -top)
             rw._name:SetWidth(textW)
             rw._name:SetHeight(BX.NAME_LH)
-            rw._name:SetText(Tr(s))
+            rw._name:SetText(BX.Name(r, s))
             NameInk(rw)
             PaintChips(rw, pieces, BX.TEXT_X, top)
             for _, b in ipairs({ rw._up, rw._dn }) do
@@ -848,7 +975,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     head._sync = function()
         local s, r = secs()[BX.TAB], ctx()
         if not (s and r) then return end
-        local name, when = Tr(s), Tr(BX.Def(s).when or "")
+        local name, when = BX.Name(r, s), BX.WhenWords(r, s)
         head._name:SetText(name)
         head._when:SetText(when)
         head._rm:SetShown(BX.Removable(s))
@@ -885,6 +1012,30 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         head._bar:SetPoint("TOPLEFT", head, "TOPLEFT", 10, MidY(head, h, bh))
         head._edge:Lay()
         head._edge:Color(COL.line)
+    end
+
+    -- a trigger on another spell or an aura: its source rows under the head
+    -- (UI\AD_ExtTriggersUI.lua), as on an icon
+    local function SrcVis() return HeadVis() and BX.XtSlot(secs()[BX.TAB]) ~= nil end
+    local srcRow = AT.AddRow(pg, 60, SrcVis)
+    BX.srcRow = srcRow
+    local XU = Options.ExtTriggersUI
+    local src = XU and XU.MakeRow(srcRow, owner, ctx, Relay)
+    BX.extRow = src
+    srcRow._sync = function()
+        local s, r = secs()[BX.TAB], ctx()
+        local k = BX.XtSlot(s)
+        if not (src and r and k) then return end
+        local w = srcRow:GetWidth() or 0
+        if w <= 60 then w = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
+        local h = src:Lay(r, { key = s, st = { ext = k } }, w)
+        src:ClearAllPoints()
+        src:SetPoint("TOPLEFT", srcRow, "TOPLEFT", 0, 0)
+        h = math.max(1, h or 0)
+        if srcRow._h ~= h then
+            srcRow._h = h
+            srcRow:SetHeight(h)
+        end
     end
 
     -- the trigger's effects: a folder tab each, + Add effect after them, and
@@ -1005,6 +1156,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     empty:SetWordWrap(true)
     BX.cardWords, BX.cardRm, BX.emptyNote = cardWords, cardRm, empty
     local EMPTY = "Nothing on this trigger yet. + Add effect gives it a fill color or a text color."
+    local XT_EMPTY = "Nothing on this trigger yet. + Add effect gives it an opacity, a fill color or a glow."
     fxRow._sync = function()
         local r, s = ctx(), secs()[BX.TAB]
         if not (r and s and FolderVis()) then return end
@@ -1078,14 +1230,20 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             bandLine:SetPoint("TOPRIGHT", fxRow, "TOPRIGHT", -CARD_X - hl, TABS_Y - BX.CARD_STRIP)
             bandLine:SetHeight(hl)
             local d = BX.Def(s)
-            cardWords:SetText(Tr(d.strip or d.when or ""))
+            if BX.XtSlot(s) then
+                cardWords:SetText(Tr(BX.XT_STRIP[open] or ""))
+            else
+                cardWords:SetText(Tr(d.strip or d.when or ""))
+            end
             cardWords:ClearAllPoints()
             cardWords:SetPoint("LEFT", fxRow, "TOPLEFT", CARD_X + 3 + 10, TABS_Y - BX.CARD_STRIP / 2)
             -- an effect goes on its own; a trigger's one fixed tab goes with it
             cardRm:SetShown(not fixed and open ~= nil)
             if cardRm:IsShown() then
                 cardRm._fx = open
-                cardRm:SetWords(Tr(open == "text" and "Remove text color" or "Remove fill color"))
+                local rmw = (open == "text" and "Remove text color") or (open == "alpha" and "Remove opacity")
+                    or (open == "glow" and "Remove glow") or "Remove fill color"
+                cardRm:SetWords(Tr(rmw))
                 cardRm:ClearAllPoints()
                 cardRm:SetPoint("RIGHT", fxRow, "TOPRIGHT", -CARD_X - 7, TABS_Y - BX.CARD_STRIP / 2)
             end
@@ -1094,7 +1252,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             cardRm:Hide()
             local w = fxRow:GetWidth() or 0
             if w <= 60 then w = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
-            local words = Tr(EMPTY)
+            local words = Tr(BX.XtSlot(s) and XT_EMPTY or EMPTY)
             empty:SetText(words)
             empty:SetWidth(w - 2 * CARD_X)
             empty:ClearAllPoints()
@@ -1268,8 +1426,8 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             t:SetSize(TW, TH)
             t:ClearAllPoints()
             t:SetPoint("TOPLEFT", (i - 1) % perRow * (TW + G), -math.floor((i - 1) / perRow) * (TH + G))
-            t._name:SetText(Tr(s))
-            t._line:SetText(Tr(BX.Def(s).line or ""))
+            t._name:SetText(BX.Name(r, s))
+            t._line:SetText(BX.TileLine(r, s))
             t:Show()
         end
         for i = #list + 1, #tiles do tiles[i]:Hide() end

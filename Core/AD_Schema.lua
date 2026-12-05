@@ -1937,15 +1937,16 @@ Schema.icon = {
         -- active look keeps its texts bright. A spell icon's aura phase follows
         -- the spell's own states.preserveDurationText instead.
         activePreserveText = { d = true, t = "bool", kinds = AU, label = "Keep texts bright while active" },
-        -- a cooldown icon's aura: the aura's look over the icon, or only its
-        -- glows (no art, border, swipe or texts; the cooldown stays seen)
+        -- the old pick, read once on load into overlayCover and the parts
+        -- (Store.FoldAuraParts); no row of its own
         activeShows = { d = "aura", t = "enum", values = { "aura", "glows" }, labels = { "The aura", "Only its glows" },
-            kinds = SPX, showIf = function(rec)
-                local DA = NS.DriverAura
-                return DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(rec) == true
-            end,
-            label = "While the aura is up, show",
-            desc = "Only its glows: the spell's own look and cooldown stay, and the aura's glows show over them." },
+            kinds = SPX, hidden = true, label = "While the aura is up, show" },
+        -- a cooldown icon's aura over its cooldown: its picture covers the
+        -- cooldown's swipe and time while up; off, the cooldown stays seen and the
+        -- aura adds only its parts (time, stacks, swipe, glow)
+        overlayCover = { d = true, t = "bool", kinds = SPX, showIf = ButtonOverShows,
+            label = "Hide the cooldown while the aura is up",
+            desc = "The aura's picture covers the cooldown's swipe and time while it is up. Off: the cooldown stays seen under the aura's parts." },
         -- the Effects tab list's order on such an icon, top first (higher wins;
         -- DriverAura.OrderMarks): its arrows write it, no row of its own
         lookOrder = { d = "", t = "text", kinds = SPX, noDefault = true, inherit = false,
@@ -2224,6 +2225,10 @@ Schema.icon = {
             label = "Cooldown text always shows",
             desc = "The cooldown's number shows over the aura too, at its own spot. The rows above then style the aura's number.",
             dep = { field = "durationText" } },
+        -- the aura's own countdown and stack count on a cooldown icon, each its
+        -- own part; the duration and stack rows style them
+        auraTime = { d = true, t = "bool", kinds = SPX, showIf = ButtonOverShows, label = "Aura time left", short = "Show" },
+        auraStacks = { d = true, t = "bool", kinds = SPX, showIf = ButtonOverShows, label = "Aura stacks", short = "Show" },
         cdTextAnchor = { d = "TOP", t = "enum", kinds = CD_AURA, showIf = ButtonOverShows,
             values = { "CENTER", "TOP", "BOTTOM", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT", "LEFT", "RIGHT" },
             label = "Cooldown text anchor", short = "Anchor", dep = { { field = "durationText" }, { field = "cdTextOwn" } } },
@@ -2637,6 +2642,44 @@ Schema.STATE_SOUNDS = {
             return not (rec and S and S.Resolve) or S.Resolve(rec, "states", "warnGlowWhen") ~= "petHealth"
         end },
 }
+-- Triggers on another spell, an aura or a condition (Core\AD_ExtTriggers.lua):
+-- numbered slots on the icon itself, each its source, its state and its look;
+-- its glow and sound are the state glow and sound rows. xtOrder lists the
+-- slots in use, top first (higher wins).
+Schema.EXT_SLOTS = 6
+do
+    local f = Schema.icon.states.fields
+    local function P(t)
+        t.kinds, t.noDefault, t.inherit = NA, true, false
+        return t
+    end
+    f.xtOrder = P({ d = "", t = "text", hidden = true, label = "Triggers order" })
+    for k = 1, Schema.EXT_SLOTS do
+        local pre = "xt" .. k
+        f[pre .. "Kind"] = P({ d = "none", t = "enum", values = { "none", "spell", "aura", "while" }, hidden = true,
+            label = "Trigger source" })
+        f[pre .. "Spell"] = P({ d = 0, t = "id", hidden = true, label = "Trigger spell" })
+        f[pre .. "Follow"] = P({ d = true, t = "bool", hidden = true, label = "Follow my rank" })
+        f[pre .. "State"] = P({ d = "ready", t = "enum", hidden = true,
+            values = { "ready", "recharge", "nocharges", "cooldown", "active", "missing" }, label = "Trigger state" })
+        f[pre .. "Unit"] = P({ d = "player", t = "enum", hidden = true, values = { "player", "target", "focus", "pet" },
+            label = "Trigger unit" })
+        -- a While trigger's conditions (the conditions module's keys, comma
+        -- separated) and whether every one must hold
+        f[pre .. "Conds"] = P({ d = "", t = "text", hidden = true, label = "Trigger conditions" })
+        f[pre .. "All"] = P({ d = false, t = "bool", hidden = true, label = "Every condition" })
+        f[pre .. "AlphaOn"] = P({ d = false, t = "bool", label = "Trigger opacity" })
+        f[pre .. "Alpha"] = P({ d = 0, t = "num", min = 0, max = 1, label = "Trigger opacity value" })
+        f[pre .. "Desaturate"] = P({ d = false, t = "bool", label = "Grey out while it holds" })
+        f[pre .. "TintEnabled"] = P({ d = false, t = "bool", label = "Trigger tint" })
+        f[pre .. "TintColor"] = P({ d = { 0.85, 0.2, 0.2, 1 }, t = "color", label = "Trigger tint color",
+            dep = { field = pre .. "TintEnabled" } })
+        Schema.STATE_GLOWS[#Schema.STATE_GLOWS + 1] = { pre = pre, word = "Trigger", kinds = NA, ext = k,
+            label = "Glow while it holds", color = { 0.95, 0.85, 0.3, 1 } }
+        Schema.STATE_SOUNDS[#Schema.STATE_SOUNDS + 1] = { pre = pre, kinds = NA, ext = k,
+            label = "Play a sound when it starts", sound = "Trigger: Sound", say = "Say when it starts" }
+    end
+end
 do
     local src = Schema.icon.states.fields
     local function copy(v)
@@ -2663,6 +2706,8 @@ do
                 def.dep = copy(from.dep)
                 for _, d in ipairs(def.dep.field and { def.dep } or def.dep) do d.field = d.field:gsub("^recharge", pre) end
             end
+            -- a trigger's glow is the icon's own, never a default
+            if g.ext then def.noDefault, def.inherit = true, false end
             src[pre .. part] = def
         end
         Schema.GLOW_LANE_WORDS[pre] = "Glow"
@@ -2677,6 +2722,10 @@ do
             showIf = s.showIf, label = s.say,
             desc = "Spoken by WoW's text to speech at its own speech volume, not on the sound channel. Empty says nothing.",
             dep = { field = en } }
+        -- a trigger's sound is the icon's own, never a default
+        if s.ext then
+            for _, k in ipairs({ en, snd, say }) do alerts[k].noDefault, alerts[k].inherit = true, false end
+        end
     end
     -- a special icon's cooldown start: every proc used, or its timer running
     local CDS = { special = true }
@@ -2694,6 +2743,7 @@ do
         { "states", "unusable" }, { "states", "nomana" }, { "states", "out" }, { "states", "stock" },
         { "states", "noWeapon" },
         { "auraActive", "stacks" }, { "auraActive", "stacks2" }, { "auraActive", "stacks3" }, { "states", "charges" } }
+    for k = 1, Schema.EXT_SLOTS do lanes[#lanes + 1] = { "states", "xt" .. k } end
     for _, ln in ipairs(lanes) do
         local sec, pre = ln[1], ln[2]
         local fields = Schema.icon[sec].fields
@@ -2702,7 +2752,7 @@ do
         if tdef and fields[sw] then
             local word = Schema.GLOW_LANE_WORDS[pre] or ((tdef.label or "Glow style"):gsub("%s*style$", ""))
             local function Lane(t)
-                for _, k in ipairs({ "kinds", "showIf", "classOnly", "foreverOnly", "retailOnly" }) do
+                for _, k in ipairs({ "kinds", "showIf", "classOnly", "foreverOnly", "retailOnly", "noDefault", "inherit" }) do
                     if t[k] == nil then t[k] = tdef[k] end
                 end
                 return t
@@ -5463,6 +5513,39 @@ Schema.bar = {
                 { field = "anchorTargetKind", notValue = "mouse" }, { field = "anchorMatchHeight" } } },
     } },
 }
+
+-- A bar's triggers on another spell or an aura (Bars\AD_BarTriggers.lua): the
+-- icons' numbered slots (Core\AD_ExtTriggers.lua), each with an opacity, a
+-- fill colour and a glow. Every field the bar's own: no default, no layout
+-- value; the trigger's panel draws them (UI\AD_BarTriggersUI.lua).
+do
+    local f = {}
+    local function P(t)
+        t.noDefault, t.inherit, t.hidden, t.kinds = true, false, true, Schema.BAR_GLOW_KIND_SET
+        return t
+    end
+    f.xtOrder = P({ d = "", t = "text", label = "Triggers order" })
+    for k = 1, Schema.EXT_SLOTS do
+        local pre = "xt" .. k
+        f[pre .. "Kind"] = P({ d = "none", t = "enum", values = { "none", "spell", "aura", "while" }, label = "Trigger source" })
+        f[pre .. "Spell"] = P({ d = 0, t = "id", label = "Trigger spell" })
+        f[pre .. "Follow"] = P({ d = true, t = "bool", label = "Follow my rank" })
+        f[pre .. "State"] = P({ d = "ready", t = "enum",
+            values = { "ready", "recharge", "nocharges", "cooldown", "active", "missing" }, label = "Trigger state" })
+        f[pre .. "Unit"] = P({ d = "player", t = "enum", values = { "player", "target", "focus", "pet" },
+            label = "Trigger unit" })
+        f[pre .. "Conds"] = P({ d = "", t = "text", label = "Trigger conditions" })
+        f[pre .. "All"] = P({ d = false, t = "bool", label = "Every condition" })
+        f[pre .. "AlphaOn"] = P({ d = false, t = "bool", label = "Opacity while it holds" })
+        f[pre .. "Alpha"] = P({ d = 0, t = "num", min = 0, max = 1, label = "Opacity" })
+        f[pre .. "FillOn"] = P({ d = false, t = "bool", label = "Fill color while it holds" })
+        f[pre .. "FillColor"] = P({ d = { 0.85, 0.2, 0.2, 1 }, t = "color", alpha = true, label = "Fill color" })
+        f[pre .. "Glow"] = P({ d = false, t = "bool", label = "Glow while it holds" })
+        f[pre .. "GlowType"] = P({ d = "pixel", t = "enum", values = { "pixel", "autocast" }, label = "Glow style" })
+        f[pre .. "GlowColor"] = P({ d = { 0.95, 0.95, 0.32, 1 }, t = "color", alpha = true, label = "Glow color" })
+    end
+    Schema.bar.states = { inherit = false, kinds = Schema.BAR_GLOW_KIND_SET, fields = f }
+end
 
 -- Glow when's choices for glow k: the states of what it tracks (the kind of
 -- thing its Glow when holds; Track switches it). Aura states need the aura

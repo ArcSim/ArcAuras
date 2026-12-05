@@ -993,12 +993,8 @@ function SO.Fill(pane, h, owner)
     -- the header's actions: + New Skin (green, the board's) and Import
     local imp = AT.MakeSmallButton(pane, "Import", 60)
     imp:SetPoint("TOPRIGHT", -4, -2)
-    local new = AT.MakeSmallButton(pane, "+ New Skin", 84)
+    local new = AT.MakeGoButton(pane, "+ New Skin", 84)
     new:SetPoint("RIGHT", imp, "LEFT", -5, 0)
-    new.fs:SetTextColor(C.green[1], C.green[2], C.green[3])
-    local function GreenEdge() new:SetBackdropBorderColor(C.greenEdge[1], C.greenEdge[2], C.greenEdge[3], 1) end
-    GreenEdge()
-    new:HookScript("OnLeave", GreenEdge)
     h._btns = { new, imp }
     new:SetScript("OnClick", function()
         local parts = {}

@@ -40,7 +40,8 @@ function Bars.PreBuildAura()
             or (rec.barKind == "text" and T and (T.SlotSource or T.AuraSource)(rec))
             or (rec.barKind == "texture" and TP and TP.Source(rec) == "aura")
             or (BG and BG.WantsLanes(rec))
-            or (RCm and RCm.WantsLanes(rec))) and Loads(rec) then
+            or (RCm and RCm.WantsLanes(rec))
+            or (Bars.Triggers and Bars.Triggers.WantsLanes(rec))) and Loads(rec) then
             local h = holders[id]
             if not h then
                 h = CreateFrame("Frame", nil, UIParent)

@@ -38,6 +38,7 @@
  its own look.
  naming a record gone
  naming no record
+ or 
  pinned to
  scaleTo100=
 "%s" already has a reminder for %s: pick another Reminder group, or a new one.
@@ -141,6 +142,7 @@
 %d not loaded left out
 %d of %d
 %d of %d bosses killed
+%d of %d enabled
 %d of %d groups
 %d of %d have it
 %d of %d layout
@@ -212,6 +214,7 @@
 %s  -  not loaded here
 %s %s talents
 %s (%d ranks)
+%s (%s)
 %s (active)
 %s (animated)
 %s (bar)
@@ -250,6 +253,8 @@
 %s is %s
 %s is a nameplate, so it stays free.
 %s is hidden now, so it stays free.
+%s is installed and running on this character, so this copy rests.
+%s is installed but turned off for this character, so this copy runs.
 %s is looked up when you turn an Out of range look on.
 %s is missing
 %s is no spell this game knows
@@ -261,6 +266,7 @@
 %s is ready
 %s is recharging
 %s is replaced by %s right now, so this icon tracks a spell you can't cast.
+%s is turned off for this character; this copy runs after a reload.
 %s is up
 %s is usable
 %s label
@@ -268,9 +274,12 @@
 %s now
 %s of %s
 %s on %s
+%s on cooldown
 %s or %s
+%s out of charges
 %s out of range
 %s points
+%s runs on this character after a reload; this copy rests then.
 %s s
 %s s after cast
 %s s after ready
@@ -284,6 +293,7 @@
 %s shadow color
 %s spells
 %s talents
+%s talents (%d)
 %s ticked
 %s will be ready in 0:12!
 %s yd
@@ -363,10 +373,15 @@
 + Add to this layout
 + And...
 + From Action Bars
++ Load for...
++ Load while...
 + My Action Bars
++ Never while...
 + New Layout
 + New Skin
 + New skin from this look
++ Pick a condition
++ Show an aura, its totem or a set time on it
 +%.1f per hit, +%.1f DPS
 +%.1f per proc, +%.1f DPS on average
 +%d can't take %s
@@ -400,6 +415,7 @@
 0 hugs the entries. More keeps the window at least that tall.
 0 is normal. A higher priority wins the screen spot and is the last out of a full queue. Ties follow Overlap Behavior.
 0 keeps a ping until newer ones push it out.
+1  The cooldown
 1 bar
 1 button differs from this save.
 1 group
@@ -414,6 +430,7 @@
 1 rule
 1 setting differs from the group; a cyan bar marks it.
 1 texture
+2  An aura on it
 3 to 10, spot 1 at the top. Fewer spots keep what sat on the others: it comes back with more.
 30 is a debuff's pandemic window. Needs no length.
 : matches again (
@@ -432,6 +449,7 @@ A buff or debuff, as a bar
 A cast that finishes, one that is interrupted, then a channel.
 A cast while it runs: start it over, add the seconds to what is left, leave it running, or end it.
 A charge left and another coming back, over and over: the Recharging look, with its opacity, grey out, tint and glow.
+A condition
 A condition holds
 A condition turns off
 A condition turns on
@@ -552,10 +570,13 @@ A word on the icon in this type's color. Size and position are under All.
 A zone or subzone name, or a map ID. Press Enter to add it.
 ADD A SKIN
 ADDON
+AN AURA
+ANOTHER SPELL
 ARC PROC
 ARC PROC - click one, then Create
 AT A COUNT
 AURA ON THE ICON
+AURAS IN THIS LAYOUT
 AURAS ON YOUR SPELLS
 AUTO
 Ability 
@@ -628,6 +649,7 @@ Add Spell ID
 Add Weapon Enchant
 Add a column on the left
 Add a column on the right
+Add a condition
 Add a row at the bottom
 Add a spell
 Add a state
@@ -636,6 +658,7 @@ Add a zone
 Add a zone to use the zone rule.
 Add ability color
 Add an ability
+Add an aura
 Add an icon
 Add an icon, bar or group to this layout.
 Add an item
@@ -649,6 +672,7 @@ Add new items
 Add new items (%s)
 Add one first
 Add one on it now
+Add one to use it
 Add rule
 Add set
 Add stacks
@@ -659,6 +683,7 @@ Add to this layout
 Add window
 Added, but switched off.
 Added, switched off
+Addon options
 Adds IDs to game tooltips everywhere: spell, aura, item, icon, quest, talent and Cooldown Manager IDs.
 Adds a filter button and panel to the Looking For Group window.
 Adds a spell that is not on your bars, by its ID. Give it its own key below to ping it.
@@ -717,6 +742,7 @@ All item icons
 All item icons in %s
 All layouts
 All layouts everywhere
+All modules
 All notes
 All of
 All of or Any of
@@ -740,6 +766,7 @@ All totem icons in %s
 All trinket icons
 All trinket icons in %s
 All types
+Alliance only
 Already in this layout
 Also
 Also count as empty
@@ -842,6 +869,8 @@ Another group on screen already moves this frame. A frame moves with one group.
 Another part this trigger waits for. Every part must hold.
 Another spell
 Another wheel
+Answer now: no.
+Answer now: yes.
 Ants (border crawl)
 Any
 Any class
@@ -899,6 +928,7 @@ Arc Auras look
 Arc Auras opens when combat ends.
 Arc Auras takes this kind with a later update of the import.
 Arc Auras' own window: not offered
+Arc LFG Filter
 Arc LFG Filter is installed: set it up there (/arclfg).
 Arc Pings
 Arc Pings is installed: set it up there (/arcpings).
@@ -1009,6 +1039,7 @@ Aura icons only: they pack together as auras come and go.
 Aura icons that pack
 Aura loop
 Aura missing
+Aura name or ID
 Aura name or spell ID
 Aura name or spell IDs
 Aura on this icon
@@ -1029,6 +1060,8 @@ Aura swipe inset H
 Aura swipe inset W
 Aura text
 Aura texture
+Aura time
+Aura time left
 Aura time text
 Aura to watch
 Aura type
@@ -1224,11 +1257,13 @@ CD icon
 CDM Bar
 CENTER
 CHANGED
+CONDITIONS
 CONTENTS
 CONTENTS  -  %d element
 CONTENTS  -  %d element  (folded)
 CONTENTS  -  %d elements
 CONTENTS  -  %d elements  (folded)
+COOLDOWNS IN THIS LAYOUT
 Call spells
 Can't Be Interrupted
 Can't be interrupted
@@ -1307,7 +1342,6 @@ Changes below are the bar's own look, for every power or spec without a look of 
 Changes below are the bar's own look. A talent look changes only what it sets.
 Channel color
 Channeling
-Character
 Characters
 Charge count
 Charge loop
@@ -1329,6 +1363,7 @@ Chat is locked in a keystone
 Chat window
 Check %d
 Check all
+Check it
 Check now
 Check range with
 Checkmark while queued
@@ -1345,9 +1380,9 @@ Choose talent
 Choose where to copy...
 Circle
 Class and Spec
+Class and spec
 Class color (reaction for creatures)
 Class color border
-Classes
 Classic view
 Clear
 Clear all
@@ -1358,7 +1393,6 @@ Clear stacks when the timer ends
 Clear when no longer usable
 Clear when the proc ends
 Clears every Always here and Never here, so those instances ask again.
-Clears the character lock so this loads for every character again (class boxes above still apply).
 Clears the whole matrix so you can check just the classes or specs you want.
 Clears this item's own values for settings its layout sets, so they follow the layout again. Other settings keep their values.
 Click a spell above to choose how it pings.
@@ -1557,6 +1591,7 @@ Copy it into a simulator or share it.
 Copy it with Ctrl+C.
 Copy its bars into a new layout
 Copy link
+Copy the download link
 Copy this page to
 Copy to
 Copy to...
@@ -1638,6 +1673,7 @@ Curse label
 Custom
 Custom Bar
 Custom Bars
+Custom Code
 Custom Icon
 Custom Icons
 Custom Text & Keybind
@@ -1694,6 +1730,7 @@ Cut the icons to
 Cutoff fade-out (seconds)
 Cycle bands
 DIALOG
+DISABLED (%d)
 DOWN
 DPS
 DPS and Protection rows, buffs, debuffs, defences, items, your stance and missing-buff reminders, rage, a swing timer and a castbar.
@@ -1825,6 +1862,7 @@ Dim fill while no procs used
 Dim icons you cannot afford
 Dim when out of range
 Direction
+Disabled
 Disease
 Disease border
 Disease color
@@ -1905,10 +1943,12 @@ Duration text shadow
 Duration text size
 Duration text strata
 Dynamic
+ENABLED (%d)
 Each band colors its point and every point after it.
 Each band colors the countdown under its share of the whole time.
 Each band that shows in turn, nearest first, then the look with no target, one and a half seconds each.
 Each change
+Each copy keeps its own settings.
 Each divider wears the color of the stage it closes (Fill & Colors > Empowered stages).
 Each element's own
 Each element's own, %d higher
@@ -1992,6 +2032,7 @@ Empty spots close up while you play: a bar that is not loaded, hidden by its own
 Empty spots close up while you play: a spot with no icon, or with an icon that is not loaded.
 Empty your cursor first
 Enable sound
+Enabled
 Enchant Bar
 Enchant ID
 Enchant IDs
@@ -2021,6 +2062,7 @@ Entry ID
 Entry duration (s)
 Essence
 Evenly spaced
+Every %d.%d sec
 Every %dth press
 Every %s, by spec and talents
 Every 2 s
@@ -2034,6 +2076,7 @@ Every box checked = shows everywhere.
 Every charge ready.
 Every charge spent, then each one recharges in turn: slot fills, recharge colour, count and countdown.
 Every class
+Every condition
 Every default of this kind back to Arc's. It asks first, then whether the items you have change too.
 Every food counts.
 Every group in this layout uses these looks unless it sets its own.
@@ -2043,6 +2086,7 @@ Every icon in the group as the game's Cooldown Manager draws it: rounded corners
 Every icon in this layout uses these looks unless it sets its own.
 Every item counted here takes the new values, own values too.
 Every item of this kind: the icon follows the one you last used, as the Cooldown Manager's does.
+Every module is enabled.
 Every other kind
 Every other kind of %s (%d)
 Every piece back where it ships, both shown, the default spacing. Asks for a second click.
@@ -2055,6 +2099,7 @@ Every row on this page back to Arc's value. It asks whether the items you have c
 Every stack added runs its own timer (the rule's seconds, else Default seconds) and drops off when it ends.
 Every texture and font it uses is on this PC.
 Every time I press its key
+Every trigger slot is in use
 Everyone has it
 Everything
 Everything in this box
@@ -2072,13 +2117,11 @@ Export selected
 Export selection
 Extend it by the seconds
 Extra colors (after the fill color)
-Extra features for the whole addon. Switch one on to use it; its settings open from its card.
 Extra thin
 Extras
 FREE ICONS  (%d)
 FROM YOUR SPELLBOOK - click one, then Create Reminder
 FROM YOUR SPELLBOOK - click to fill
-Faction
 Fade
 Fade Curve
 Fade Curve (override)
@@ -2089,6 +2132,7 @@ Fade out
 Fade out (s)
 Fade out (seconds)
 Fade rules
+Fade time
 Fade time (seconds)
 Fade-out length (s)
 Faded opacity
@@ -2114,6 +2158,7 @@ Fill closes in from both ends
 Fill color
 Fill color at every stack
 Fill color below %s stacks
+Fill color while it holds
 Fill direction
 Fill direction of the picture
 Fill down first
@@ -2200,6 +2245,8 @@ Font outline
 Font size
 For
 For a charge spell that also locks for a while after each cast: show its charges and recharge, not that lock.
+For the other game version: ignored here.
+Forever Item Finder
 Forever Item Finder is installed and shares your finds.
 Forever Item Finder is installed: it shares your finds.
 Forget all
@@ -2266,6 +2313,7 @@ Full opacity
 Full opacity only while EVERY checked condition is true; faded the rest of the time.
 Full opacity only while your target is in range of %s. With no target it stays faded.
 Full opacity only while your target is out of range of %s. With no target it stays faded.
+Full opacity when, or a target range rule
 Full opacity while at least one checked condition is true; faded the rest of the time.
 Full pool while idle
 Full power
@@ -2366,6 +2414,7 @@ Glow when usable
 Glow while active
 Glow while all procs are used
 Glow while in stock
+Glow while it holds
 Glow while missing
 Glow while not active
 Glow while not in it
@@ -2404,6 +2453,7 @@ Gradient fill
 Grey out
 Grey out only while usable
 Grey out the picture
+Grey out while it holds
 Grey out while out of totem range
 Grey the dim copy
 Greys the icon out %s.
@@ -2525,6 +2575,8 @@ Hide minimap button
 Hide names
 Hide preview icon while editing
 Hide sidebar
+Hide the cooldown
+Hide the cooldown while the aura is up
 Hide these spells
 Hide when inactive
 Hide when ready
@@ -2570,6 +2622,7 @@ Holds while the spell has this many charges. Its effects apply only then; in a D
 Holds:
 Holy Power
 Home
+Horde only
 Horizontal
 Horizontal packs each row sideways; Vertical packs each column up or down.
 Hot chance color
@@ -2803,7 +2856,9 @@ It fires once the enchant has this many charges or fewer left. Enter applies it.
 It glows while this look shows, in its state's glow colour.
 It has no key on your bars: bind one, or give it its own key.
 It has stacks
+It holds while any of its conditions is true.
 It keeps its spot in its Dynamic group.
+It keeps settings of its own.
 It lasts (seconds)
 It pulses when its cooldown is back; add more triggers after.
 It pulses when the enchant is missing; add more triggers after.
@@ -2848,6 +2903,7 @@ Its groups come from Arc UI's shared layout '%s'.
 Its layout is locked, so it stays put anyway.
 Its look
 Its opacity replaces the state's
+Its own addon
 Its own icon
 Its own key, ping only
 Its own spot
@@ -2860,6 +2916,7 @@ Its rules are on the Triggers tab: they start its timer and count its stacks.
 Its rules go on the Triggers tab once it is made.
 Its rules on the Triggers tab start its timer and count its stacks.
 Its stack options. Click to show or hide them.
+Its time
 Its totem
 Its totem or an aura
 Its tracker is on while you are inside
@@ -2872,6 +2929,8 @@ Keep bright
 Keep bright: allow desaturation
 Keep each stack's own color (segmented)
 Keep it
+Keep it unloaded while any of these holds. This wins over Loads only while.
+Keep its time seen over the aura
 Keep mine
 Keep texts bright while active
 Keep texts bright while dimmed
@@ -2962,6 +3021,7 @@ Left to right
 Left-click: options
 Legs
 Lethal Poison
+Lets this code run. Read it first: code runs as Arc Auras on your computer.
 Level %d and below.
 Level %d and up.
 Level %d only.
@@ -2983,26 +3043,30 @@ Lines up with %s
 Lists every item the update changes, adds or drops, with a Keep mine tick on each changed one.
 Lit while an enchant is on the weapon: an imbue, a poison, an oil or a stone.
 Live rows show buffs on you or your pet and debuffs on your target.
-Load
 Load Conditions
-Load When
 Load conditions: %s
 Load conditions: %s  -  not loaded on this character. Its eye shows it while you edit
+Load it only for a role, talents, a faction, this character, a level or zone, or a known spell.
+Load it only while one of these holds (or all of them, by Match).
 Load only while
+Load while its code answers yes
 Loaded here
 Loaded on this character
 Loading
 Loading options
 Loading this page
+Loads for
+Loads for %s while %s, and while its code answers yes.
+Loads for %s while %s.
+Loads for %s while its code answers yes.
+Loads for %s.
 Loads only from this level up. Leave it empty for any level.
 Loads only once you know %s.
 Loads only once you know %s. Known now.
 Loads only once you know %s. Not known now.
 Loads only up to this level. Leave it empty for any level.
-Loads only while EVERY checked condition is true. Unloaded, it is fully gone, and returns when that changes, in combat too.
-Loads only while EVERY checked condition is true. Unloaded, it is hidden and returns when that changes. Aura sounds still play.
-Loads only while at least one checked condition is true. Unloaded, it is fully gone, and returns when that changes, in combat too.
-Loads only while at least one checked condition is true. Unloaded, it is hidden and returns when that changes. Aura sounds still play.
+Loads only while
+Loads only while the code answers yes.
 Loads only while you don't know %s.
 Loads only while you don't know %s. Known now.
 Loads only while you don't know %s. Not known now.
@@ -3032,6 +3096,7 @@ Looking up %s in the spell list...
 Looks
 Looks for
 Loot
+Love %s? It also comes as its own addon, %s, without the rest of Arc Auras.
 Low
 Lower case (cs2, m4)
 Lowest level
@@ -3234,12 +3299,15 @@ Need any one
 Needs the Masque addon.
 Needs the game's ping system, which this game version does not have.
 Never
-Never Load When
 Never brighter than Ready's opacity.
 Never here
 Never in the zones below.
 Never in these zones
 Never load
+Never load while its code answers yes
+Never loads: Never load is on.
+Never while
+Never while %s.
 New
 New Layout
 New ping animation
@@ -3261,10 +3329,12 @@ No Cooldown Manager icon with cooldown ID %s is shown now, so it stays at its ow
 No Fade (snap off)
 No abilities yet: add one below.
 No action button with %s is shown, so it sits on its own spot.
+No aura icons in this layout
 No bar wears it yet
 No buff named %s was found. Type the buff's name as its tooltip shows it.
 No cap
 No charges
+No charges left
 No checks yet: this band never holds.
 No deck bar is written for your class yet.
 No effect yet
@@ -3287,6 +3357,7 @@ No layouts yet. Start one with + New Layout.
 No marker
 No named frame here
 No notes.
+No other cooldown icons in this layout
 No pack name
 No picture matches.
 No ping key set.
@@ -3370,6 +3441,8 @@ None
 None (always shown)
 None (free position)
 None in this string
+None match
+None match: press Enter to use it
 None of its anchors is there: it sits at its own Position.
 None of the picked spells can ping: open one on the Spells tab to see why.
 None yet
@@ -3386,6 +3459,7 @@ Not active
 Not active, then a timer starts and runs out, then Not active again.
 Not after rule %d
 Not attacking
+Not available
 Not casting
 Not drawn on screen for now. Click to show it again. Closing this window shows everything again.
 Not enough resource
@@ -3409,6 +3483,7 @@ Not enough resource: Glow strata
 Not enough resource: Glow style
 Not enough resource: Glow thickness
 Not enough resource: Sound
+Not events the game hands an addon, left out: %s.
 Not in a Close gaps group: turn off Close gaps in Group Settings
 Not in a dungeon
 Not in a group
@@ -3433,6 +3508,7 @@ Not pinging
 Not pinging. Tick Ping this to add it.
 Not read from the string: %s.
 Not right? Delete the layout and import it again.
+Not run yet.
 Not running
 Not saved yet.
 Not set
@@ -3451,15 +3527,17 @@ Nothing changed here yet.
 Nothing changes this icon yet. + Add a trigger picks what does.
 Nothing checked.
 Nothing checked: full opacity, unless Fade When says otherwise.
-Nothing checked: no condition, so the sections above decide alone.
 Nothing differs from what you have.
 Nothing else
+Nothing enabled yet: add a module below.
 Nothing found
 Nothing found on your action bars.
 Nothing here beats what you wear.
 Nothing here beats your gear
 Nothing here matches: the name search below still works.
 Nothing here yet - add the first icon
+Nothing here.
+Nothing here: it loads all the time.
 Nothing in %s beats your gear
 Nothing in it yet
 Nothing in this layout yet.
@@ -3469,10 +3547,12 @@ Nothing in your spellbook matches: a spell ID still works.
 Nothing is anchored to this yet.
 Nothing is hidden while the target or focus is friendly.
 Nothing left for you here
+Nothing matches
 Nothing moves with it yet. Add a game frame, e.g. your player frame.
 Nothing on it now
 Nothing on this trigger yet. + Add effect gives it a fill color or a text color.
 Nothing on this trigger yet. + Add effect gives it a look, a glow or a sound.
+Nothing on this trigger yet. + Add effect gives it an opacity, a fill color or a glow.
 Nothing on this weapon now.
 Nothing on this wheel yet
 Nothing pasted yet.
@@ -3504,8 +3584,6 @@ Number of text thresholds
 Number of thresholds
 Number of time bands
 Numeric ID. Empty = default art.
-OFF
-ON
 ON YOUR LIST: ROLL NEED
 OUT OF RANGE
 OUTLINE
@@ -3516,6 +3594,7 @@ Off hand
 Off in Proc Tracker
 Off keeps its settings, greyed out.
 Off puts the newest entry at the bottom, and the window grows upward.
+Off until you read it and press Turn it on: code that came in an import never runs by itself.
 Off-hand
 Off-hand color
 Off-hand label
@@ -3555,6 +3634,7 @@ On cooldown starts with this many seconds left
 On cooldown too
 On cooldown's opacity waits until little time is left; before that the icon takes Before that's opacity.
 On each party frame
+On game events
 On it now: %s.
 On proc
 On proc (proc glow turns on)
@@ -3586,6 +3666,7 @@ On: the rule fires only while the conditions below hold. Off drops them.
 On: the skin sets it for every bar that wears it. Off: each bar keeps its own.
 On: the spell's own requirement decides (a proc, enough mana), even on cooldown. Off: only when it can be cast now.
 On: the trigger fires for your pet's casts of the spell as well as yours.
+On: this opacity while it holds. Off: the icon keeps its own.
 On: this opacity while none is left. Off: it keeps its opacity.
 On: this opacity while nothing is equipped. Off: it keeps its opacity.
 On: this opacity while toggled on. Off: it keeps its opacity.
@@ -3647,8 +3728,10 @@ Only your own
 Only your own copy of the aura shows, not another player's.
 Opacity
 Opacity at that count
+Opacity while it holds
 Opacity while the aura is down
 Open
+Open %s options
 Open By State
 Open my copy
 Open the marker picker
@@ -3773,6 +3856,7 @@ PACK INFO
 PASTE A STRING
 PICK AN AURA - click to fill
 PICK AN AURA - click to show them
+PINNED
 Pack direction
 Pack info
 Pain
@@ -3828,11 +3912,13 @@ Pick a class first: its specs are listed then.
 Pick a condition
 Pick a macro
 Pick a place...
+Pick a spell
 Pick a stance
 Pick a stat to set its goal. Each stat keeps its own.
 Pick a talent, then the look to edit: with it or without it.
 Pick an Arc Proc, then Create: a deck bar fills as the deck is drawn.
 Pick an Arc Proc, then Create: it lands in the group under Add to, or free.
+Pick an aura
 Pick an icon or bar on screen.
 Pick an item
 Pick any color for the icon and bar previews to sit on.
@@ -3867,6 +3953,8 @@ Picture zoom (%)
 Pictures by stack count
 Piece
 Pieces
+Pin
+Pin %s to the sidebar and the game's addon menu
 Pin target
 Ping Key
 Ping Keys
@@ -3908,6 +3996,7 @@ Play a sound on a warning
 Play a sound on proc
 Play a sound when a charge returns
 Play a sound when it gains a stack
+Play a sound when it starts
 Play a sound when out of range
 Play a sound when out of stock
 Play a sound when ready
@@ -4146,6 +4235,7 @@ Reading the game's spell list (once): %d%%
 Reading the game's spells, once a session: %d%%
 Reading the listings: %d left
 Reading the string
+Reads the rank of this spell you know, as its own icon does.
 Reads your action bars again after you move or rebind a spell.
 Reads your spellbook again, after you learn or swap spells. Skipped in combat.
 Ready
@@ -4255,8 +4345,10 @@ Reminder: none
 Reminders
 Reminders join
 Remove
+Remove aura
 Remove band
 Remove fill color
+Remove glow
 Remove items the pack dropped
 Remove items the pack dropped (%s)
 Remove last 
@@ -4268,11 +4360,13 @@ Remove last stack picture
 Remove last stage color
 Remove last threshold
 Remove look
+Remove opacity
 Remove stacks
 Remove text color
 Remove the bottom row
 Remove the left column
 Remove the right column
+Remove this condition
 Remove this look
 Remove this part
 Remove this skin from the bar
@@ -4336,7 +4430,6 @@ Resource text shows
 Resource text size
 Restart it
 Restart the timer too
-Restricts this to the current character. Off = every character on the account sees it.
 Reverse
 Reverse aura swipe
 Reverse fill
@@ -4384,12 +4477,16 @@ Rows of frames
 Rule %d
 Rules
 Run %d here for these. Each kill of their boss is one more try.
+Run %s again
 Rune 1 to 6
 Rune order
 Runes
 Runic Power
 Running or not
+Runs as its own addon
 Runs in these specs
+Runs the code again from the start. Fix what stopped it first.
+Runs the code once and shows what it answers.
 SKINS
 Safe Mythic+ Reset 
 Safe Mythic+ reset
@@ -4415,6 +4512,7 @@ Saves your action bars per spec and as named profiles, and puts them back when t
 Say on a warning
 Say on proc
 Say when a charge returns
+Say when it starts
 Say when out of range
 Say when out of stock
 Say when ready
@@ -4460,6 +4558,8 @@ Seconds after cast
 Seconds after ready
 Seconds before it runs out
 Seconds between pulses (0 = the totem's own)
+Seconds it takes to fade out. Fading back in is instant.
+Seconds it waits before it starts to fade.
 Seconds left
 Seconds need the aura's length: click to set it.
 Seconds need the full length, which the game does not tell addons.
@@ -4486,6 +4586,7 @@ Separate inset W/H
 Set 
 Set %d
 Set Focus
+Set Pieces
 Set Pieces Rule
 Set a ping key above.
 Set bonuses
@@ -4677,7 +4778,6 @@ Soft light
 Sold by
 Solid while on cooldown
 Solo
-Some conditions here are for the other game version and are ignored.
 Some procs used color
 Some words
 Someone has it
@@ -4692,6 +4792,8 @@ Sound Channel
 Sound Effects
 Sound between messages
 Sound channel
+Sound for a condition: on a Sound item.
+Sound for an aura: on that aura's own icon.
 Sound kit %d
 Sound name
 Sound when a ping comes in
@@ -4750,6 +4852,7 @@ Spell icons on cost ticks
 Spell in range
 Spell is ready
 Spell name or ID
+Spell or aura
 Spell or name
 Spell out of range
 Spell penetration
@@ -4866,11 +4969,12 @@ Status
 Status: %s
 Stay until cast
 Stays dark while the Aura Bar Group packs; only glows on this bar's aura or a cooldown follow it.
-Stays unloaded while any checked condition is true. This wins over Load When.
+Stays unloaded while the code answers yes.
 Stays where it came back
 Stealthed
 Stop on screen
 Stop the timer
+Stopped after an error: %s
 Stops it being dragged on screen.
 Storm Unleashed
 Strata
@@ -4939,6 +5043,7 @@ TEMPLATE - click one, then Create
 TEMPLATE - pick one, then Use template
 THE SPELL
 THICKOUTLINE
+THIS SPELL'S OWN BUFF
 TOP
 TOPLEFT
 TOPRIGHT
@@ -4952,11 +5057,13 @@ Tab Kick (tab to nearest)
 Taken
 Taken: click for Not taken instead.
 Takes effect after a reload.
+Takes it off this trigger.
 Takes its spot back
 Takes the spell off your ping spells, with its settings.
 Takes this anchor off the list.
 Takes this layout off this page. It stays as it is, in the sidebar and on screen.
 Takes this look off the icon.
+Takes this rule off.
 Talent
 Talent 
 Talent %s
@@ -4994,6 +5101,7 @@ Tenths below (seconds)
 Tenths near the end
 Tenths under (seconds)
 Test Alert
+Test now
 Test voice
 Text
 Text  -  %s
@@ -5061,6 +5169,7 @@ The aura counts down, drops off, and comes back: threshold colours and the durat
 The aura icons in this group are kept for when you switch back.
 The aura with 60% of its duration left.
 The aura's icon
+The aura's picture covers the cooldown's swipe and time while it is up. Off: the cooldown stays seen under the aura's parts.
 The aura's spell ID, or the spell whose cooldown it follows: an ID, a link or the name of a spell you know. Enter applies it.
 The aura's spell IDs, comma separated.
 The aura's spell IDs, comma separated. Any caster's copy counts.
@@ -5115,7 +5224,10 @@ The full look starts out of combat, or after a /reload.
 The game does not let addons match this aura type on that unit by spell ID.
 The game draws bars 2 to 8 when the interface reloads.
 The game draws it with the aura, in combat too. Buffs work on you, your pet and friendly units; debuffs on a hostile target or focus.
+The game events that run it, by commas: PLAYER_TARGET_CHANGED, UNIT_TARGET. None: it runs once, and on Test now.
 The game frame's name, as Pick Frame shows it. Enter applies it.
+The game hides what it reads right now: it waits for an answer it can read.
+The game hides what it reads right now: this is its last answer.
 The game holds this frame still in combat. It moves when combat ends.
 The game plays aura sounds itself, so they work in combat, for anyone's copy of the aura.
 The game plays it, in combat too; Load When and the gap between cues don't apply.
@@ -5481,11 +5593,43 @@ Travel forms
 Tree of Life
 Tries it later.
 Tries it sooner.
+Trigger
+Trigger 
 Trigger %d
 Trigger 1, as it will fire
+Trigger conditions
 Trigger group
+Trigger opacity
+Trigger opacity value
+Trigger source
+Trigger spell
+Trigger state
+Trigger tint
+Trigger tint color
 Trigger type
+Trigger unit
+Trigger: Glow X offset
+Trigger: Glow Y offset
+Trigger: Glow color
+Trigger: Glow dark backing line
+Trigger: Glow fade out (seconds)
+Trigger: Glow frame level
+Trigger: Glow in the game's own color
+Trigger: Glow intensity
+Trigger: Glow line length (0 = auto)
+Trigger: Glow lines
+Trigger: Glow move X
+Trigger: Glow move Y
+Trigger: Glow only in combat
+Trigger: Glow particles
+Trigger: Glow size
+Trigger: Glow speed
+Trigger: Glow strata
+Trigger: Glow style
+Trigger: Glow thickness
+Trigger: Sound
 Triggers
+Triggers order
 Trinket
 Trinket %d
 Trinket 1 (top)
@@ -5504,17 +5648,21 @@ Try the other places below
 Turn Arc UI on and reload
 Turn ArcUI ProcTracker off and reload
 Turn and Zoom
+Turn back on
 Turn in
 Turn it off
 Turn it off and reload
+Turn it on
 Turn it on and reload
 Turn off the game's Cooldown Manager
 Turn on the game's ping settings
 Turn the picture (degrees)
 Turns off everything on it and takes it off the list.
+Turns this module off. Its settings stay for when you add it again.
 Two-Hand
 Type /reload once to turn these on.
 Type a frame name or pick one.
+Type a name or ID
 Type a new name and press Enter.
 Type a number.
 Type a spell ID
@@ -5530,6 +5678,7 @@ Type the aura's full length, or this shows the whole time.
 Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them counts.
 Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them lights the glow.
 Type the buff's NAME to see the spell IDs that carry it, then click one (every rank comes along). Add the group version's too.
+Type the code: it answers yes or no, for example return UnitIsPlayer("target")
 Type the spell ID
 Type the spell to check.
 Type the spell's name and click it below, or type its ID and press Enter.
@@ -5537,6 +5686,7 @@ Type the spell's name and click it below, or type its ID and press Enter. Any of
 Typed
 UP
 UPDATE THESE PARTS
+Unavailable
 Uncheck all
 Unchecks every condition in this list.
 Under %d minutes
@@ -5559,7 +5709,8 @@ Unlit cell opacity
 Unlit icon opacity
 Unlit icons in color
 Unloaded items drawn while this window is open carry a small slashed eye in their corner. Turn this off to draw them without it.
-Unlock
+Unloaded, it is hidden; its aura sounds still play.
+Unpin %s
 Untick all
 Untick spells without a cooldown - there is no reliable way to check that here.
 Untick to keep the Arc Auras look.
@@ -5637,6 +5788,7 @@ Use the Cooldown Manager instead of the wolf
 Use the LFG Filter
 Use the group's size
 Use this as the layout's center?
+Use this copy instead
 Use this layout
 Used while the anchors above it are not on screen, with the same points and offsets.
 Using astral power
@@ -5678,6 +5830,8 @@ WHEN
 WHEN IT IS
 WHEN THE SPELL IS
 WHERE IT GOES
+WHERE IT SHOWS
+WHILE IT IS
 WORN BY
 Waist
 Wait for its buff to end
@@ -5686,6 +5840,7 @@ Waiting color
 Waiting on you
 Waits a few seconds and opens the picker only if another player posts your marker in group chat.
 Waits for this exact rank (the spell ID above), not just any rank of the spell.
+Waits for this exact rank, not any rank of the spell.
 Wand GCD
 Wand swipe color
 War Mode on
@@ -5730,6 +5885,7 @@ Weapon DPS
 Weapon Enchant
 Weapon Enchant Bar
 Weapon enchant bars
+Weapon speed
 Wearing pieces of
 Wearing pieces of a set
 Weights
@@ -5756,6 +5912,7 @@ What the pack is for, or what changed in this version.
 What the sidebar calls it.
 What the stack text shows. Tokens: {left} {drawn} {size} {procs} {procsLeft} {max} {chance} {viol} {count}. Empty: the Arc Proc's own.
 What this page sets. An item's layout looks and its own values win over it; Arc's default is what it starts from.
+What this trigger follows. Pick one of the layout's icons, or type a name or ID.
 What to do
 What to say
 What's New
@@ -5902,19 +6059,36 @@ Which part of the picture stays when its edges are cropped.
 Whichever lands first
 While 
 While %s
+While %s is missing on you
+While %s is missing on your focus
+While %s is missing on your pet
+While %s is missing on your target
+While %s is on cooldown
+While %s is out of charges
+While %s is ready
+While %s is recharging
+While %s is up on you
+While %s is up on your focus
+While %s is up on your pet
+While %s is up on your target
 While a charge comes back it keeps Recharging's look: can't use, not enough resource and out of range wait until it is ready.
+While a condition is true
 While a spell is ready, usable or affordable
 While a totem or guardian from the first spell is out, the icon shows its time instead of the aura.
 While active
+While all of these hold
 While all procs are used
 While all procs used
 While an ability is queued or after its cast
 While an ability waits to go off with your next swing.
 While an aura is up or missing
+While another spell is ready or on cooldown
+While any of these holds
 While casting
 While equipped
 While in stock
 While it has %s
+While it holds
 While it is active
 While it is not running
 While it is on cooldown
@@ -5980,6 +6154,7 @@ Who carries the aura: you for a buff, your target for a debuff. You, then your t
 Who in the group has it
 Whole shards only
 Whose aura
+Whose auras it watches.
 Whose casts
 Wide (3:2)
 Width
@@ -5997,7 +6172,7 @@ With
 With 
 With %s
 With %s left. Click to change it.
-With Close gaps on, set these on the Aura Group.
+With Close gaps on, set Loads only while and Never while on the Aura Group.
 With Close gaps on, the game places the row: these apply only while this window is open.
 With a two-hander, a shield or nothing in this hand, the icon doesn't load. It comes back when you equip a weapon there.
 With both aura types, or on nameplates, it shows as Colors and badges.
@@ -6019,6 +6194,7 @@ Without
 Without %s
 WoW Forever
 WoW Forever: follows the rank you currently know, by name, so a new rank needs no new ID. Off: tracks the exact ID above.
+WoW Forever: follows the rank you currently know, by name, so a new rank needs no new ID. Off: tracks the exact ID.
 WoW's own option: a short tick when a spoken line ends.
 WoW's own text to speech volume, so it also sets chat narration.
 WoW's voice
@@ -6046,6 +6222,7 @@ Y position
 YOU ALREADY HAVE THIS PACK
 YOU DELETED
 YOUR CLASS
+YOUR SPELLS
 YOUR STRING
 You
 You absorbed an attack
@@ -6190,7 +6367,10 @@ and
 and %d more
 and %d more IDs
 and restart the timer
+another character only
 another frame
+any hero tree
+any role
 as %s
 as it comes
 at %d or fewer stacks
@@ -6199,6 +6379,7 @@ at each stack count
 at each time left
 at its own spot
 at least
+at least %d of %s
 at most
 aura %s
 aura on target
@@ -6209,6 +6390,7 @@ below %s
 between
 beyond %s yd
 bloodlust heroism time warp primal rage fury of the aspects harrier's cry drums
+both
 build slice ends
 build slice starts
 by its own points (Position > Anchor)
@@ -6291,6 +6473,7 @@ in %s  -  duration mode
 in %s  -  stack mode
 in %s - keeps its own position and conditions
 in combat
+in the listed zones
 inherit
 into %s
 it
@@ -6307,6 +6490,7 @@ items
 items %s +%d
 its aura is down
 its aura is up
+its code answers yes
 its conditions keep it quiet now
 its internal cooldown is ready
 its internal cooldown runs
@@ -6326,6 +6510,10 @@ layout "%s"
 left out
 less than
 level %d
+level %d and below
+level %d and up
+level %d only
+levels %d to %d
 little time is left
 melee range (%s yd)
 mixed
@@ -6340,9 +6528,14 @@ no Arc Proc
 no Arc Proc called 
 no Cooldown Manager API
 no aura
+no class
+no code yet
 no entry picked
+no faction
+no hero tree
 no key
 no range engine
+no role
 no rules yet
 no saved layout answer
 no set for 
@@ -6359,6 +6552,7 @@ none can take %s
 none for this hand: type a spell
 none is left
 none picked
+none picked, any build
 not an Arc Auras export string
 not an Arc Auras skin string
 not chosen
@@ -6383,11 +6577,13 @@ nothing to import
 nothing to undo
 nowhere
 off
+off until you turn it on
 on
 on %d of %d
 on %s
 on cooldown
 on the group's
+once you know %s
 one loot table
 one stance, none picked yet
 one stance: %s
@@ -6395,6 +6591,7 @@ optional
 optional: a name, version, link and notes whoever imports it sees first
 or
 out of combat
+outside the listed zones
 own
 paste a skin string first
 paste an export string first
@@ -6411,6 +6608,7 @@ removed %d
 reset the timer and stacks
 ring
 running, %.1f s left
+s
 s, then its end)
 saved layout did not decode
 says it
@@ -6418,6 +6616,7 @@ sec
 seconds left on the aura
 seconds left on the cooldown
 set the stacks to %d
+shows over it while up
 shows when %s holds %s numbers or more
 shows when %s is %s
 shows when %s is %s or %s
@@ -6439,6 +6638,7 @@ square
 start
 start the timer
 stop the timer
+stopped after an error
 string holds nothing to import
 switched on
 taken
@@ -6484,6 +6684,7 @@ the weapon has it
 the weapon has none
 the whole cooldown
 the whole time it is up
+this character only
 this hand holds no weapon
 this icon
 this pack
@@ -6491,6 +6692,7 @@ this power
 this spell
 this spell, %s
 this string was made with Arc Auras %s and needs a newer version: update Arc Auras to import it
+this trigger holds
 tick a layout to give its pack a name
 tint
 totem slot %s
@@ -6504,7 +6706,10 @@ unknown - type it (5 until then)
 unknown - type the maximum
 unknown Arc Proc
 unreadable entry in 
+until you know %s
 version %s
+wearing %d of %s
+what the icon counts down
 wheel
 when
 when no skin applies
@@ -6554,7 +6759,9 @@ while your target is out of range
 who has buff %s
 window show hook done
 window shows, edit mode turns on
+with %d talent rules
 with %s
+with 1 talent rule
 within %s s of rule %d
 within %s yd
 without %s

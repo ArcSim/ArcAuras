@@ -1074,7 +1074,7 @@ function Options.ResStateRows(pg, ctx, vis, owner)
                 RSO.addFor, RSO.addForId = v, r and r.id
             end)
         forDD:SetPoint("LEFT", forWord, "RIGHT", 8, 0)
-        local btn = AT.MakeSmallButton(add, "+ Add state", 96)
+        local btn = AT.MakeGoButton(add, "+ Add state", 96)
         btn:SetPoint("LEFT", dd, "RIGHT", 8, 0)
         btn:SetScript("OnClick", function()
             AT.CloseDropdown()

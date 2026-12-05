@@ -89,6 +89,12 @@ function TA.Place(fs, owner, slot, kind, spec, point, rel, x, y, home)
     -- the editor's stage keeps its texts on its icon: pinned out to the live
     -- target they would leave the stage (Play on screen keeps the real pin)
     if owner._adOnStage == true then kind = nil end
+    -- pinned on a Cooldown Manager icon while the game locks its icons: it
+    -- holds where it is (12.2: cooldowns or auras secret)
+    if kind == "cdm" and fs._adPinHome ~= nil then
+        local SA = NS.SpellAnchor
+        if SA and SA.Hold and SA.Hold() then return end
+    end
     local target = TA.Pinned(kind) and TA.Target(kind, spec) or nil
     local hp = fs._adPinHome
     if target then

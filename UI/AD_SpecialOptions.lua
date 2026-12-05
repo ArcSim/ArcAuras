@@ -830,11 +830,12 @@ end
 
 -- The set-pieces rule, a load rule of every item on retail: the sets on the
 -- worn gear are offered, the stored one kept.
-function Options.SetPiecesRows(pg, ctx, tabVisible, uiStore, owner)
+-- bare: no section strip, the rows go under the Load Conditions rule that opened them
+function Options.SetPiecesRows(pg, ctx, tabVisible, uiStore, owner, bare)
     local AT, COL, C = NS.AT, NS.AT.COL, NS.Conditions
     if NS.IsForever == true or not (C and C.SetRule) then return end
     local vis = function() return tabVisible() and ctx() ~= nil end
-    AT.Section(pg, "Set Pieces Rule", { collapsible = true, store = uiStore, visibleFn = vis })
+    if not bare then AT.Section(pg, "Set Pieces Rule", { collapsible = true, store = uiStore, visibleFn = vis }) end
     local row = AT.AddRow(pg, 22, vis)
     local fs = row:CreateFontString(nil, "OVERLAY")
     fs:SetFont(NS.AT.FONT, 11, "")
@@ -899,5 +900,5 @@ function Options.SetPiecesRows(pg, ctx, tabVisible, uiStore, owner)
             return vis() and r.c ~= nil and r.c.setID ~= nil
         end)
     AT.RowDesc(pg, "The sets on the gear you wear now are listed; with fewer pieces on, the item goes inert.", 20, vis)
-    AT.Section(pg, nil)
+    if not bare then AT.Section(pg, nil) end
 end

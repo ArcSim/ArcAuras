@@ -186,6 +186,15 @@ function LR.SetZoneMode(rec, mode)
     Dirty(rec)
 end
 
+-- No level and no zone rule: the Load Conditions tab's remove.
+function LR.Clear(rec)
+    if not rec then return end
+    local c = rec.c
+    if not (c.levelMin or c.levelMax or c.zoneMode or c.zones) then return end
+    c.levelMin, c.levelMax, c.zoneMode, c.zones = nil, nil, nil, nil
+    Dirty(rec)
+end
+
 -- A zone entry from typed text: digits are a map ID, anything else a name.
 function LR.Parse(s)
     if type(s) == "number" then

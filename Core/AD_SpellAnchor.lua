@@ -167,10 +167,37 @@ function SA.EntryIDs(cooldownID)
     return out
 end
 
+-- From 12.2 the Cooldown Manager's icons refuse addon code while cooldowns or
+-- auras are secret: asked first, as the aura driver asks its buttons.
+local function Open(f)
+    local can = f.CanBeAccessedInContext
+    if type(can) ~= "function" then return true end
+    return can(f) ~= false
+end
+SA.Open = Open
+
+-- A live icon refuses us now: pins on icons hold where they are and look again
+-- once the manager opens (combat's end, a loading screen).
+function SA.Hold()
+    for _, vn in ipairs(SA.CDM_VIEWERS) do
+        local v = _G[vn]
+        local pool = type(v) == "table" and v.itemFramePool
+        if type(pool) == "table" and pool.EnumerateActive then
+            for f in pool:EnumerateActive() do
+                if not Open(f) then
+                    SA.heldCDM = true
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- A Cooldown Manager icon on screen showing the pin's spell. Its cooldownID is
 -- a field the manager writes; reading it taints nothing.
 function SA.IconHolds(f, p)
-    if type(f) ~= "table" then return false end
+    if type(f) ~= "table" or not Open(f) then return false end
     local cid = Plain(f.cooldownID)
     if type(cid) ~= "number" then return false end
     local vis = f.IsVisible and f:IsVisible()
@@ -190,7 +217,7 @@ function SA.EachIcon(fn)
         local pool = type(v) == "table" and v.itemFramePool
         if type(pool) == "table" and pool.EnumerateActive then
             for f in pool:EnumerateActive() do
-                if fn(f) then return f end
+                if Open(f) and fn(f) then return f end
             end
         end
     end
@@ -209,6 +236,8 @@ function SA.Resolve(kind, spec)
     if not p or (kind ~= "action" and kind ~= "cdm") then return nil end
     -- a cooldown ID names a Cooldown Manager entry, never a button
     if p.cid and kind == "action" then return nil end
+    -- its icons locked: never read now (the placers hold the pin as it is)
+    if kind == "cdm" and SA.Hold() then return nil end
     local key = kind .. "|" .. spec
     local holds = (kind == "action") and SA.ButtonHolds or SA.IconHolds
     local c = SA.cache[key]
@@ -309,6 +338,21 @@ function SA.Arm()
         end
     end
     if SA.wantCDM then SA.HookCDM() end
+    -- pins held while the icons were locked look again when combat ends
+    if NS.Events then
+        if SA.wantCDM and not SA.armed.open then
+            SA.armed.open = true
+            NS.Events.On("PLAYER_REGEN_ENABLED", SA.KEY .. "_open", function()
+                if SA.heldCDM then
+                    SA.heldCDM = nil
+                    SA.CDMChanged(true)
+                end
+            end)
+        elseif not SA.wantCDM and SA.armed.open then
+            SA.armed.open = nil
+            NS.Events.Off("PLAYER_REGEN_ENABLED", SA.KEY .. "_open")
+        end
+    end
     if not want then SA.Forget() end
 end
 

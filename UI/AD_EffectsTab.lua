@@ -42,9 +42,9 @@ local function RGB(hex) return AT.RGB(hex) end
 local GREEN, GREEN_EDGE = { 0.482, 0.847, 0.561 }, { 0.243, 0.478, 0.267 }
 local ICON_INK = RGB("B58CF2")
 local SWIPE_INK = RGB("F2C14E")
-local FX_ORDER = { "look", "glow", "sound", "art", "swipe", "border" }
+local FX_ORDER = { "look", "glow", "sound", "art", "swipe", "border", "time", "stacks", "cooldown" }
 local FX_WORD = { look = "Look", glow = "Glow", sound = "Sound", art = "Icon", swipe = "Swipe", border = "Border",
-    when = "When" }
+    when = "When", time = "Aura time", stacks = "Aura stacks", cooldown = "Cooldown" }
 EF.FX_WORD = FX_WORD
 -- between the idle tab's words and the open one's
 local function MidInk()
@@ -633,6 +633,8 @@ end
 -- they hold something, or was added from + Add a trigger.
 local function Listed(r, c)
     if c.i ~= nil or Shown(r, c.key) then return true end
+    -- a trigger on another spell is listed while it exists
+    if c.st and c.st.ext then return true end
     if c.isWhile then return EF.HasWhile(r) end
     if c.isCount then return (CountRule(r, c.count)) ~= "any" end
     for _, fx in ipairs(Allowed(r, c)) do
@@ -763,6 +765,10 @@ function EF.Cards(r)
             sorted[#sorted + 1] = c
         end
     end
+    -- the triggers on another spell sit over every state
+    for _, c in ipairs(out) do
+        if c.st and c.st.ext then Take(c) end
+    end
     for _, k in ipairs(seq) do
         for _, c in ipairs(out) do
             if c.key == k or (c.i and c.st and c.st.key == k) or c.under == k then Take(c) end
@@ -774,15 +780,30 @@ end
 
 -- seq: the pass's order when the caller has it (a list pass asks per arrow)
 function EF.CanMove(r, key, dir, seq)
+    local XT = NS.ExtTriggers
+    local k = XT and XT.SlotOf(key)
+    if k then return XT.CanMove(r, k, dir) end
     return OrderOn(r) and MoveSeq(seq or OrderKeys(r, EF.Cards(r)), key, dir) ~= nil
 end
 -- one step up or down the list; the order is written whole
 function EF.Move(r, key, dir)
+    local XT = NS.ExtTriggers
+    local k = XT and XT.SlotOf(key)
+    if k then return XT.Move(r, k, dir) end
     if not OrderOn(r) then return false end
     local seq = MoveSeq(OrderKeys(r, EF.Cards(r)), key, dir)
     if not seq then return false end
     Store.SetOverride(r, "auraActive", "lookOrder", table.concat(seq, ","))
     return true
+end
+
+-- the triggers on other spells move among themselves (two or more of them)
+function EF.ExtOrdered(r)
+    local XT = NS.ExtTriggers
+    return XT ~= nil and #XT.Order(r) > 1
+end
+function EF.ExtMovable(r, c)
+    return c ~= nil and c.st ~= nil and c.st.ext ~= nil and EF.ExtOrdered(r)
 end
 
 local function OpenStore() return Slot("effOpen") end
@@ -1189,7 +1210,7 @@ function EF.Offers(r)
     for _, c in ipairs(EF.Cards(r)) do listed[c.key] = true end
     local states, aura = {}, {}
     for _, c in ipairs(AllCards(r)) do
-        if not c.i and not c.isWhile and not c.isCount then
+        if not c.i and not c.isWhile and not c.isCount and not c.st.ext then
             local t = { key = c.key, card = c, name = Tr(ET().StateWord(r, c.st)), line = EF.WhenWords(c.st, r),
                 added = listed[c.key] == true }
             if c.kind == "aura" then aura[#aura + 1] = t else states[#states + 1] = t end
@@ -1199,11 +1220,34 @@ function EF.Offers(r)
         groups[#groups + 1] = { title = r.kind == "spell" and "WHEN THE SPELL IS" or "WHEN IT IS", tiles = states }
     end
     if #aura > 0 then groups[#groups + 1] = { title = "AURA ON THE ICON", tiles = aura, side = true } end
-    if EF.FadeOK(r) then
-        groups[#groups + 1] = { title = "WHILE", side = true, tiles = { { key = "while", name = Tr("A condition holds"),
-            line = Tr("Fades or shows it while a condition is true"), added = listed["while"] == true,
-            card = { key = "while", kind = "while", isWhile = true } } } }
+    -- another spell's cooldown (Core\AD_ExtTriggers.lua): a new trigger on a free slot
+    local XT = NS.ExtTriggers
+    if XT and XT.Takes(r) then
+        local full = #XT.Order(r) >= XT.SLOTS
+        groups[#groups + 1] = { title = "ANOTHER SPELL", side = true, tiles = { { key = "xt:spell",
+            name = Tr("A spell's cooldown"), blocked = full or nil,
+            line = full and Tr("Every trigger slot is in use") or Tr("While another spell is ready or on cooldown") } } }
+        if XT.TakesAura(r) then
+            groups[#groups + 1] = { title = "AN AURA", side = true, tiles = { { key = "xt:aura",
+                name = Tr("An aura"), blocked = full or nil,
+                line = full and Tr("Every trigger slot is in use") or Tr("While an aura is up or missing") } } }
+        end
     end
+    -- WHILE: a trigger on conditions (a slot), and the fade rules' own card
+    -- for Full opacity when and the range rule (Fade when folds into a trigger)
+    local wtiles = {}
+    if XT and XT.Takes(r) then
+        local full = #XT.Order(r) >= XT.SLOTS
+        wtiles[#wtiles + 1] = { key = "xt:while", name = Tr("A condition"), blocked = full or nil,
+            line = full and Tr("Every trigger slot is in use") or Tr("While a condition is true") }
+    end
+    if EF.FadeOK(r) then
+        local folded = #wtiles > 0
+        wtiles[#wtiles + 1] = { key = "while", name = Tr(folded and "Fade rules" or "A condition holds"),
+            line = Tr(folded and "Full opacity when, or a target range rule" or "Fades or shows it while a condition is true"),
+            added = listed["while"] == true, card = { key = "while", kind = "while", isWhile = true } }
+    end
+    if #wtiles > 0 then groups[#groups + 1] = { title = "WHILE", side = true, tiles = wtiles } end
     local counts, stackTile = {}, nil
     for _, c in ipairs(AllCards(r)) do
         if c.isCount then
@@ -1250,6 +1294,20 @@ function EF.AddCount(r, key)
         end
     end
     return false
+end
+
+-- A trigger on another spell added: on a free slot, on top, open, its spell
+-- list open (UI\AD_ExtTriggersUI.lua).
+function EF.AddExt(r, key)
+    local XT = NS.ExtTriggers
+    local kind = type(key) == "string" and key:match("^xt:(%a+)$")
+    if not (kind and XT and r) then return false end
+    local k = XT.Add(r, kind)
+    if not k then return true end
+    EF.Pick(r, k)
+    local XU = Options.ExtTriggersUI
+    if XU and XU.WantPicker then XU.WantPicker(r, k) end
+    return true
 end
 
 -- Changes
@@ -1357,6 +1415,9 @@ function EF.RemoveCard(r, c)
             SetAdded(r, c.key, fx, nil)
         end
     end
+    -- a trigger on another spell: its slot free again
+    local XT = NS.ExtTriggers
+    if c.st and c.st.ext and XT then XT.Remove(r, c.st.ext) end
     SetShown(r, c.key, nil)
     local s = OpenStore()
     if s and EF.Picked(r) == c.key then s[r.kind or "?"] = nil end
@@ -1788,6 +1849,8 @@ local function DashEdge(f)
     end
     return e
 end
+-- the Tracking tab's add button wears it too (UI\AD_TrackList.lua)
+EF.DashEdge = DashEdge
 
 -- THE WHEN ROW, under a trigger's head (UI\AD_CombinedTriggers.lua): its
 -- state, then "and" and a chip per part with an x, then + And... and its
@@ -2305,7 +2368,7 @@ function EF.Build(pg, ctx, vis, owner, under)
         rw._card, rw._lay, rw._on = c, L, on
         -- the order's arrows on a row that can move, clear of the scroll strip
         -- the aura anchors the order: it never moves
-        local arrows = OrderOn(r) and Movable(c) and c.key ~= "overlay"
+        local arrows = (OrderOn(r) and Movable(c) and c.key ~= "overlay") or EF.ExtMovable(r, c)
         local ax = -(4 + (EF.scrolls and STRIP or 0))
         for _, b in ipairs({ rw._up, rw._dn }) do
             b:SetShown(arrows)
@@ -2465,6 +2528,10 @@ function EF.Build(pg, ctx, vis, owner, under)
     -- the WHEN row under it (combined triggers)
     local whenRow = EF.MakeWhenRow(row, owner, Rec, Relay)
     EF.whenRow = whenRow
+    -- a trigger on another spell: its spell and state (UI\AD_ExtTriggersUI.lua)
+    local XU = Options.ExtTriggersUI
+    local extRow = XU and XU.MakeRow(row, owner, Rec, Relay)
+    EF.extRow = extRow
     -- an own look's arrows, made the first time one opens
     local function Arrows()
         if head._up then return end
@@ -2624,7 +2691,12 @@ function EF.Build(pg, ctx, vis, owner, under)
             whenRow:ClearAllPoints()
             whenRow:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, 0)
         end
-        return h + wh
+        local xh = extRow and extRow:Lay(r, c, pw) or 0
+        if xh > 0 then
+            extRow:ClearAllPoints()
+            extRow:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -wh)
+        end
+        return h + wh + xh
     end
 
     -- the open trigger's body
@@ -2738,7 +2810,33 @@ function EF.Build(pg, ctx, vis, owner, under)
                 end
             end
             for i = n + 1, #fxMenu._items do fxMenu._items[i]:Hide() end
-            fxMenu:SetSize(154, n * 22 + 6)
+            -- an aura or While trigger has no sound: the aura's own icon or a Sound item plays it
+            local XT = NS.ExtTriggers
+            local xk = c.st and c.st.ext and XT and XT.Kind(r, c.st.ext)
+            local aura = xk == "aura" or xk == "while"
+            local noteH, menuW = 0, 154
+            if aura and not fxMenu._note then
+                fxMenu._noteLine = Tex(fxMenu, "ARTWORK")
+                fxMenu._noteLine:SetVertexColor(COL.line[1], COL.line[2], COL.line[3], 1)
+                fxMenu._noteLine:SetHeight(1)
+                fxMenu._note = Font(fxMenu, 12, MidInk())
+            end
+            if fxMenu._note then
+                fxMenu._note:SetText(Tr(xk == "while" and "Sound for a condition: on a Sound item."
+                    or "Sound for an aura: on that aura's own icon."))
+                fxMenu._note:SetShown(aura == true)
+                fxMenu._noteLine:SetShown(aura == true)
+                if aura then
+                    noteH = 26
+                    menuW = math.max(menuW, Measure(fxMenu._note) + 26)
+                    fxMenu._noteLine:ClearAllPoints()
+                    fxMenu._noteLine:SetPoint("TOPLEFT", 1, -3 - n * 22 - 4)
+                    fxMenu._noteLine:SetPoint("TOPRIGHT", -1, -3 - n * 22 - 4)
+                    fxMenu._note:ClearAllPoints()
+                    fxMenu._note:SetPoint("TOPLEFT", 16, -3 - n * 22 - 10)
+                end
+            end
+            fxMenu:SetSize(menuW, n * 22 + 6 + noteH)
             fxMenu:ClearAllPoints()
             fxMenu:SetPoint("TOPLEFT", addFx, "BOTTOMLEFT", 0, -4)
             fxMenu:Show()
@@ -3157,7 +3255,7 @@ function EF.Build(pg, ctx, vis, owner, under)
             if not r then return end
             AT.CloseDropdown()
             -- the trigger lists and opens, the picker shuts (a count state gets its start rule)
-            if not EF.AddCount(r, self._key) then EF.Pick(r, self._key) end
+            if not (EF.AddExt(r, self._key) or EF.AddCount(r, self._key)) then EF.Pick(r, self._key) end
             local played = self._key ~= "while" and Options.PlayPreview and Options.PlayPreview(r, self._key)
             if not played then Relay() end
         end)
@@ -3280,6 +3378,8 @@ function EF.Build(pg, ctx, vis, owner, under)
         local order = OrderOn(r)
         -- the order once for the pass: every arrow asks it
         EF.passSeq = order and OrderKeys(r, cards) or nil
+        -- two triggers on other spells have an order of their own
+        order = order or EF.ExtOrdered(r)
         local textW = rowW - TEXT_X - 9 - (order and ARROW_W or 0)
         local ct = COL_TOP + (order and ORDER_CAP_H or 0)
         local lmax = ListMax() - (ct - COL_TOP)
@@ -3313,6 +3413,7 @@ function EF.Build(pg, ctx, vis, owner, under)
         else
             head:Hide()
             whenRow:Hide()
+            if extRow then extRow:Hide() end
             body:Hide()
             HideLines({})
             if not picking then

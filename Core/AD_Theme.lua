@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 41
+AT.VERSION = 42
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -52,6 +52,9 @@ AT.COL = {
     dangerFill  = { 0.243, 0.082, 0.098 },  -- delete button fill
     dangerHover = { 0.380, 0.114, 0.133 },  -- delete button fill on hover
     dangerEdge  = { 0.949, 0.420, 0.435 },  -- delete button border on hover
+    go          = { 0.122, 0.329, 0.184 },  -- add / new / create button fill
+    goHover     = { 0.165, 0.420, 0.239 },  -- add / new / create button fill on hover
+    goEdge      = { 0.435, 0.796, 0.498 },  -- add / new / create button border
 }
 
 -- Layout constants, in pixels. Spacing comes from the row height, not padding.
@@ -754,6 +757,32 @@ function AT.MakeQuietButton(parent, label, w)
         b.fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
     end)
     return b
+end
+
+-- Add / New / Create: the raised button in green, so the way to make something
+-- stands out. AT.Go turns any small button green; AT.PaintGo(b, false) shows it
+-- quiet while it cannot act (a Create waiting on its form).
+function AT.PaintGo(b, on)
+    if on ~= nil then b._goOn = on and true or false end
+    local fill, edge, ink = COL.btn, COL.line, COL.faint
+    if b._goOn ~= false then
+        fill, edge, ink = b._goHot and COL.goHover or COL.go, COL.goEdge, COL.ink
+    end
+    b:SetBackdropColor(fill[1], fill[2], fill[3], 1)
+    b:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+    b.fs:SetTextColor(ink[1], ink[2], ink[3])
+end
+
+function AT.Go(b)
+    b._go = true
+    b:SetScript("OnEnter", function() b._goHot = true AT.PaintGo(b) end)
+    b:SetScript("OnLeave", function() b._goHot = nil AT.PaintGo(b) end)
+    AT.PaintGo(b)
+    return b
+end
+
+function AT.MakeGoButton(parent, label, w)
+    return AT.Go(AT.MakeSmallButton(parent, label, w))
 end
 
 -- Delete button: the raised button in red, so a delete never looks like the
@@ -2781,10 +2810,13 @@ end
 
 -- An action row: the button sits on the control column like any control.
 -- rowLabel (optional, preferred) puts text on the left so the row reads as
--- part of its section; quiet = true for secondary or destructive actions.
+-- part of its section; quiet = true for secondary or destructive actions,
+-- "go" for the green add / new look.
 function AT.RowButton(pg, label, onClick, visibleFn, w, rowLabel, quiet)
     local row = AT.AddRow(pg, LAY.rowH, visibleFn)
-    local b = (quiet and AT.MakeQuietButton or AT.MakeSmallButton)(row, label, w or 150)
+    local make = AT.MakeSmallButton
+    if quiet == "go" then make = AT.MakeGoButton elseif quiet then make = AT.MakeQuietButton end
+    local b = make(row, label, w or 150)
     b:SetScript("OnClick", function() AT.CloseDropdown(); onClick() end)
     if rowLabel then
         local lbl = AT.RowLabel(row, rowLabel)
@@ -2797,13 +2829,15 @@ function AT.RowButton(pg, label, onClick, visibleFn, w, rowLabel, quiet)
 end
 
 -- Several related buttons on one line, aligned to one edge.
--- list = { { label = s, onClick = fn, quiet = bool, visibleFn = fn, w = n }, ... }
+-- list = { { label = s, onClick = fn, quiet = bool, go = bool, visibleFn = fn, w = n }, ... }
 -- align = "right" (default) or "left"
 function AT.RowActions(pg, list, align, visibleFn)
     local row = AT.AddRow(pg, LAY.rowH + 4, visibleFn)
     local made = {}
     for i, spec in ipairs(list) do
-        local b = (spec.quiet and AT.MakeQuietButton or AT.MakeSmallButton)(row, spec.label, spec.w or 150)
+        local make = AT.MakeSmallButton
+        if spec.go then make = AT.MakeGoButton elseif spec.quiet then make = AT.MakeQuietButton end
+        local b = make(row, spec.label, spec.w or 150)
         b:SetScript("OnClick", function() AT.CloseDropdown() spec.onClick() end)
         made[i] = { btn = b, vis = spec.visibleFn }
     end

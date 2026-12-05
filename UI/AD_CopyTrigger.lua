@@ -39,7 +39,8 @@ end
 function CY.CardOK(r, c)
     if not (r and c and c.st) or r.type ~= "icon" then return false end
     if r._adMulti or r._adDefaults or r._adLayoutTier then return false end
-    if c.i or c.isCount or c.isWhile or c.st.combo then return false end
+    -- a trigger on another spell is a slot of its own icon: not copied yet
+    if c.i or c.isCount or c.isWhile or c.st.combo or c.st.ext then return false end
     return #CY.FxOf(r, c) > 0
 end
 

@@ -199,9 +199,20 @@ local function ListRanks(d)
 end
 Driver.ListRanks = ListRanks
 
--- more than one button: you, then your target, several units, or list order
+-- A spell icon's auras with their own type, unit or caster (Store.AuraGroups):
+-- one button per group, in list order, the first over the rest; nil unless two
+-- or more.
+local function AuraGroups(d)
+    if type(d) ~= "table" or type(d.per) ~= "table" then return nil end
+    local g = Store.AuraGroups(d)
+    return #g >= 2 and g or nil
+end
+Driver.AuraGroups = AuraGroups
+
+-- more than one button: you, then your target, several units, list order, or
+-- auras of their own shapes
 local function MultiUnit(d)
-    return TwoUnits(d) or UnitList(d) ~= nil or ListRanks(d) ~= nil
+    return TwoUnits(d) or UnitList(d) ~= nil or ListRanks(d) ~= nil or AuraGroups(d) ~= nil
 end
 Driver.MultiUnit = MultiUnit
 
@@ -266,6 +277,15 @@ Driver.UnitLanes = UnitLanes
 -- The icon's buttons: one per unit, or in list order one per unit and rank,
 -- yours over the target's, each unit's first rank highest.
 local function LanesFor(d)
+    local groups = AuraGroups(d)
+    if groups then
+        local out = {}
+        for i, g in ipairs(groups) do
+            out[i] = { unit = g.unit, harmful = g.harmful, caster = g.caster, rank = i, rankIDs = g.ids }
+        end
+        for i, l in ipairs(out) do l.rise = (#out - i) * RISE end
+        return out
+    end
     local base = UnitLanes(d)
     local ranks = ListRanks(d)
     if not ranks then return base end
@@ -286,7 +306,7 @@ local function LaneSig(list)
     local t = {}
     for i, l in ipairs(list) do
         t[i] = l.unit .. (l.harmful and ":h" or ":b") .. ":" .. (l.sort or "")
-            .. (l.rankIDs and (":" .. table.concat(l.rankIDs, "+")) or "")
+            .. (l.rankIDs and (":" .. table.concat(l.rankIDs, "+")) or "") .. (l.caster and (":" .. l.caster) or "")
     end
     return table.concat(t, ",")
 end
@@ -296,6 +316,8 @@ end
 -- narrows every unit. It is read from the record, so an edit needs no rewire.
 local function FilterForLane(d, lane)
     local _, _, caster = ShapeOf(d)
+    -- a group of auras with their own caster ("any": anyone)
+    if lane.caster then caster = lane.caster ~= "any" and lane.caster or nil end
     local f = lane.harmful and "HARMFUL" or "HELPFUL"
     if caster == "mine" then return f .. "|PLAYER" end
     if caster == "others" then return f .. "|!PLAYER" end
@@ -606,6 +628,12 @@ function Driver.ChargesState(rec)
     if not cap or cap < 2 then return nil end
     return { kind = kind, a = a, b = b, max = math.max(cap, math.max(a, b) + 1),
         look = Driver.CountLook(rec, "states", "charges") }
+end
+
+-- An aura trigger wants the icon's look cut on its stage (Drivers\AD_ExtAuraTrig.lua).
+local function XCut(rec)
+    local XA = NS.ExtAuraTrig
+    return XA ~= nil and XA.WantsCut ~= nil and XA.WantsCut(rec) == true
 end
 
 -- What the icon's stage carries for the charges state (DriverAura.SyncGate), or nil.
@@ -1267,7 +1295,7 @@ end
 local function EnsureStage(entry, rec)
     if entry.stage then return entry.stage end
     -- an aura icon, an aura over a cooldown, or a charges state's cut
-    if not (FB_OK and rec and (rec.kind == "aura" or ShapeFor(rec) or entry.gate)) then return nil end
+    if not (FB_OK and rec and (rec.kind == "aura" or ShapeFor(rec) or entry.gate or entry.xcut)) then return nil end
     local st = CreateFrame("Frame", nil, UIParent)
     st:SetSize(1, 1)
     st:SetPoint("TOP", UIParent, "TOP", 0, -80)
@@ -1310,7 +1338,7 @@ local function StageLook(entry, on)
     -- a cooldown's move runs again: a piece made since (a shadow switched on)
     -- follows, and its texts with a charges state's cut
     if on and (not entry.staged or not aura) then
-        move(f, entry.stage._adDim, entry.gate ~= nil)
+        move(f, entry.stage._adDim, entry.gate ~= nil or entry.xcut == true)
         entry.staged = true
     elseif not on and entry.staged then
         move(f, nil)
@@ -1339,7 +1367,7 @@ end
 -- (DropBuffer). A charges state's cut needs it too; the aura's button keeps its own setting.
 local function GateCuts(entry)
     local g = entry.gate
-    return g ~= nil and (g.whole or g.copy) == true
+    return (g ~= nil and (g.whole or g.copy) == true) or entry.xcut == true
 end
 
 -- A stage whose buttons carry the piece shows only while it holds its picture;
@@ -2267,7 +2295,7 @@ end
 -- Play on screen starting or stopping on this icon: its container follows.
 function Driver.SyncAlpha(id)
     local entry = entries[id]
-    if entry and entry.holder and ((#entry.subs > 0 and not entry.off) or entry.gate) then
+    if entry and entry.holder and ((#entry.subs > 0 and not entry.off) or entry.gate or entry.xcut) then
         SyncEntryAlpha(entry)
     end
 end
@@ -2369,7 +2397,7 @@ local function HookHolder(f)
     end)
     f:HookScript("OnShow", function(self)
         local e = entries[self._adRecId]
-        if e and e.stage and e.holder == self and (not e.off or e.gate) then SyncEntryAlpha(e) end
+        if e and e.stage and e.holder == self and (not e.off or e.gate or e.xcut) then SyncEntryAlpha(e) end
     end)
     hooksecurefunc(f, "SetFrameStrata", Driver.FollowHolder)
     hooksecurefunc(f, "SetFrameLevel", Driver.FollowHolder)
@@ -2392,22 +2420,24 @@ end
 local function SyncGate(rec, f)
     local entry = entries[rec.id]
     local g = Driver.ChargeGate(rec)
-    if not g and not (entry and entry.gate) then return end
+    local xc = XCut(rec)
+    if not g and not xc and not (entry and (entry.gate or entry.xcut)) then return end
     if not entry then
         entry = { rec = rec, subs = {}, parked = false, gen = 0 }
         entries[rec.id] = entry
     end
     entry.gate = g
+    entry.xcut = xc or nil
     if #entry.subs > 0 and not entry.off then
         -- the overlay's stage: the texts follow the cut there, or come home
         if entry.holder == f and entry.stage then
             if entry.staged and AnchorStage(entry) then StageLook(entry, true) end
             SyncEraser(entry)
-            if not g then DropBuffer(entry) end
+            if not (g or xc) then DropBuffer(entry) end
         end
         return
     end
-    if not g then
+    if not (g or xc) then
         SyncChargeGate(entry)
         StageLook(entry, false)
         if entry.stage then entry.stage:SetAlpha(0) end
@@ -2421,6 +2451,36 @@ local function SyncGate(rec, f)
     if AnchorStage(entry) then StageLook(entry, true) end
     SyncEraser(entry)
     SyncEntryAlpha(entry)
+end
+
+-- An aura trigger's Active opacity (Drivers\AD_ExtAuraTrig.lua): the icon's
+-- whole look rides its stage, as for a charges state's cut.
+function Driver.SyncCut(rec, f)
+    if not (IS_121 and rec and f) or rec.kind == "aura" then return end
+    SyncGate(rec, f)
+end
+
+-- The stage's inner frame for a cut's container, made with the stage when
+-- missing (the prebuild: no holder yet).
+function Driver.XCutPrep(rec)
+    if not (IS_121 and FB_OK and rec) or rec.kind == "aura" then return nil end
+    local entry = entries[rec.id]
+    if not entry then
+        entry = { rec = rec, subs = {}, parked = false, gen = 0 }
+        entries[rec.id] = entry
+    end
+    entry.xcut = true
+    local st = EnsureStage(entry, rec)
+    return st and st._adDim or nil
+end
+
+-- The cut's stage now: its inner frame, the stage, and whether the look rides
+-- it inside its own picture (an eraser shows only then).
+function Driver.XCutStage(rec)
+    local entry = rec and entries[rec.id]
+    local st = entry and entry.stage
+    if not st then return nil, nil, false end
+    return st._adDim, st, entry.staged == true and entry.fbOn == true and Factory.HoldsPicture(st)
 end
 
 -- A totem icon's count look (Totems at a count): built, moved or dropped at its attach.
@@ -2455,6 +2515,8 @@ local function AttachEntry(rec, f, d)
     entry.lift = (rec.kind ~= "aura") and 1 or nil
     -- a spell's charges state cuts the whole look on this stage, the aura's with it
     entry.gate = (rec.kind ~= "aura") and Driver.ChargeGate(rec) or nil
+    -- an aura trigger's Active opacity cuts it too (Drivers\AD_ExtAuraTrig.lua)
+    entry.xcut = (rec.kind ~= "aura") and XCut(rec) or nil
     -- the Missing glows that wait on the spell's states or conditions
     entry.gated = Driver.GatedSlots(rec)
     entry.gateSig = nil
@@ -2750,7 +2812,7 @@ end)
 Events.OnMessage("AD_VISIBILITY", "adaura", function()
     for _, entry in pairs(entries) do
         -- a switched-off overlay keeps its container at 0; a charges state's stage follows
-        if entry.holder and ((#entry.subs > 0 and not entry.off) or entry.gate) and entry.holder:IsShown() then
+        if entry.holder and ((#entry.subs > 0 and not entry.off) or entry.gate or entry.xcut) and entry.holder:IsShown() then
             SyncEntryAlpha(entry)
         end
     end

@@ -367,7 +367,7 @@ function TR.Banners()
         b.gain:SetText(scale and string.format(Tr("%s on %s"), gain, scale.name) or gain)
         b:ClearAllPoints()
         local host = GroupLootFrame1
-        if GL.drop.roll and host and host:IsShown() then
+        if GL.drop.roll and host and NS.Store.PlainBool(host:IsShown(), false) then
             b:SetPoint("BOTTOM", host, "TOP", 0, 8)
         else
             b:SetPoint("CENTER", UIParent, "CENTER", 0, 120)

@@ -21,6 +21,9 @@ loader:SetScript("OnEvent", function(self, event, arg1)
         if Theme then Theme.ApplySaved() end
         -- Aura slots are created parked here: the load window is the one
         -- time engine slot creation is legal, even in combat or an instance.
+        -- Timed for /arcperf: what the loading screen spends building them.
+        local t0 = debugprofilestop and debugprofilestop()
+        local c0 = NS.Perf and NS.Perf.containers or 0
         if NS.DriverAura and NS.DriverAura.PreBuild then
             NS.DriverAura.PreBuild()
         end
@@ -32,6 +35,14 @@ loader:SetScript("OnEvent", function(self, event, arg1)
         end
         -- icons' triggers on an aura: their game buttons, parked
         if NS.ExtAuraTrig and NS.ExtAuraTrig.PreBuild then NS.ExtAuraTrig.PreBuild() end
+        if t0 and NS.Perf then
+            -- and what the group reads as this early (a raid known here lets raid slots wait for one)
+            local raid = IsInRaid and IsInRaid()
+            local n = GetNumGroupMembers and GetNumGroupMembers()
+            if issecretvalue and (issecretvalue(raid) or issecretvalue(n)) then raid, n = "secret", "secret" end
+            NS.Perf.loadBuild = { ms = debugprofilestop() - t0, containers = (NS.Perf.containers or 0) - c0,
+                raid = tostring(raid), members = tostring(n) }
+        end
         self:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         -- On Forever the client can assign the saved variables global after

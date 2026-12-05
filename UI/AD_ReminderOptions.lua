@@ -1074,7 +1074,7 @@ function RP.Build(kit)
             if r and R then R.AddTrigger(r) end
             AT.LayoutPage(pg)
         end },
-    }, "left", addVis)
+    }, nil, addVis)
 
     -- Appearance: the reminder's own look (Schema.REMINDER_LOOK). Each row reads
     -- the group's value until set here; Use group appearance drops them all.

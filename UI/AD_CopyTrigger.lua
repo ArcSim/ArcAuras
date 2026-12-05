@@ -1,5 +1,5 @@
--- AD_CopyTrigger: a trigger's Copy to... window on the icon Effects tab: hands that one trigger's effects to the icons ticked.
--- Owns the window, the copy and its Undo; UI\AD_EffectsTab.lua puts Copy to... and the Undo line in the trigger's head.
+-- AD_CopyTrigger: a trigger's Copy to... window on the Effects tab: hands that one trigger to the icons or bars ticked.
+-- Owns the window, the copy and its Undo; UI\AD_EffectsTab.lua and UI\AD_BarEffects.lua put Copy to... and the Undo line in the trigger's head.
 local ADDON, NS = ...
 local Options = NS.Options
 if not Options then return end
@@ -34,18 +34,152 @@ end
 
 -- The copy
 
+-- Triggers on another spell, an aura or a While (Core\AD_ExtTriggers.lua): a
+-- numbered slot of the item's own "xt<k>..." fields. Its copy is the whole
+-- trigger, into a free slot of each target, on top of its list: the target's
+-- other triggers never move.
+local function XT() return NS.ExtTriggers end
+function CY.ExtSlot(c) return c and c.st and tonumber(c.st.ext) or nil end
+
+-- each effect's fields by the part after "xt<k>", per family; the rest of a
+-- slot (its kind, spell, state, unit, conditions) is the trigger itself
+CY.EXT_FX = {
+    icon = { order = { "look", "glow", "sound" },
+        on = { look = { "AlphaOn", "Desaturate", "TintEnabled" }, glow = { "Glow" }, sound = { "SoundEnabled" } } },
+    bar = { order = { "alpha", "fill", "glow" },
+        on = { alpha = { "AlphaOn" }, fill = { "FillOn" }, glow = { "Glow" } } },
+}
+local LOOK_PARTS = { AlphaOn = true, Alpha = true, Desaturate = true, TintEnabled = true, TintColor = true }
+function CY.ExtFxOfPart(fam, sec, part)
+    if fam == "bar" then
+        if part == "AlphaOn" or part == "Alpha" then return "alpha" end
+        if part == "FillOn" or part == "FillColor" then return "fill" end
+        if part:sub(1, 4) == "Glow" then return "glow" end
+        return nil
+    end
+    if sec == "alerts" then return "sound" end
+    if LOOK_PARTS[part] then return "look" end
+    if part:sub(1, 4) == "Glow" then return "glow" end
+    return nil
+end
+
+local function Fam(r) return (r and r.type == "bar") and "bar" or "icon" end
+
+-- every field of slot k the family's schema has: { sec, part }
+function CY.SlotParts(fam, k)
+    local S = NS.Schema
+    local sch = (fam == "bar") and S.bar or S.icon
+    local pre, out = "xt" .. k, {}
+    for _, sec in ipairs({ "states", "alerts" }) do
+        local names = {}
+        for name in pairs(sch[sec] and sch[sec].fields or {}) do
+            if name:sub(1, #pre) == pre and name:sub(#pre + 1, #pre + 1):match("%u") then names[#names + 1] = name end
+        end
+        table.sort(names)
+        for _, name in ipairs(names) do out[#out + 1] = { sec, name:sub(#pre + 1) } end
+    end
+    return out
+end
+
+local function Own(r, sec, f)
+    local o = r and r.o and r.o[sec]
+    return o and o[f]
+end
+
+-- the slot's effects that are on, in the family's order
+function CY.ExtFx(r, k)
+    local def = CY.EXT_FX[Fam(r)]
+    local out = {}
+    for _, fx in ipairs(def.order) do
+        local sec = (fx == "sound") and "alerts" or "states"
+        for _, part in ipairs(def.on[fx]) do
+            if Own(r, sec, "xt" .. k .. part) == true then
+                out[#out + 1] = fx
+                break
+            end
+        end
+    end
+    return out
+end
+
+-- the slot names what it waits on: a spell or an aura, or a condition
+function CY.ExtSourceSet(r, k)
+    local X = XT()
+    local kind = X and X.Kind(r, k)
+    if not kind then return false end
+    if kind == "while" then
+        local _, list = X.Conds(r, k)
+        return list ~= nil and #list > 0
+    end
+    return (tonumber(Store().Resolve(r, "states", "xt" .. k .. "Spell")) or 0) > 0
+end
+
+-- a free slot on the target, or nil when all are in use
+function CY.FreeSlot(t)
+    local X = XT()
+    for k = 1, X.SLOTS do
+        if not X.Kind(t, k) then return k end
+    end
+    return nil
+end
+
+-- can the target hold this trigger: its family and kind ("kind"), a free slot ("full")
+function CY.ExtWhy(src, c, t)
+    local X, k = XT(), CY.ExtSlot(c)
+    if not (X and k and t) or t == src or t.type ~= src.type then return "kind" end
+    if t._adMulti or t._adDefaults or t._adLayoutTier then return "kind" end
+    local kind = X.Kind(src, k)
+    local ok = (kind == "aura") and X.TakesAura(t) or (kind ~= "aura" and X.Takes(t))
+    if not ok then return "kind" end
+    if not CY.FreeSlot(t) then return "full" end
+    return nil
+end
+
+-- the trigger into a free slot of t: its own fields, those of the effects
+-- picked, on top of t's list; what Undo needs
+function CY.CopyExt(src, k, t, fxOn)
+    local S, X = Store(), XT()
+    local j = CY.FreeSlot(t)
+    if not j then return nil end
+    local fam = Fam(src)
+    local entry = { id = t.id, ext = j, order = Copy(Own(t, "states", "xtOrder")), hadC = t.c ~= nil }
+    X.ClearFields(t, j)
+    for _, p in ipairs(CY.SlotParts(fam, k)) do
+        local fx = CY.ExtFxOfPart(fam, p[1], p[2])
+        local v = Own(src, p[1], "xt" .. k .. p[2])
+        if v ~= nil and (not fx or fxOn[fx]) then S.SetOverride(t, p[1], "xt" .. j .. p[2], Copy(v)) end
+    end
+    -- a While trigger fades through the conditions' pass, which reads rec.c
+    if X.Kind(t, j) == "while" then t.c = t.c or {} end
+    local list = { j }
+    for _, x in ipairs(X.Order(t)) do
+        if x ~= j then list[#list + 1] = x end
+    end
+    S.SetOverride(t, "states", "xtOrder", table.concat(list, ","))
+    return entry
+end
+
 -- Copy to... is on one icon's plain trigger that does something: not an own
--- look, a count state, the fade rules or a combined trigger.
+-- look, a count state, the fade rules or a combined trigger. A trigger on
+-- another spell, an aura or a While has it on icons and bars once it names
+-- what it waits on.
 function CY.CardOK(r, c)
-    if not (r and c and c.st) or r.type ~= "icon" then return false end
+    if not (r and c and c.st) then return false end
     if r._adMulti or r._adDefaults or r._adLayoutTier then return false end
-    -- a trigger on another spell is a slot of its own icon: not copied yet
-    if c.i or c.isCount or c.isWhile or c.st.combo or c.st.ext then return false end
+    local k = CY.ExtSlot(c)
+    if k then
+        local X = XT()
+        return (r.type == "icon" or r.type == "bar") and X ~= nil and X.Takes(r) and CY.ExtSourceSet(r, k)
+    end
+    if r.type ~= "icon" then return false end
+    if c.i or c.isCount or c.isWhile or c.st.combo then return false end
     return #CY.FxOf(r, c) > 0
 end
 
 -- the effects the card has, in tab order
 function CY.FxOf(r, c)
+    local k = CY.ExtSlot(c)
+    if k then return CY.ExtFx(r, k) end
     local E, out = EF(), {}
     if not (E and E.Allowed) then return out end
     for _, fx in ipairs(E.Allowed(r, c)) do
@@ -179,6 +313,7 @@ end
 
 -- the icon can take at least one of the effects
 function CY.Takes(src, c, t, fxs)
+    if CY.ExtSlot(c) then return CY.ExtWhy(src, c, t) == nil end
     if not (t and t.type == "icon" and t ~= src) then return false end
     if not CY.CardOn(t, c.st.key) then return false end
     for _, fx in ipairs(fxs) do
@@ -193,6 +328,21 @@ end
 function CY.Copy(src, c, ids, fxs)
     local S = Store()
     local snap, n = {}, 0
+    local k = CY.ExtSlot(c)
+    if k then
+        local on = {}
+        for _, fx in ipairs(fxs or {}) do on[fx] = true end
+        for _, id in ipairs(ids or {}) do
+            local t = S.Get(id)
+            local e = t and CY.Takes(src, c, t, fxs) and CY.CopyExt(src, k, t, on)
+            if e then
+                n = n + 1
+                snap[#snap + 1] = e
+            end
+        end
+        if n > 0 then S.Dirty("style") end
+        return n, snap
+    end
     for _, id in ipairs(ids or {}) do
         local t = S.Get(id)
         if t and CY.Takes(src, c, t, fxs) then
@@ -224,7 +374,12 @@ function CY.Undo(snap)
     local S = Store()
     for _, e in ipairs(snap or {}) do
         local t = S.Get(e.id)
-        if t then
+        if t and e.ext then
+            -- a copied trigger: its slot freed, the list and rec.c as they were
+            XT().Remove(t, e.ext)
+            S.SetOverride(t, "states", "xtOrder", Copy(e.order))
+            if not e.hadC and type(t.c) == "table" and next(t.c) == nil then t.c = nil end
+        elseif t then
             for _, f in ipairs(e.fields) do S.SetOverride(t, f[1], f[2], Copy(f[3])) end
         end
     end
@@ -243,32 +398,42 @@ function CY.UndoLast()
     local l = CY.last
     if not (l and l.snap) then return false end
     CY.Undo(l.snap)
-    CY.last = { id = l.id, key = l.key, undone = true }
+    CY.last = { id = l.id, key = l.key, undone = true, bar = l.bar }
     return true
 end
 function CY.DoneWords(l)
     if l.undone then return Tr("Undone") end
+    if l.bar then return l.n == 1 and Tr("Copied to 1 bar") or Tr("Copied to %d bars"):format(l.n) end
     return l.n == 1 and Tr("Copied to 1 icon") or Tr("Copied to %d icons"):format(l.n)
 end
 
 -- The list
 
--- every icon of a layout by fold: its groups, then its free icons
-function CY.Folds(lay)
+-- every icon (or bar) of a layout by fold: its groups, then the free ones
+function CY.Folds(lay, fam)
     local S = Store()
     local out = {}
-    local groups, free = S.ChildrenOf(lay)
+    local groups, free, bars = S.ChildrenOf(lay)
+    local bar = fam == "bar"
     for _, g in ipairs(groups) do
-        local icons = S.IconsOf(g)
-        if #icons > 0 then out[#out + 1] = { id = g.id, name = g.name or "?", icons = icons } end
+        local list = bar and S.BarsOf(g) or S.IconsOf(g)
+        if #list > 0 then out[#out + 1] = { id = g.id, name = g.name or "?", icons = list } end
     end
-    if #free > 0 then out[#out + 1] = { id = "f" .. tostring(lay.id), name = Tr("Free icons"), icons = free, free = true } end
+    local loose = bar and bars or free
+    if #loose > 0 then
+        out[#out + 1] = { id = "f" .. tostring(lay.id), name = bar and Tr("Free bars") or Tr("Free icons"), icons = loose, free = true }
+    end
     return out
 end
 
--- the fold an icon sits in
+-- the fold an icon or a bar sits in
 function CY.FoldOf(rec)
-    if rec.groupId then return rec.groupId end
+    if rec.type == "bar" then
+        local g = Store().BarGroupOf and Store().BarGroupOf(rec.id)
+        if g then return g.id end
+    elseif rec.groupId then
+        return rec.groupId
+    end
     local lay = Store().LayoutOf(rec)
     return "f" .. tostring(lay and lay.id)
 end
@@ -282,38 +447,45 @@ local function Has(set, k) return set[k] == true end
 function CY.Rows(s)
     local S = Store()
     local rows = {}
-    local word = Tr(ET().StateWord(s.src, s.c.st))
+    local word = CY.TrigWord(s.src, s.c)
     local fxs = CY.Picked(s)
+    local fam = Fam(s.src)
     local q = (s.q or ""):lower()
     local lays = {}
     if s.lay == "all" then lays = S.Layouts() else lays = { S.Get(s.lay) } end
     for _, lay in ipairs(lays) do
         if lay then
             if s.lay == "all" then rows[#rows + 1] = { kind = "lay", name = lay.name or "?" } end
-            for _, f in ipairs(CY.Folds(lay)) do
+            for _, f in ipairs(CY.Folds(lay, fam)) do
                 local icons = {}
                 for _, ic in ipairs(f.icons) do
                     if q == "" or tostring(ic.name or ""):lower():find(q, 1, true) then icons[#icons + 1] = ic end
                 end
                 if #icons > 0 then
-                    local ok, cant, ticked = {}, 0, 0
+                    local ok, cant, ticked, full = {}, 0, 0, {}
                     for _, ic in ipairs(icons) do
                         if CY.Takes(s.src, s.c, ic, fxs) then
                             ok[#ok + 1] = ic
                             if Has(s.ticks, ic.id) then ticked = ticked + 1 end
+                        elseif ic ~= s.src and CY.ExtSlot(s.c) and CY.ExtWhy(s.src, s.c, ic) == "full" then
+                            full[ic] = true
                         elseif ic ~= s.src then
                             cant = cant + 1
                         end
                     end
                     local open = q ~= "" or Has(s.open, f.id)
                     rows[#rows + 1] = { kind = "group", id = f.id, name = f.name, ok = ok, ticked = ticked, open = open,
-                        none = #ok == 0, word = word }
+                        none = #ok == 0, fullOnly = #ok == 0 and cant == 0 and next(full) ~= nil, word = word }
                     if open then
                         for _, ic in ipairs(icons) do
                             local takes = false
                             for _, x in ipairs(ok) do if x == ic then takes = true end end
                             if ic == s.src then
-                                rows[#rows + 1] = { kind = "icon", rec = ic, ok = false, note = Tr("this icon") }
+                                rows[#rows + 1] = { kind = "icon", rec = ic, ok = false, note = (fam == "bar") and Tr("this bar") or Tr("this icon") }
+                            elseif full[ic] then
+                                -- named, never hidden: every trigger slot of it is in use
+                                rows[#rows + 1] = { kind = "icon", rec = ic, ok = false, full = true,
+                                    note = Tr("all %d triggers in use"):format(XT().SLOTS) }
                             elseif takes then
                                 rows[#rows + 1] = { kind = "icon", rec = ic, ok = true, note = "" }
                             elseif s.showAll then
@@ -329,6 +501,13 @@ function CY.Rows(s)
         end
     end
     return rows
+end
+
+-- the trigger's name: a slot's own words (Core\AD_ExtTriggers.lua), else its state's
+function CY.TrigWord(r, c)
+    local k = CY.ExtSlot(c)
+    if k then return XT().Label(r, k) end
+    return Tr(ET().StateWord(r, c.st))
 end
 
 -- the effects picked in the Copies row, in tab order
@@ -361,6 +540,20 @@ end
 function CY.ButtonWords(s)
     local ids, nf = CY.TickedIds(s)
     local fxs = CY.Picked(s)
+    if CY.ExtSlot(s.c) then
+        -- the whole trigger: its name, to how many icons or bars
+        local w, n = CY.TrigWord(s.src, s.c), #ids
+        if s.src.type == "bar" then
+            if n == 0 then return Tr("Copy %s to 0 bars"):format(w) end
+            if n == 1 then return Tr("Copy %s to 1 bar"):format(w) end
+            if nf == 1 then return Tr("Copy %s to %d bars in 1 group"):format(w, n) end
+            return Tr("Copy %s to %d bars in %d groups"):format(w, n, nf)
+        end
+        if n == 0 then return Tr("Copy %s to 0 icons"):format(w) end
+        if n == 1 then return Tr("Copy %s to 1 icon"):format(w) end
+        if nf == 1 then return Tr("Copy %s to %d icons in 1 group"):format(w, n) end
+        return Tr("Copy %s to %d icons in %d groups"):format(w, n, nf)
+    end
     local trig = Tr(ET().StateWord(s.src, s.c.st))
     local noun = Tr((#fxs == 1 and CY.FX_NOUN[fxs[1]]) or "effects")
     local n = #ids
@@ -371,7 +564,9 @@ function CY.ButtonWords(s)
 end
 
 -- a Copies box's words: the effect, a glow with its style
+CY.EXT_WORD = { look = "Look", glow = "Glow", sound = "Sound", alpha = "Opacity", fill = "Fill color" }
 function CY.FxWords(r, c, fx)
+    if CY.ExtSlot(c) then return Tr(CY.EXT_WORD[fx] or fx) end
     local word = Tr(EF().FX_WORD[fx] or fx)
     if fx ~= "glow" then return word end
     local KeyDef = ET().KeyDef
@@ -398,15 +593,16 @@ function CY.Quick(s)
     local lay = S.LayoutOf(s.src)
     local mine, kind = {}, {}
     local home = CY.FoldOf(s.src)
-    for _, f in ipairs(lay and CY.Folds(lay) or {}) do
+    local bar = s.src.type == "bar"
+    for _, f in ipairs(lay and CY.Folds(lay, Fam(s.src)) or {}) do
         for _, ic in ipairs(f.icons) do
             if CY.Takes(s.src, s.c, ic, fxs) then
                 if f.id == home then mine[#mine + 1] = ic.id end
-                if ic.kind == s.src.kind then kind[#kind + 1] = ic.id end
+                if bar or ic.kind == s.src.kind then kind[#kind + 1] = ic.id end
             end
         end
     end
-    local phrase = CY.KIND_IN[s.src.kind] or "All icons like it in %s"
+    local phrase = bar and "All bars in %s" or CY.KIND_IN[s.src.kind] or "All icons like it in %s"
     return {
         { text = Tr("This group"), ids = mine },
         { text = Tr(phrase):format(lay and lay.name or "?"), ids = kind },
@@ -527,7 +723,8 @@ function CY.FillRow(r, d, w)
         r.count:Show()
         r.count:ClearAllPoints()
         r.count:SetPoint("RIGHT", -6, 0)
-        r.count:SetText(d.none and Tr("none can take %s"):format(d.word) or Tr("%d of %d"):format(d.ticked, #d.ok))
+        r.count:SetText((d.fullOnly and Tr("no free trigger")) or (d.none and Tr("none can take %s"):format(d.word))
+            or Tr("%d of %d"):format(d.ticked, #d.ok))
         local c = d.ticked > 0 and COL.arc or COL.faint
         r.count:SetTextColor(c[1], c[2], c[3])
         r.name:SetWidth(math.max(40, w - 42 - math.ceil(TextW(r.count)) - 14))
@@ -544,7 +741,7 @@ function CY.FillRow(r, d, w)
         r.name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
         r.name:SetText(d.rec.name or "?")
         r.name:SetPoint("LEFT", 48, 0)
-        local text, c = Options.IconPillText(d.rec.kind)
+        local text, c = Options.RecPillText(d.rec)
         r.pill.fs:SetText(Tr(text))
         r.pill:SetWidth(math.ceil(TextW(r.pill.fs)) + 10)
         AT.PaintPill(r.pill, r.pill.fs, c, 0.45)
@@ -780,6 +977,13 @@ function CY.FillFx()
         b:Show()
         x = x + b:GetWidth() + 14
     end
+    -- a trigger with no effect yet copies itself alone
+    if not CY.fxNone then
+        CY.fxNone = Font(CY.win, 11, COL.dim)
+        CY.fxNone:SetPoint("TOPLEFT", CY.win, "TOPLEFT", CY.PAD + CY.LABEL_W, -(1 + 30 + CY.PAD + 4))
+        CY.fxNone:SetText(Tr("The trigger, no effects yet"))
+    end
+    CY.fxNone:SetShown(#s.fxs == 0)
 end
 
 -- Everything from the state: the boxes, the picks, the rows, the button.
@@ -836,7 +1040,10 @@ function CY.Open(r, c, done)
     for _, fx in ipairs(fxs) do on[fx] = true end
     CY.s = { src = r, c = c, lay = lay and lay.id or "all", open = { [CY.FoldOf(r)] = true }, ticks = {},
         showAll = false, q = "", fxs = fxs, fxOn = on, done = done }
-    if win.titleText then win.titleText:SetText(Tr("Copy %s's effects to..."):format(Tr(ET().StateWord(r, c.st)))) end
+    if win.titleText then
+        local w = CY.TrigWord(r, c)
+        win.titleText:SetText(CY.ExtSlot(c) and Tr("Copy %s to..."):format(w) or Tr("Copy %s's effects to..."):format(w))
+    end
     CY.search:SetText("")
     CY.Refill()
     local main = _G.ArcUIv2Options
@@ -865,7 +1072,7 @@ function CY.DoCopy()
     local ids = CY.TickedIds(s)
     if #ids == 0 then return end
     local n, snap = CY.Copy(s.src, s.c, ids, CY.Picked(s))
-    CY.last = { id = s.src.id, key = s.c.key, n = n, snap = snap }
+    CY.last = { id = s.src.id, key = s.c.key, n = n, snap = snap, bar = s.src.type == "bar" }
     local done = s.done
     CY.win:Hide()
     if done then done() end

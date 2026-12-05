@@ -509,7 +509,7 @@ function Options.BarGlowRows(pg, ctx, win, c)
     for k = 1, slots do
         if Options.BuildYield then Options.BuildYield() end
         local suf = BGO.Suf(k)
-        local fields, labels = { "barGlow" .. suf, "barGlowWhen" .. suf }, {}
+        local fields, labels = { "barGlow" .. suf, "barGlowWhen" .. suf, "barGlowStacks" .. suf }, {}
         labels["barGlowWhen" .. suf] = BGO.WORDS.When
         local rest = {}
         for _, key in ipairs(BGO.REST) do
@@ -528,6 +528,9 @@ function Options.BarGlowRows(pg, ctx, win, c)
             "Glows", nil, { card = {
                 when = function(r)
                     if Store.Resolve(r, "glows", "barGlow" .. suf) ~= true then return "" end
+                    if Store.Resolve(r, "glows", "barGlowWhen" .. suf) == "stacks" then
+                        return NS.AT.Tr("from %d stacks"):format(Store.Resolve(r, "glows", "barGlowStacks" .. suf) or 2)
+                    end
                     local w = BGO.WHEN_WORDS[Store.Resolve(r, "glows", "barGlowWhen" .. suf) or "up"]
                     return w and ("while " .. w) or ""
                 end,
@@ -537,7 +540,7 @@ function Options.BarGlowRows(pg, ctx, win, c)
                     BGO.TrackRow(pg, ctx, win, k, cardVis)
                     BGO.AuraRows(pg, ctx, win, k, cardVis)
                     BGO.SpellRows(pg, ctx, win, k, cardVis)
-                    c.SectionRows(pg, "bar", "glows", ctx, cardVis, { "barGlowWhen" .. suf }, { labels = labels })
+                    c.SectionRows(pg, "bar", "glows", ctx, cardVis, { "barGlowWhen" .. suf, "barGlowStacks" .. suf }, { labels = labels })
                     BGO.StaleNote(pg, ctx, k, cardVis)
                     BGO.PackNote(pg, ctx, k, cardVis)
                     c.SectionRows(pg, "bar", "glows", ctx, cardVis, rest, { labels = labels })

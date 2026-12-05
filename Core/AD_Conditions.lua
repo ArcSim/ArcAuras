@@ -1365,6 +1365,8 @@ end
 function Conditions.Offered(d, rec, list)
     if d.avail and not d.avail() then return false end
     if d.negOnly and (list == "loadWhen" or list == "showWhen") then return false end
+    -- the Never load box says it
+    if d.key == "always" and list == "loadNever" then return false end
     if d.class and d.class ~= Store.ClassTag() then
         return rec ~= nil and Conditions.Has(rec, list, d.key)
     end

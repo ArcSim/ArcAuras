@@ -463,6 +463,18 @@ local function FoldHideWhen(rec)
     end
 end
 
+-- "Never while: Always" is Never load said another way; as Never load it shows
+-- in the box, the sidebar and the sentence, and frees what it held.
+local function FoldNeverAlways(rec)
+    local c = rec.c
+    local ln = type(c) == "table" and c.loadNever
+    if type(ln) ~= "table" or ln.always ~= true then return end
+    c.never = true
+    ln.always = nil
+    if next(ln) == nil then c.loadNever = nil end
+end
+Store._foldNeverAlways = FoldNeverAlways   -- used by the offline tests
+
 -- Folds the Segments block of a resource or aura bar below rec.v 2: a counted
 -- bar (aura stacks, combo points) that showed dividers gets tick marks in
 -- "Every point" mode, and an aura bar with segmentsShow false gets
@@ -1100,6 +1112,25 @@ function Store.Normalize()
     -- reminders and aura reminders (aura icons, Store.NewAuraReminder) only:
     -- an orphaned reminder goes, and any other icon found in one (an early
     -- build filled them with icons) becomes a free icon of its layout.
+    for _, g in pairs(DB.records) do
+        if g.type == "group" and g.groupKind == "trinket" and type(g.members) == "table" then
+            local lay = DB.records[g.layoutId]
+            for i = #g.members, 1, -1 do
+                local mid = g.members[i]
+                local m = DB.records[mid]
+                if m and m.type == "icon" and m.kind ~= "trinket" and m.kind ~= "item" then
+                    table.remove(g.members, i)
+                    if lay and type(lay.members) == "table" then
+                        m.groupId, m.gpos, m.layoutId = nil, nil, lay.id
+                        m.pos = { x = 0, y = -60 }
+                        lay.members[#lay.members + 1] = mid
+                    else
+                        DB.records[mid] = nil
+                    end
+                end
+            end
+        end
+    end
     for id, rec in pairs(DB.records) do
         if rec.type == "reminder" then
             local g = DB.records[rec.groupId]
@@ -1339,6 +1370,7 @@ function Store.Normalize()
         end
         -- These fold before the strip below drops the retired keys they read.
         FoldHideWhen(rec)
+        FoldNeverAlways(rec)
         FoldBarMarks(rec)
         FoldResFormat(rec)
         FoldAuraLabels(rec)
@@ -4993,7 +5025,14 @@ function Store.CleanTrinket(rec)
         v = tonumber(v)
         return (v and v > 0 and v == math.floor(v)) and v or nil
     end
-    local out = { tracked = {}, slotOf = {}, order = {}, fallback = {}, seeded = t.seeded == true or nil }
+    local out = { tracked = {}, slotOf = {}, order = {}, fallback = {}, seeded = t.seeded == true or nil,
+        membersMade = t.membersMade == true or nil, hideBagPassive = t.hideBagPassive == true or nil, whileRules = {} }
+    for _, r in ipairs(type(t.whileRules) == "table" and t.whileRules or {}) do
+        if type(r) == "table" and Id(r.id) and (r.slot == "slot13" or r.slot == "slot14")
+            and type(r.when) == "string" and #r.when <= 32 and #out.whileRules < 12 then
+            out.whileRules[#out.whileRules + 1] = { id = Id(r.id), slot = r.slot, when = r.when }
+        end
+    end
     for k, v in pairs(type(t.tracked) == "table" and t.tracked or {}) do
         if v == true and Id(k) then out.tracked[Id(k)] = true end
     end
@@ -5014,6 +5053,25 @@ function Store.CleanTrinket(rec)
         out.fallback[slot] = type(t.fallback) == "table" and Id(t.fallback[slot]) or nil
     end
     rec.trinket = out
+end
+
+-- A Trinket Group's own icons, made for it and never moved in from elsewhere: a worn slot is a trinket
+-- icon (driver.slotID 13 / 14), a bag trinket an item icon (driver.itemID). Never locked to the creator.
+function Store.NewTrinketMember(groupId, kind, driver, name)
+    local g = Store.Get(groupId)
+    if not (g and g.type == "group" and g.groupKind == "trinket") then return nil end
+    if kind ~= "trinket" and kind ~= "item" then return nil end
+    local id = NewId()
+    local rec = {
+        id = id, type = "icon", kind = kind, groupId = groupId,
+        name = name or ("Icon " .. id),
+        driver = driver or {}, o = {}, c = {},
+    }
+    g.members[#g.members + 1] = id
+    Store.IconTemplate(rec, function(sec, fld, v) TemplateSet(rec, sec, fld, v) end)
+    DB.records[id] = rec
+    Store.Dirty("tree")
+    return rec
 end
 
 -- A Bar Group's bars, in its order.

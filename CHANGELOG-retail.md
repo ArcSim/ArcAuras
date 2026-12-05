@@ -1,5 +1,34 @@
 # Arc Auras
 
+## 3.4.2
+
+Load Conditions you can see and edit in bulk, a reworked Trinket Group, segmented stack bars, and bar fixes.
+
+### New Features
+
+- **Load Conditions** - Classes and specs are now icons you click, a class's talent tree opens right in the tab, and a group or icon shows which classes its layout already leaves out and offers to add one.
+- **Edit many at once** - A layout's Load Conditions tab lists everything inside it, so you can copy, turn on or clear their rules together, and it flags anything that can never load.
+- **Trinket Group** - Its slots and bag trinkets are now icons you style like any other, Swapping shows what each slot wears and what goes on next, and a trinket can go on while you are mounted, swimming or resting.
+- **Segmented stack bars** - An aura stack bar can show one segment per stack with a gap between them, and Arc UI's segmented bars import that way.
+- **Glow at a stack count** - A bar's glow can light from a stack count you pick.
+- **The whole raid** - An aura icon's units can now include your whole raid, such as your Prayer of Mending on everyone.
+
+### Improvements
+
+- **Switched-off items** - Anything set to never load is marked Off in the sidebar and its editor, with a button to turn it back on.
+- **Arc UI import** - Profiles you were not using come in as their own switched-off layout instead of mixed into your character's.
+- **Trinket Group layout** - Stack the slots down, move or drag the bag row, add a trinket by its item ID, and hide passive trinkets in the slots, the bags or both.
+- **Text size** - A new Scale text with icon size switch under Text lets an icon's texts keep the exact size you set.
+- **Longer time-left glows** - Glow and show times now go up to an hour, so a 30-minute food buff can warn at 10 minutes.
+- **Button order** - Import, Add and other buttons that make something now sit at the right, with Remove, Delete and Undo on the left.
+
+### Bug Fixes
+
+- **Bar texture** - The Bar texture option is back under Appearance > Fill on every bar.
+- **Anchor lists** - A bar anchored through a list skips a bar hidden by its load conditions, so switching forms leaves no gap.
+- **Autocast glow** - Autocast on aura icons stays on the icon's edge, like on weapon enchant icons.
+- **Editing aura icons** - Changing an aura icon's unit or type over and over no longer builds up extra frames.
+
 ## 3.4.1
 
 Triggers on any spell or aura, a rebuilt Tracking tab for cooldown icons, a new Modules page, a cleaner Load Conditions tab, and prepared for patch 12.2.

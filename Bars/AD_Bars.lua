@@ -591,6 +591,53 @@ function Bars.StackSegmented(rec)
     return NS.AuraAppWindow ~= true or R(rec, "stackcolors", "scPosition") ~= false
 end
 
+-- Segmented aura stack bars: one cell per stack, each its own fill the game lights
+-- from its stack window (i - 1 .. i), whole pixels apart. Off on a ring, in a
+-- packing Aura Bar Group, past 20 stacks, and on clients with no stack window.
+Bars.SEG_MAX = 20
+function Bars.AuraSegmented(entry)
+    local rec = entry and entry.rec
+    if not (rec and rec.barKind == "aura" and entry.mode == "stack") then return false end
+    if NS.AuraAppWindow ~= true or R(rec, "stacklook", "style") ~= "segmented" then return false end
+    if Bars.RingOn and Bars.RingOn(rec) then return false end
+    local ABR = NS.AuraBarRows
+    if ABR and ABR.On and ABR.On(rec) then return false end
+    -- the reader is a local defined further down: through its export, at run time
+    local M = tonumber(Bars.MaxStacksFor and Bars.MaxStacksFor(rec)) or 5
+    return M <= Bars.SEG_MAX
+end
+
+-- The cells, each in its stack's colour: the base, a stack colour from its
+-- count on, Max stacks on the last.
+function Bars.StackCellPlan(rec, maxStacks)
+    local M = math.max(1, maxStacks or 1)
+    local base = R(rec, "fill", "color") or { 0.247, 0.788, 0.949, 1 }
+    local bands = StackBands(rec, M)
+    local maxC = (R(rec, "stackcolors", "maxColorEnabled") == true)
+        and (R(rec, "stackcolors", "maxColor") or { 0, 1, 0, 1 }) or nil
+    local layers = {}
+    for i = 1, M do
+        local c = base
+        for _, b in ipairs(bands or {}) do
+            if b.from <= i then c = b.color end
+        end
+        if maxC and i == M then c = maxC end
+        layers[i] = { kind = "cell", i = i, n = M, minA = i - 1, maxA = i,
+            x0 = (i - 1) / M, x1 = i / M, color = c, imm = true }
+    end
+    return layers, base
+end
+
+-- Cell i's span in whole physical pixels along a fill of totalPx pixels: the
+-- room left after the gaps is shared by one rounding, so every gap is exactly
+-- gapPx, every cell within a pixel of the others, and the last ends at the end.
+function Bars.SegSpan(i, n, totalPx, gapPx)
+    local room = math.max(n, totalPx - (n - 1) * gapPx)
+    local a = math.floor(room * (i - 1) / n + 0.5) + (i - 1) * gapPx
+    local b = math.floor(room * i / n + 0.5) + (i - 1) * gapPx
+    return a, b
+end
+
 -- Aura duration composition. Each layer is a full fill clipped by a mask
 -- (AuraMaskRect). Fractions are of the full duration; a drain bar paints the
 -- remaining fraction from the origin, a fill bar the elapsed fraction. Each
@@ -5388,7 +5435,18 @@ local function AuraPlan(entry)
     local texPath = ResolveBarTexture(R(rec, "fill", "texture"))
     local drain = (R(rec, "fill", "fillMode") or "drain") == "drain"
     local layers, fillColor, parts = {}, nil, {}
-    if entry.mode == "stack" then
+    if entry.mode == "stack" and Bars.AuraSegmented(entry) then
+        local M = AuraMaxStacks(rec)
+        layers, fillColor = Bars.StackCellPlan(rec, M)
+        parts[#parts + 1] = "Q" .. M .. ":" .. (tonumber(R(rec, "stacklook", "segGap")) or 2)
+        for _, L in ipairs(layers) do
+            parts[#parts + 1] = "c" .. L.minA .. ":" .. ColorKey(L.color)
+        end
+        if not Bars.TimeFillOn(rec) then parts[#parts + 1] = "nf" end
+        for _, b in ipairs(TextBands(entry) or {}) do
+            parts[#parts + 1] = string.format("b%.1f:%s", b.t, ColorKey(b.c))
+        end
+    elseif entry.mode == "stack" then
         local M = AuraMaxStacks(rec)
         local segmented = Bars.StackSegmented(rec)
         layers, fillColor = StackLayerPlan(rec, M, segmented)
@@ -5442,7 +5500,8 @@ local function AuraPlan(entry)
             .. ":" .. (R(rec, "fill", "ringDir") or "cw")
     end
     local split = #layers > 0
-    local shade = split and texPath ~= WHITE
+    entry.auraCells = (#layers > 0 and layers[1].kind == "cell") or nil
+    local shade = split and texPath ~= WHITE and not entry.auraCells
     if shade then layers[#layers + 1] = { kind = "shade" } end
     entry.auraPlan = layers
     entry.auraSplit = split
@@ -5594,7 +5653,8 @@ local function AuraStyleSlot(entry, s)
     -- seam shows two shades; otherwise the base carries the user's texture.
     -- A ring has no layers: its base carries the ring picture.
     local texPath = ring and Bars.RingArt(rec) or ResolveBarTexture(R(rec, "fill", "texture"))
-    local want = (kind == "shade" or (kind == "base" and not entry.auraSplit)) and texPath or WHITE
+    -- segmented: every cell wears the texture, the base under them is see-through
+    local want = (kind == "shade" or kind == "cell" or (kind == "base" and not entry.auraSplit)) and texPath or WHITE
     if s.texApplied ~= want then
         s.texApplied = want
         bar:SetStatusBarTexture(want)
@@ -5617,6 +5677,9 @@ local function AuraStyleSlot(entry, s)
     if kind == "base" then Bars.DressRing(bar, s.tex, rec, ring) end
     if kind == "shade" then
         bar:SetStatusBarColor(1, 1, 1, 1)
+    elseif kind == "base" and entry.auraCells then
+        local r, g, b = FillBaseColor(entry)
+        bar:SetStatusBarColor(r, g, b, 0)
     elseif kind == "base" then
         bar:SetStatusBarColor(FillBaseColor(entry))
     else
@@ -5625,7 +5688,7 @@ local function AuraStyleSlot(entry, s)
     end
     if s.sheen then
         ApplySheen(s.sheen, rec)
-        s.sheen:SetShown(R(rec, "fill", "useGradient") ~= false and not ring)
+        s.sheen:SetShown(R(rec, "fill", "useGradient") ~= false and not ring and not (entry.auraCells and kind == "base"))
     end
     if s.dur then AuraStyleText(s.dur, entry, TEXT_DEF_BY_KEY.dur) end
     if s.stk then AuraStyleText(s.stk, entry, TEXT_DEF_BY_KEY.stk) end
@@ -5877,6 +5940,10 @@ local function AuraLayoutLayers(entry)
                 Bars.TimeGateRect(lay.stepRect, fill, len, cross, L.f, vertical, rev)
             elseif L.kind == "band" then
                 AuraAxisRect(lay.host, fill, Snap(len * L.x0), Snap(len * L.x1), vertical, rev)
+            elseif L.kind == "cell" then
+                local gapPx = math.max(0, math.floor((tonumber(R(rec, "stacklook", "segGap")) or 2) + 0.5))
+                local a, b = Bars.SegSpan(L.i, L.n, math.floor(len / px + 0.5), gapPx)
+                AuraAxisRect(lay.host, fill, a * px, b * px, vertical, rev)
             else
                 local X = Snap(len * L.f)
                 if L.kind == "track" and L.side == "high" then
@@ -7293,6 +7360,53 @@ function PV.PaintAuraStack(e, count, M, remaining, len)
     end
     shell.fill:SetStatusBarColor(col[1], col[2], col[3], col[4] or 1)
     SetRunText(shell, "stk", StackCount(rec, count))
+    PV.SegGaps(e, M)
+end
+
+-- Segmented: the live bar's gaps, the same whole pixels (Bars.SegSpan), cut into
+-- the preview's one fill in the bar's background.
+function PV.SegGaps(e, M)
+    local gaps = e.pvGaps
+    local on = Bars.AuraSegmented(e)
+    if not on then
+        if gaps then for _, g in ipairs(gaps.list) do g:Hide() end end
+        return
+    end
+    local shell, rec = e.shell, e.rec
+    local fill = shell.fill
+    if not gaps then
+        local host = CreateFrame("Frame", nil, shell)
+        host:SetAllPoints(fill)
+        gaps = { host = host, list = {} }
+        e.pvGaps = gaps
+    end
+    gaps.host:SetFrameLevel(fill:GetFrameLevel() + 1)
+    local W, H = fill:GetWidth() or 0, fill:GetHeight() or 0
+    local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
+    local rev = R(rec, "fill", "reverseFill") == true
+    local len = vertical and H or W
+    local px = Px(shell)
+    local total = math.floor(len / px + 0.5)
+    local gapPx = math.max(0, math.floor((tonumber(R(rec, "stacklook", "segGap")) or 2) + 0.5))
+    local bg = e.bgRGBA or { 0, 0, 0, 1 }
+    for i = 1, M - 1 do
+        local g = gaps.list[i]
+        if not g then
+            g = gaps.host:CreateTexture(nil, "OVERLAY")
+            gaps.list[i] = g
+        end
+        local _, b = Bars.SegSpan(i, M, total, gapPx)
+        local a2 = Bars.SegSpan(i + 1, M, total, gapPx)
+        if gapPx > 0 and a2 > b then
+            g:SetTexture(e.bgPath or WHITE)
+            g:SetVertexColor(bg[1], bg[2], bg[3], 1)
+            AuraAxisRect(g, fill, b * px, a2 * px, vertical, rev)
+            g:Show()
+        else
+            g:Hide()
+        end
+    end
+    for i = M, #gaps.list do gaps.list[i]:Hide() end
 end
 
 -- The current moment of the current mode

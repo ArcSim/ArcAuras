@@ -1325,7 +1325,7 @@ function CO.RuleRows(pg, Rec, vis, owner, isBar, opts)
     local add = AT.RowActions(pg, {
         { label = "+ Add rule", w = 100, go = true,
           onClick = function() Edit(function(E, r) E.AddRule(r) end) end },
-    }, "left", function() return vis() and #Rules() < S.CUSTOM_MAX_RULES end)
+    }, nil, function() return vis() and #Rules() < S.CUSTOM_MAX_RULES end)
     Stamp(add, "ruleAdd", "+ Add rule")
 end
 
@@ -2117,7 +2117,7 @@ function CO.RuleSentences(pg, Rec, vis, owner)
     -- + Add rule in the panel's add green: a green edge and words on no fill
     local addRow = AT.AddRow(pg, 32, function() return vis() and #Rules() < S.CUSTOM_MAX_RULES end)
     local addB = AT.MakeGoButton(addRow, "+ Add rule", 100)
-    addB:SetPoint("LEFT", 12, 0)
+    addB:SetPoint("RIGHT", -12, 0)
     addB:SetScript("OnClick", function()
         AT.CloseDropdown()
         local r = Rec()

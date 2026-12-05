@@ -551,7 +551,7 @@ local function PaintTop(layer, rec, f, w, h, kS, a)
                 fs:Show()
                 -- how far the words reach: offset plus a generous width
                 local t = R("label", "labelText" .. suf) or ""
-                local size = (R("label", "labelSize" .. suf) or 12) * kS
+                local size = (R("label", "labelSize" .. suf) or 12) * NS.Factory.TextK(rec, kS)
                 mx = math.max(mx, math.ceil(math.abs(R("label", "labelX" .. suf) or 0) * kS
                     + math.max(#t * size * 0.7, size)))
                 my = math.max(my, math.ceil(math.abs(R("label", "labelY" .. suf) or 0) * kS + size * 1.5))

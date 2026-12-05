@@ -297,6 +297,10 @@ function Engine.IconSize(rec)
         -- an aura reminder: the row's size (Drivers\AD_DriverReminders.lua)
         bw = Snap(math.floor((Store.Resolve(g, "pulse", "auraSize") or 40) + 0.5), k)
         bh = bw
+    elseif g and g.groupKind == "trinket" and NS.TrinketGroup then
+        -- a worn slot or a bag trinket (Drivers\AD_TrinketGroup.lua)
+        bw = NS.TrinketGroup.IconUnits(g, rec)
+        bh = bw
     elseif g then
         local R = function(field) return Store.Resolve(g, "arrangement", field) end
         local scale = math.floor((R("iconSize") or 36) + 0.5) / 36

@@ -17,6 +17,8 @@ LT.MENU_CAT_W, LT.MENU_ITEM_W, LT.MENU_ITEM_H = 150, 190, 22
 LT.open, LT.added = {}, {}
 
 LT.WHO = { "role", "hero", "talents", "faction", "char", "level", "known", "sets" }
+-- what + Load for... offers: hero trees and talents are picked on the tree in place
+LT.WHO_MENU = { "role", "faction", "char", "level", "known", "sets" }
 LT.WHO_WORDS = { role = "Role", hero = "Hero Talents", talents = "Talents", faction = "Faction",
     char = "Only this character", level = "Level and Zone", known = "Known Spell", sets = "Set Pieces" }
 
@@ -55,12 +57,23 @@ function LT.ClassWords(r)
     local Store = NS.Store
     local on, all = {}, true
     local specless = Store.Specless and Store.Specless()
+    -- where it really loads: its own boxes and its group's and layout's together
+    local CS = Options.ClassSpec
+    local parents = CS and CS.Parents(r) or {}
+    local classOn = function(cls)
+        if CS then return CS.EffClass(r, cls, parents) end
+        return Store.ClassConditionState(r, cls.tag)
+    end
+    local specOn = function(cls, sp)
+        if CS then return CS.EffSpec(r, cls.tag, sp.id, parents) end
+        return Store.SpecConditionState(r, cls.tag, sp.id)
+    end
     for _, cls in ipairs(Store.ClassSpecMatrix()) do
-        if Store.ClassConditionState(r, cls.tag) then
+        if classOn(cls) then
             local specs, every = {}, true
             if not specless then
                 for _, sp in ipairs(cls.specs) do
-                    if Store.SpecConditionState(r, cls.tag, sp.id) then specs[#specs + 1] = sp.name
+                    if specOn(cls, sp) then specs[#specs + 1] = sp.name
                     else every = false end
                 end
             end
@@ -101,11 +114,16 @@ function LT.Extras(r)
             names[#names + 1] = (cat and cat.HeroName and cat.HeroName(id)) or Tr("hero %s"):format(id)
         end
         table.sort(names)
-        out[#out + 1] = #names == 0 and Tr("no hero tree") or LT.Join(names, "or")
+        out[#out + 1] = #names == 0 and Tr("no hero tree") or Tr("as %s"):format(LT.Join(names, "or"))
     end
-    local nt = #Store.TalentList(r)
-    if nt == 1 then out[#out + 1] = Tr("with 1 talent rule")
-    elseif nt > 1 then out[#out + 1] = Tr("with %d talent rules"):format(nt) end
+    -- the talents by name, joined the way Match reads them
+    local tal = {}
+    for _, e in ipairs(Store.TalentList(r)) do
+        tal[#tal + 1] = e.excluded and Tr("not %s"):format(e.name) or e.name
+    end
+    if #tal > 0 then
+        out[#out + 1] = Tr("with %s"):format(LT.Join(tal, c.talentMode == "any" and "or" or "and"))
+    end
     if c.factions then
         local on = {}
         for _, f in ipairs(C and C.FACTIONS or {}) do
@@ -186,6 +204,10 @@ function LT.Sentence(r, whenOn)
     local n = (whenOn and C) and LT.Words(r, "loadNever") or {}
     if whenOn and LT.CodeIn(r, "never") then n[#n + 1] = Tr("its code answers yes") end
     if #n > 0 then s = s .. " " .. Tr("Never while %s."):format(LT.Join(n, "or")) end
+    local lim = Options.ClassSpec and Options.ClassSpec.LimitWords(r) or ""
+    if lim ~= "" then s = s .. " " .. lim end
+    local inh = Options.ClassSpec and Options.ClassSpec.InheritWords(r) or ""
+    if inh ~= "" then s = s .. " " .. inh end
     return s
 end
 
@@ -547,7 +569,7 @@ function LT.WhoMenu(pg, ctx)
         local r = ctx()
         if not r then return end
         local items = {}
-        for _, key in ipairs(LT.WHO) do
+        for _, key in ipairs(LT.WHO_MENU) do
             if LT.WhoOffered(key) then
                 local used = LT.WhoUsed(r, key)
                 items[#items + 1] = { text = Tr(LT.WHO_WORDS[key]), on = not used, pick = function()
@@ -577,11 +599,16 @@ function LT.Rows(pg, ctx, tabVisible, isLayout)
     local open = function(key) return LT.open[pg] == key end
 
     AT.Section(pg, nil)
+    LT.OffRow(pg, ctx, loadVisible)
     LT.SentenceRow(pg, ctx, loadVisible)
+    -- a layout: its own rules, or everything it holds (UI\AD_LoadInside.lua)
+    local LI = isLayout and Options.LoadInside or nil
+    if LI then LI.Rows(pg, ctx, loadVisible) end
 
     -- every rule folds away while Never load is on: none of them can load it
     tabVisible = function()
         local r = ctx()
+        if LI and LI.Mode(pg) == "inside" then return false end
         return loadVisible() and not (r ~= nil and r.c ~= nil and r.c.never == true)
     end
     local whenVis = function()
@@ -593,18 +620,15 @@ function LT.Rows(pg, ctx, tabVisible, isLayout)
         return not packed and not (r and r.type == "bar" and r.barKind == "wheel")
     end
 
-    -- Loads for
+    -- Loads for (Class and Spec): the class icons, the spec icons, the talent
+    -- tree in place (hero trees and talents live there, not in the menu)
     Options.BuildYield()
-    AT.Section(pg, "Loads for", { visibleFn = tabVisible })
-    LT.RuleRow(pg, tabVisible, { key = "class", ctx = ctx, group = "who", editable = true,
-        name = function() return Tr(anySpecs and "Class and spec" or "Class") end,
-        detail = function(r) return LT.ClassWords(r) end,
-        removable = function() return false end, remove = function() end })
-    LT.ClassEditor(pg, ctx, function() return tabVisible() and open("class") end, matrix, anySpecs)
+    Options.ClassSpec.Rows(pg, ctx, tabVisible)
     LT.StrayRows(pg, ctx, tabVisible, anySpecs)
     if isLayout and Options.LayoutFollow then
         Options.LayoutFollow.Rows(pg, ctx, tabVisible, anySpecs)
     end
+    AT.Section(pg, "Also loads for", { visibleFn = tabVisible })
     local function who(key, editable, editor)
         if not LT.WhoOffered(key) then return end
         local vis = function() return tabVisible() and LT.WhoUsed(ctx(), key) end
@@ -615,21 +639,21 @@ function LT.Rows(pg, ctx, tabVisible, isLayout)
         if editor then editor(function() return vis() and open(key) end) end
     end
     who("role", true, function(v) Options.RetailWhoRows(pg, ctx, v, uiStore, { bare = true, part = "role" }) end)
-    who("hero", true, function(v) Options.RetailWhoRows(pg, ctx, v, uiStore, { bare = true, part = "hero" }) end)
-    who("talents", true, function(v) LT.TalentEditor(pg, ctx, v, matrix) end)
     who("faction", true, function(v) LT.FactionEditor(pg, ctx, v) end)
     who("char", false)
     who("level", true, function(v) Options.LoadRuleRows(pg, ctx, v, uiStore, K().Owner and K().Owner(), true) end)
     who("known", true, function(v) LT.KnownEditor(pg, ctx, v) end)
     who("sets", true, function(v) Options.SetPiecesRows(pg, ctx, v, uiStore, K().Owner and K().Owner(), true) end)
     local whoSearch = function()
-        local out = { "Classes", "Class and Spec", "Check all", "Uncheck all" }
-        for _, key in ipairs(LT.WHO) do
+        local out = {}
+        for _, key in ipairs(LT.WHO_MENU) do
             if LT.WhoOffered(key) then out[#out + 1] = LT.WHO_WORDS[key] end
         end
         return out
     end
-    LT.AddRow(pg, tabVisible, "+ Load for...", "Load it only for a role, talents, a faction, this character, a level or zone, or a known spell.",
+    -- the group's and layout's own who rules apply here too
+    if Options.ClassSpec then Options.ClassSpec.InheritRow(pg, ctx, tabVisible, "who") end
+    LT.AddRow(pg, tabVisible, "+ Load for...", "Load it only for a role, a faction, this character, a level or zone, a known spell or set pieces.",
         LT.WhoMenu(pg, ctx), whoSearch)
 
     if C then
@@ -669,6 +693,51 @@ function LT.Rows(pg, ctx, tabVisible, isLayout)
         AT.RowDesc(pg, K().COND_RESTART or "Type /reload once to turn these on.", 20, tabVisible)
     end
     AT.Section(pg, nil)
+end
+
+-- Over the card while Never load is on: why nothing of it shows, and the way back
+function LT.OffRow(pg, ctx, vis)
+    local AT, Store = NS.AT, NS.Store
+    local COL = AT.COL
+    local row = AT.AddRow(pg, 50, function()
+        local r = ctx()
+        return vis() and r ~= nil and r.c ~= nil and r.c.never == true
+    end)
+    local box = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", 0, 0)
+    box:SetPoint("BOTTOMRIGHT", 0, 6)
+    AT.Skin(box, COL.dangerFill, COL.danger)
+    local edge = box:CreateTexture(nil, "OVERLAY")
+    edge:SetColorTexture(COL.danger[1], COL.danger[2], COL.danger[3], 1)
+    edge:SetPoint("TOPLEFT", 0, 0)
+    edge:SetPoint("BOTTOMLEFT", 0, 0)
+    edge:SetWidth(3)
+    local title = box:CreateFontString(nil, "OVERLAY")
+    title:SetFont(AT.FONT, 13, "")
+    title:SetPoint("TOPLEFT", 12, -7)
+    title:SetTextColor(COL.dangerInk[1], COL.dangerInk[2], COL.dangerInk[3])
+    local line = box:CreateFontString(nil, "OVERLAY")
+    line:SetFont(AT.FONT, 11, "")
+    line:SetPoint("TOPLEFT", 12, -24)
+    line:SetJustifyH("LEFT")
+    line:SetWordWrap(false)
+    line:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+    local on = AT.MakeGoButton(box, "Turn on", 84)
+    on:SetPoint("RIGHT", -10, 0)
+    line:SetPoint("RIGHT", on, "LEFT", -10, 0)
+    on:SetScript("OnClick", function()
+        local r = ctx()
+        if r and r.c then Store.SetNever(r, false) end
+        Refresh(pg)
+    end)
+    AT.Tooltip(on, "Turn on", "Unticks Never load. Its other load rules decide again.")
+    row._adOff = on
+    row._adSearch = function() return { "Switched off", "Turn on" } end
+    row._sync = function()
+        title:SetText(Tr("Switched off"))
+        line:SetText(Tr("Never load is on, so nothing of it shows anywhere."))
+    end
+    return row
 end
 
 -- the card on top: the sentence, and Never load beside it
@@ -721,6 +790,8 @@ function LT.SentenceRow(pg, ctx, vis)
         end
         if r.type == "bar" and r.barKind == "wheel" then whenOn = false end
         fs:SetText(LT.Sentence(r, whenOn))
+        local ink = (r.c ~= nil and r.c.never == true) and COL.dangerInk or COL.ink
+        fs:SetTextColor(ink[1], ink[2], ink[3])
         local w = row:GetWidth() or 0
         if w < 90 then w = (pg:GetWidth() or 0) - 24 end
         local roomR = math.ceil((nl:GetStringWidth() or 60)) + 18 + 6 + 24
@@ -789,10 +860,13 @@ function LT.ListRows(pg, ctx, vis, list, title, word, tip, emptyWords)
     end
     local use = (list == "loadNever") and "never" or "load"
     if NS.CustomCode then LT.CodeRows(pg, ctx, vis, use) end
+    local kind = (list == "loadNever") and "never" or "when"
+    local CS = Options.ClassSpec
     AT.RowDesc(pg, emptyWords, 22, function()
         if not vis() then return false end
         local r = ctx()
         return r ~= nil and LT.Keys(r, list)[1] == nil and not LT.CodeIn(r, use)
+            and not (CS and #CS.Inherited(r, kind) > 0)
     end)
     if list == "loadWhen" then
         -- the game plays an aura icon's sounds itself, so unloading cannot stop them
@@ -802,6 +876,8 @@ function LT.ListRows(pg, ctx, vis, list, title, word, tip, emptyWords)
             return r ~= nil and r.kind == "aura" and C.Count(r, list) > 0
         end)
     end
+    -- the group's and layout's rules of this list apply here too
+    if CS then CS.InheritRow(pg, ctx, vis, kind) end
     local state = {}
     LT.AddRow(pg, vis, word, tip, LT.WhileMenu(pg, ctx, list, state), function()
         local r = ctx()
@@ -814,237 +890,6 @@ function LT.ListRows(pg, ctx, vis, list, title, word, tip, emptyWords)
 end
 
 -- Editors under a rule
-
--- the class (and spec) boxes, Check all / Uncheck all, each class's Talents
-function LT.ClassEditor(pg, ctx, tabVisible, matrix, anySpecs)
-    local AT, Store = NS.AT, NS.Store
-    local COL = AT.COL
-    AT.RowDesc(pg, "Every box checked = shows everywhere.", 18, tabVisible)
-    local btnRow = AT.AddRow(pg, 24, tabVisible)
-    local allB = AT.MakeSmallButton(btnRow, "Check all", 76)
-    allB:SetPoint("LEFT", 4, 0)
-    allB:SetHeight(18)
-    allB.fs:SetFont(AT.FONT, 10, "")
-    local noneB = AT.MakeSmallButton(btnRow, "Uncheck all", 86)
-    noneB:SetPoint("LEFT", allB, "RIGHT", 6, 0)
-    noneB:SetHeight(18)
-    noneB.fs:SetFont(AT.FONT, 10, "")
-    AT.Tooltip(allB, "Check all", "Show everywhere - clears every class and spec restriction.")
-    AT.Tooltip(noneB, "Uncheck all", "Clears the whole matrix so you can check just the classes or specs you want.")
-    allB:SetScript("OnClick", function()
-        local r = ctx()
-        if r then Store.SetAllSpecs(r, true) end
-        Refresh(pg)
-    end)
-    noneB:SetScript("OnClick", function()
-        local r = ctx()
-        if r then Store.SetAllSpecs(r, false) end
-        Refresh(pg)
-    end)
-    if anySpecs then
-        -- Each row reads box, name, Talents button, then the spec columns, laid
-        -- out from measured widths so nothing clips or overlaps and the columns
-        -- line up across rows. Too narrow for that on one line (Druid's four
-        -- specs at the window's minimum width), every class row takes two:
-        -- name and button above, the specs below.
-        local lines, lastKey = {}, nil
-        local function At(f, row, x, line)
-            f:ClearAllPoints()
-            f:SetPoint("LEFT", row, "TOPLEFT", x, -11 - (line - 1) * 22)
-        end
-        local function PlaceClassRows()
-            if #lines == 0 then return false end
-            local w = lines[1].row:GetWidth() or 0
-            if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-            if w < 90 then w = 10000 end
-            local key = math.floor(w) .. "|" .. #lines .. "|" .. tostring(AT.FONT)
-            if key == lastKey then return false end
-            local nameW, specW = 0, 0
-            for _, l in ipairs(lines) do
-                nameW = math.max(nameW, math.ceil(l.fs:GetStringWidth() or 0))
-                for _, c in ipairs(l.cells) do
-                    specW = math.max(specW, math.ceil(c.fs:GetStringWidth() or 0))
-                end
-            end
-            -- a font that has not measured yet places now and measures again
-            lastKey = (nameW > 0 and specW > 0) and key or nil
-            local btnX = 28 + nameW + 6
-            local x0 = btnX + lines[1].tb:GetWidth() + 8
-            local step = math.max(104, 30 + specW)
-            local need = 0
-            for _, l in ipairs(lines) do
-                local n = #l.cells
-                if n > 0 then
-                    local last = math.ceil(l.cells[n].fs:GetStringWidth() or 0)
-                    need = math.max(need, x0 + (n - 1) * step + 22 + last)
-                end
-            end
-            local narrow = need > w - 4
-            local h = narrow and 44 or 22
-            local changed = false
-            for _, l in ipairs(lines) do
-                At(l.tb, l.row, btnX, 1)
-                for i, c in ipairs(l.cells) do
-                    if narrow then At(c.cb, l.row, 28 + (i - 1) * step, 2)
-                    else At(c.cb, l.row, x0 + (i - 1) * step, 1) end
-                end
-                if l.row._h ~= h then
-                    l.row._h = h
-                    l.row:SetHeight(h)
-                    changed = true
-                end
-            end
-            return changed
-        end
-        for _, cls in ipairs(matrix) do
-            Options.BuildYield()
-            local row = AT.AddRow(pg, 22, tabVisible)
-            local cb = AT.MakeCheckbox(row)
-            cb:SetPoint("LEFT", row, "TOPLEFT", 4, -11)
-            local fs = row:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(AT.FONT, 10, "")
-            fs:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-            fs:SetText(cls.name)
-            local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls.tag]
-            if cc then fs:SetTextColor(cc.r, cc.g, cc.b)
-            else fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3]) end
-            cb:SetScript("OnClick", function()
-                local r = ctx()
-                if r then
-                    local any = Store.ClassConditionState(r, cls.tag)
-                    Store.SetClassSpecs(r, cls.tag, not any)
-                end
-                Refresh(pg)
-            end)
-            cb:HookScript("OnEnter", function() cb:SetHover(true) end)
-            cb:HookScript("OnLeave", function() cb:SetHover(false) end)
-            local tb = Options.TalentClassButton(row, ctx, cls.tag, cls.name)
-            row._spec = {}
-            row._adClass = cls.tag
-            lines[#lines + 1] = { row = row, fs = fs, tb = tb, cells = row._spec }
-            for si, sp in ipairs(cls.specs) do
-                local cell = { cb = AT.MakeCheckbox(row) }
-                cell.fs = row:CreateFontString(nil, "OVERLAY")
-                cell.fs:SetFont(AT.FONT, 10, "")
-                cell.fs:SetPoint("LEFT", cell.cb, "RIGHT", 4, 0)
-                cell.fs:SetText(sp.name)
-                cell.fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-                cell.cb:SetScript("OnClick", function()
-                    local r = ctx()
-                    if r then
-                        Store.SetSpecCondition(r, sp.id,
-                            not Store.SpecConditionState(r, cls.tag, sp.id))
-                    end
-                    Refresh(pg)
-                end)
-                cell.cb:HookScript("OnEnter", function() cell.cb:SetHover(true) end)
-                cell.cb:HookScript("OnLeave", function() cell.cb:SetHover(false) end)
-                row._spec[si] = cell
-            end
-            row._sync = function()
-                PlaceClassRows()
-                local r = ctx()
-                if not r then return end
-                local any = Store.ClassConditionState(r, cls.tag)
-                cb:SetOn(any)
-                for si, sp in ipairs(cls.specs) do
-                    row._spec[si].cb:SetOn(Store.SpecConditionState(r, cls.tag, sp.id))
-                end
-                tb.SetCount(Options.TalentClassCounts(r)[cls.tag])
-            end
-            -- a pane resize can change one line into two, and with it the height
-            row:SetScript("OnSizeChanged", function(_, w)
-                if row._adPlacing or not Options.WidthMoved(row, w) then return end
-                row._adPlacing = true
-                if PlaceClassRows() then Options.Relayout(pg) end
-                row._adPlacing = nil
-            end)
-        end
-    else
-        -- No specs (WoW Forever): the class toggles go in one grid that follows
-        -- the panel width: three columns while a cell holds the box, the
-        -- longest name and the Talents button whole, else two.
-        local row = AT.AddRow(pg, 22, tabVisible)
-        row._adClassGrid = true
-        local cells = {}
-        for _, cls in ipairs(matrix) do
-            local cell = CreateFrame("Frame", nil, row)
-            cell:SetHeight(22)
-            local cb = AT.MakeCheckbox(cell)
-            cb:SetPoint("LEFT", 0, 0)
-            local fs = cell:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(AT.FONT, 11, "")
-            fs:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-            fs:SetText(cls.name)
-            local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls.tag]
-            if cc then fs:SetTextColor(cc.r, cc.g, cc.b)
-            else fs:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3]) end
-            -- placed by place(): after the longest name, so the buttons line up
-            local tb = Options.TalentClassButton(cell, ctx, cls.tag, cls.name)
-            cb:SetScript("OnClick", function()
-                local rr = ctx()
-                if rr then
-                    Store.SetClassSpecs(rr, cls.tag,
-                        not Store.ClassConditionState(rr, cls.tag))
-                end
-                Refresh(pg)
-            end)
-            cb:HookScript("OnEnter", function() cb:SetHover(true) end)
-            cb:HookScript("OnLeave", function() cb:SetHover(false) end)
-            cells[#cells + 1] = { f = cell, cb = cb, tag = cls.tag, tb = tb, fs = fs }
-        end
-        row._adCells = cells
-        -- OnSizeChanged catches the first real width; placing only from _sync
-        -- would leave the cells at the left edge until the next layout pass.
-        local lastKey
-        local function place()
-            if #cells == 0 then return false end
-            local w = row:GetWidth() or 0
-            if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-            if w < 90 then w = 10000 end
-            local nameW = 0
-            for _, c in ipairs(cells) do
-                nameW = math.max(nameW, math.ceil(c.fs:GetStringWidth() or 0))
-            end
-            local btnX = 18 + 6 + nameW + 6
-            local ncol = (math.floor(w / 3) - 8 >= btnX + cells[1].tb:GetWidth()) and 3 or 2
-            local key = math.floor(w) .. "|" .. ncol .. "|" .. btnX
-            if key == lastKey then return false end
-            -- a font that has not measured yet places now and measures again
-            lastKey = nameW > 0 and key or nil
-            local cw = math.floor(w / ncol)
-            for i, c in ipairs(cells) do
-                c.f:ClearAllPoints()
-                c.f:SetPoint("TOPLEFT", row, "TOPLEFT", ((i - 1) % ncol) * cw + 4,
-                    -math.floor((i - 1) / ncol) * 22)
-                c.f:SetWidth(cw - 8)
-                c.tb:ClearAllPoints()
-                c.tb:SetPoint("LEFT", c.f, "LEFT", btnX, 0)
-            end
-            local want = math.ceil(#cells / ncol) * 22
-            if row._h == want then return false end
-            row._h = want
-            row:SetHeight(want)
-            return true
-        end
-        row:SetScript("OnSizeChanged", function(_, w)
-            if row._adPlacing or not Options.WidthMoved(row, w) then return end
-            row._adPlacing = true
-            if place() then Options.Relayout(pg) end
-            row._adPlacing = nil
-        end)
-        row._sync = function()
-            place()
-            local rr = ctx()
-            if not rr then return end
-            local counts = Options.TalentClassCounts(rr)
-            for _, cell in ipairs(cells) do
-                cell.cb:SetOn(Store.ClassConditionState(rr, cell.tag))
-                cell.tb.SetCount(counts[cell.tag])
-            end
-        end
-    end
-end
 
 -- A group's own icons can carry class boxes of their own (an import made on
 -- another class): they load only where both allow. Say so, and offer the
@@ -1090,187 +935,6 @@ function LT.StrayRows(pg, ctx, tabVisible, anySpecs)
     AT.Tooltip(row.button, "Match the group", anySpecs
         and "Copies this group's class and spec checks onto those icons, so they load wherever the group does."
         or "Copies this group's class checks onto those icons, so they load wherever the group does.")
-end
-
--- the picks per class, Match, one row per pick with Remove; each class's
--- Talents button picks them
-function LT.TalentEditor(pg, ctx, tabVisible, matrix)
-    local AT, Store = NS.AT, NS.Store
-    local COL = AT.COL
-    local haveTree = function()
-        local cat = NS.TalentCatalog
-        return cat ~= nil and #cat.All() > 0
-    end
-    AT.RowDesc(pg, "No talent tree on this character: talent conditions do not apply.",
-        20, function() return tabVisible() and not haveTree() end)
-    -- the Talents buttons of the classes it loads for (every class: yours)
-    local btnRow = AT.AddRow(pg, 26, tabVisible)
-    local btns = {}
-    for i, cls in ipairs(matrix) do
-        local tb = Options.TalentClassButton(btnRow, ctx, cls.tag, cls.name)
-        btns[i] = { tb = tb, tag = cls.tag, name = cls.name }
-    end
-    btnRow._adTalentButtons = btns
-    btnRow._sync = function()
-        local r = ctx()
-        if not r then return end
-        local counts = Options.TalentClassCounts(r)
-        local all = true
-        for _, b in ipairs(btns) do
-            if not Store.ClassConditionState(r, b.tag) then all = false end
-        end
-        local x = 10
-        for _, b in ipairs(btns) do
-            local show = all and (b.tag == Store.ClassTag()) or (not all and Store.ClassConditionState(r, b.tag))
-            b.tb:SetShown(show)
-            if show then
-                b.tb:ClearAllPoints()
-                b.tb:SetPoint("LEFT", x, 0)
-                -- the class named, since several can show; its picks counted in the accent
-                local n = counts[b.tag] or 0
-                b.tb:SetLabel(n > 0 and Tr("%s talents (%d)"):format(b.name, n) or Tr("%s talents"):format(b.name))
-                local c = n > 0 and COL.arc or COL.ink
-                b.tb.fs:SetTextColor(c[1], c[2], c[3])
-                x = x + b.tb:GetWidth() + 6
-            end
-        end
-    end
-
-    local pickRow = AT.AddRow(pg, 24, tabVisible)
-    local pickFs = pickRow:CreateFontString(nil, "OVERLAY")
-    pickFs:SetFont(AT.FONT, 11, "")
-    pickFs:SetPoint("TOPLEFT", 10, -5)
-    pickFs:SetJustifyH("LEFT")
-    pickFs:SetJustifyV("TOP")
-    pickFs:SetWordWrap(true)
-    pickFs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    pickRow._adPickText = pickFs
-    pickRow._adSearch = function() return { "Talents" } end
-    pickRow._sync = function()
-        local r = ctx()
-        -- another class's (or retail spec's) picks are named from its tree,
-        -- read once a session while this list shows, never in combat
-        local T = NS.TalentCatalog
-        if r and T and T.LoadNames then
-            for _, e in ipairs(Store.TalentList(r)) do
-                if e.class and not e.named then T.LoadNames(e.class, e.spec) end
-            end
-        end
-        local sum = Options.TalentSummary(r)
-        pickFs:SetText(sum ~= "" and Tr("Talents: %s"):format(sum)
-            or Tr("Talents: none, shows on any build. The Talents button by a class picks its talents."))
-        local w = pickRow:GetWidth() or 0
-        if w < 90 then w = (pg:GetWidth() or 0) - 24 end
-        if w > 90 then pickFs:SetWidth(w - 20) end
-        local want = math.max(24, math.floor((pickFs:GetStringHeight() or 12) + 10))
-        if pickRow._h ~= want then
-            pickRow._h = want
-            pickRow:SetHeight(want)
-        end
-    end
-
-    local haveMulti = function()
-        local r = ctx()
-        return r ~= nil and #Store.TalentList(r) > 1
-    end
-    AT.RowDropdown(pg, K().Owner and K().Owner(), "Match",
-        function()
-            local r = ctx()
-            return (r and r.c.talentMode == "any") and "any" or "all"
-        end,
-        function(v)
-            local r = ctx()
-            if r then Store.SetTalentMode(r, v) end
-            Options.RefreshAll()
-        end,
-        function() return {
-            { value = "all", text = "Need all of them" },
-            { value = "any", text = "Need any one" },
-        } end,
-        function() return tabVisible() and haveMulti() end)
-
-    for i = 1, 10 do
-        Options.BuildYield()
-        local row = AT.AddRow(pg, 22, function()
-            if not tabVisible() then return false end
-            local r = ctx()
-            if not r then return false end
-            return #Store.TalentList(r) >= i
-        end)
-        local tex = row:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(16, 16)
-        tex:SetPoint("LEFT", 10, 0)
-        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        local nameFs = row:CreateFontString(nil, "OVERLAY")
-        nameFs:SetFont(AT.FONT, 11, "")
-        nameFs:SetPoint("LEFT", 32, 0)
-        nameFs:SetPoint("RIGHT", -150, 0)
-        nameFs:SetJustifyH("LEFT")
-        nameFs:SetWordWrap(false)
-        local del = AT.MakeSmallButton(row, "Remove", 62)
-        del:SetPoint("RIGHT", -8, 0)
-        del:SetHeight(18)
-        del.fs:SetFont(AT.FONT, 10, "")
-        -- beside the button, which grows to fit its words
-        local stateFs = row:CreateFontString(nil, "OVERLAY")
-        stateFs:SetFont(AT.FONT, 10, "")
-        stateFs:SetPoint("RIGHT", del, "LEFT", -4, 0)
-        stateFs:SetJustifyH("RIGHT")
-        row._sync = function()
-            local r = ctx()
-            if not r then return end
-            local e = Store.TalentList(r)[i]
-            if not e then return end
-            tex:SetTexture(e.icon)
-            -- a pick made for a class says so, in that class's colour
-            local label = ""
-            if e.class then
-                local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
-                local hex = cc and (cc.colorStr or string.format("ff%02x%02x%02x",
-                    math.floor((cc.r or 1) * 255 + 0.5), math.floor((cc.g or 1) * 255 + 0.5),
-                    math.floor((cc.b or 1) * 255 + 0.5)))
-                label = Options.TalentClassLabel(e.class, e.spec) .. ": "
-                if hex then label = "|c" .. hex .. label .. "|r" end
-            end
-            nameFs:SetText(label .. e.name)
-            if e.class and not e.here then
-                -- made for another class or spec: not tested on this character
-                nameFs:SetTextColor(0.7, 0.78, 0.88)
-                stateFs:SetText(Tr(e.excluded and "excluded" or "required"))
-                stateFs:SetTextColor(0.55, 0.65, 0.78)
-            elseif not e.known then
-                -- stored from another class or a changed tree: say so rather
-                -- than quietly reading as "not taken"
-                nameFs:SetTextColor(0.55, 0.65, 0.78)
-                stateFs:SetText(Tr("not in this tree"))
-                stateFs:SetTextColor(0.55, 0.65, 0.78)
-            elseif e.excluded then
-                -- a must-not-have: met while the node is not taken
-                if e.taken then
-                    nameFs:SetTextColor(0.7, 0.78, 0.88)
-                    stateFs:SetText(Tr("excluded, taken"))
-                    stateFs:SetTextColor(0.95, 0.62, 0.30)
-                else
-                    nameFs:SetTextColor(0.95, 0.97, 1)
-                    stateFs:SetText(Tr("excluded"))
-                    stateFs:SetTextColor(0.48, 0.85, 0.56)
-                end
-            elseif e.taken then
-                nameFs:SetTextColor(0.95, 0.97, 1)
-                stateFs:SetText(Tr("taken"))
-                stateFs:SetTextColor(0.48, 0.85, 0.56)
-            else
-                nameFs:SetTextColor(0.7, 0.78, 0.88)
-                stateFs:SetText(Tr("not taken"))
-                stateFs:SetTextColor(0.95, 0.62, 0.30)
-            end
-            del:SetScript("OnClick", function()
-                local rr = ctx()
-                if rr then Store.RemoveTalent(rr, e.nodeID) end
-                Refresh(pg)
-            end)
-        end
-    end
 end
 
 -- the two faction boxes: both checked is every faction

@@ -1624,14 +1624,14 @@ function IA.BarHides(charDB, classID, specID, opts)
 end
 
 function IA.GatePart(c, who)
-    if who.never then c.loadNever = { always = true } end
+    if who.never then c.never = true end
     if not who.specs then return end
     if c.specs then
         local both = {}
         for id in pairs(c.specs) do if who.specs[id] then both[id] = true end end
         if next(both) == nil then
             c.specs = Copy(who.specs)
-            c.loadNever = { always = true }
+            c.never = true
         else
             c.specs = both
         end
@@ -2887,6 +2887,11 @@ function IA.MapLayers(o, cfg, d, kind, isStack)
         end
         if n > 0 then Put(o, "stackcolors", "scPosition", true) end
         if first and d.barColor == nil then Put(o, "fill", "color", first) end
+        -- an aura stack bar draws its segments as v1 did, apart by its spacing
+        if kind == "aura" then
+            Put(o, "stacklook", "style", "segmented")
+            Put(o, "stacklook", "segGap", math.max(0, math.min(10, math.floor((tonumber(d.segmentedSpacing) or 1) + 0.5))))
+        end
     elseif mode == "granular" then
         -- v1's GetThresholdValue: an unset value is its layer's share of the max,
         -- "As %" a percent of it; the bands go up in order of where they start
@@ -4007,7 +4012,7 @@ function IA.PlanReminders(ctx, charDB, L)
     local RG = { name = "Reminders", pos = { x = tonumber(cr.x) or 0, y = tonumber(cr.y) or 0 }, o = {}, c = {}, reminders = {} }
     for _, k in ipairs(IA.REMINDER_PULSE) do if cr[k] ~= nil then Put(RG.o, "pulse", k, cr[k]) end end
     for _, k in ipairs(IA.REMINDER_AUDIO) do if cr[k] ~= nil then Put(RG.o, "audio", k, cr[k]) end end
-    if cr.enabled == false then RG.c.loadNever = { always = true } end
+    if cr.enabled == false then RG.c.never = true end
     local keys = {}
     for k, on in pairs(cr.whitelist) do if on then keys[#keys + 1] = tostring(k) end end
     table.sort(keys)
@@ -4116,14 +4121,16 @@ function IA.Plan(db, opts)
                     if L.talentsIgnored then plan.counts.talentLayouts = plan.counts.talentLayouts + 1 end
                     hadLayout = true
                     local tag = L.active and "active" or (L.talentsIgnored and "talents" or "spare")
+                    -- a profile Arc UI was not using lands in the character's own "not in use" layout
+                    local lk = IA.PartLayoutKey(CL, L)
                     local pnode = { id = "profile:" .. L.key, kind = "profile", label = tostring(P.name) .. " (" .. tag .. ")", tag = tag, children = {},
-                        name = tostring(P.name), layoutKey = CL.key, linked = L.linked }
+                        name = tostring(P.name), layoutKey = lk, linked = L.linked }
                     for _, g in ipairs(L.groups) do
-                        local lf = Leaf(pnode, "group", g.unit, Tr("%s: %d icons"):format(g.name, #g.icons), #g.icons, CL.key, g.name)
+                        local lf = Leaf(pnode, "group", g.unit, Tr("%s: %d icons"):format(g.name, #g.icons), #g.icons, lk, g.name)
                         lf.cdmHidden = g.cdmHidden
                     end
                     if #L.icons > 0 then
-                        local lf = Leaf(pnode, "free", L.freeUnit, Tr("Free icons: %d"):format(#L.icons), #L.icons, CL.key, "Free icons")
+                        local lf = Leaf(pnode, "free", L.freeUnit, Tr("Free icons: %d"):format(#L.icons), #L.icons, lk, "Free icons")
                         lf.cdmHidden = L.cdmHidden
                     end
                     if #pnode.children > 0 then specNode.children[#specNode.children + 1] = pnode end
@@ -4737,13 +4744,15 @@ function IA.Apply(plan, picks, how)
             Mark(look.pressUnit)
         end
     end
-    -- each character's one layout: the picked profiles' groups and free icons
+    -- each character's one layout: the picked profiles' groups and free icons;
+    -- the profiles Arc UI was not using go in a second one, "not in use"
     local later = {}
     for _, CL in ipairs(plan.layouts) do
         for _, L in ipairs(CL.parts) do
+            local lk, LS = IA.PartLayoutKey(CL, L), IA.PartLayout(CL, L)
             for _, G in ipairs(L.groups) do
                 if Picked(G.unit) then
-                    local lay = EnsureLayout(CL.key, CL)
+                    local lay = EnsureLayout(lk, LS)
                     local g = MakeGroup(L.key .. "|" .. G.name, lay, G)
                     for _, I in ipairs(G.icons) do AddIcon(I, lay, g.id, L.who) end
                     if G.anchor then later[#later + 1] = { rec = g, a = G.anchor, layoutKey = L.key } end
@@ -4751,7 +4760,7 @@ function IA.Apply(plan, picks, how)
                 end
             end
             if #L.icons > 0 and Picked(L.freeUnit) then
-                local lay = EnsureLayout(CL.key, CL)
+                local lay = EnsureLayout(lk, LS)
                 local ids = {}
                 for _, I in ipairs(L.icons) do
                     local rec = AddIcon(I, lay, nil)
@@ -4825,6 +4834,18 @@ function IA.Apply(plan, picks, how)
     db.migratedFrom = IA.STAMP
     Store.Dirty("tree")
     return res
+end
+
+-- Where a profile's part lands: the character's layout, or for a profile Arc UI
+-- was not using, a second layout of its own (its groups come in switched off).
+function IA.PartLayoutKey(CL, L)
+    return L.dormant and (CL.key .. "|unused") or CL.key
+end
+function IA.PartLayout(CL, L)
+    if not L.dormant then return CL end
+    CL.unused = CL.unused or { name = Tr("%s: not in use"):format(tostring(CL.name)), key = CL.key .. "|unused",
+        charKey = CL.charKey, c = CL.c, o = CL.o }
+    return CL.unused
 end
 
 -- A character's live groups by their Arc UI name (its active profiles' ones, each with

@@ -346,6 +346,34 @@ local function GroupPill(pill, groupKind)
     else pill:Set("Icon Group", YELLOW) end
 end
 
+-- An editor header's Off pill, right of its kind pill: shown while Never load is on.
+function Options.HeadOff(parent, after)
+    local p = KindPill(parent)
+    p:Set("Off", COL.danger)
+    p:SetPoint("LEFT", after, "RIGHT", 6, 0)
+    p:Hide()
+    return p
+end
+
+function Options.IsOff(rec)
+    return type(rec) == "table" and type(rec.c) == "table" and rec.c.never == true
+end
+
+-- How many things in a layout have Never load on: its groups, free icons and
+-- bars, and the icons in its groups.
+function Options.OffCount(layout)
+    local n = 0
+    for _, m in ipairs(Store.MembersOf(layout)) do
+        if Options.IsOff(m) then n = n + 1 end
+        if m.type == "group" then
+            for _, ic in ipairs(Store.IconsOf(m)) do
+                if Options.IsOff(ic) then n = n + 1 end
+            end
+        end
+    end
+    return n
+end
+
 local function BarPillText(barKind, barMode)
     local stack = (barMode == "stack")
     if barKind == "aura" then return stack and "Aura Stack" or "Aura Duration", PURPLE end
@@ -707,7 +735,7 @@ end
 -- tracked ID to be never secret: the spell-ID filter does not reach a friendly
 -- unit's debuffs (Forever shows nothing, retail 12.1.0 the unfiltered aura).
 Options.AURA_UNIT_ORDER = { "player", "target", "focus", "pet",
-    "party1", "party2", "party3", "party4" }
+    "party1", "party2", "party3", "party4", "raid" }
 function Options.AuraUnitAllowed(d, unit, auraType)
     local t = auraType or ((d and d.auraType == "debuff") and "debuff" or "buff")
     if unit == "focus" and C_EventUtils and C_EventUtils.IsEventValid
@@ -762,8 +790,9 @@ function Options.SetUnitList(d, list)
     end
     if #out == 0 then return end
     d.unit2 = nil
-    d.unit = out[1]
-    d.units = (#out >= 2) and out or nil
+    -- "raid" is many units: a list even alone, its first unit stays a real one
+    d.unit = (out[1] ~= "raid") and out[1] or d.unit
+    d.units = (#out >= 2 or set.raid) and out or nil
 end
 function Options.UnitPickItems(rec, d)
     local items = Options.AuraUnitItems(d, nil, (NS.DriverAura.ShapeOf(d)))
@@ -846,7 +875,7 @@ Options.FOLLOW_RANK_DESC = "Also watches the rank you know of each spell, so thi
 function Options.AuraUnitItems(d, auraType, keep)
     local items = {}
     for _, u in ipairs(Options.AURA_UNIT_ORDER) do
-        if u == keep or Options.AuraUnitAllowed(d, u, auraType) then
+        if u ~= "raid" and (u == keep or Options.AuraUnitAllowed(d, u, auraType)) then
             items[#items + 1] = { value = u, text = Options.HealthUnitLabel(u) }
         end
     end
@@ -1169,6 +1198,20 @@ local function IconButton(parent, size)
     function b:SetSelected(on)
         if on then b:SetBackdropBorderColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
         else b:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end
+    end
+    -- a small number in the corner, and faded art (a guest kind's strip marks)
+    function b:SetMark(badge, dim)
+        if badge and not b.mark then
+            b.mark = b:CreateFontString(nil, "OVERLAY")
+            b.mark:SetFont(AT.FONT, 11, "OUTLINE")
+            b.mark:SetPoint("TOPLEFT", 2, -1)
+            b.mark:SetTextColor(1, 1, 1)
+        end
+        if b.mark then
+            b.mark:SetText(badge or "")
+            b.mark:SetShown(badge ~= nil)
+        end
+        b.tex:SetAlpha(dim and 0.4 or 1)
     end
     return b
 end
@@ -4350,11 +4393,45 @@ function Options.RailChain(row)
             prev = f
         end
     end
+    -- the Off tag sits next to the name, left of everything else
+    if row.off and row.off:IsShown() then
+        row.off:ClearAllPoints()
+        if prev then
+            row.off:SetPoint("RIGHT", prev, "LEFT", -4, 0)
+        else
+            row.off:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        end
+        prev = row.off
+    end
     if prev then
         row.name:SetPoint("RIGHT", prev, "LEFT", -(row._chainGap or 4), 0)
     else
         row.name:SetPoint("RIGHT", row, "RIGHT", -8, 0)
     end
+    Options.PaintStrike(row)
+end
+
+-- A line through the name of a row whose own Never load is on, as long as
+-- the words drawn.
+function Options.PaintStrike(row)
+    local st = row.strike
+    if not st then return end
+    if not row._struck then
+        st:Hide()
+        return
+    end
+    local full = (row.name.GetUnboundedStringWidth and row.name:GetUnboundedStringWidth())
+        or row.name:GetStringWidth() or 0
+    local room = row.name:GetWidth() or 0
+    local w = (room > 1) and math.min(full, room) or full
+    if w < 1 then
+        st:Hide()
+        return
+    end
+    st:ClearAllPoints()
+    st:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    st:SetSize(w, AT.Hairline(row))
+    st:Show()
 end
 
 -- Shows or hides a row's hover pieces for where the mouse is now.
@@ -4415,6 +4492,12 @@ local function RailRow(i)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row.pill = KindPill(row)
+    -- Never load: an Off tag by the name and a line through it (Options.RailChain)
+    row.off = KindPill(row)
+    row.off:Hide()
+    row.strike = row:CreateTexture(nil, "OVERLAY")
+    row.strike:SetColorTexture(COL.faint[1], COL.faint[2], COL.faint[3], 1)
+    row.strike:Hide()
     -- Anchored per row kind in RefreshRail; the lock only on layouts and groups.
     row.eye = Options.MakeEye(row)
     row.lock = Options.MakeLock(row)
@@ -4839,6 +4922,12 @@ local function RefreshRail()
     local function Child(row, rec, indent)
         -- dimmed: not drawn here, by its load conditions or by its eye
         row._dim = (not Store.IsLoaded(rec) or Store.EditHidden(rec)) or nil
+        -- its own Never load: Off by the name, struck through
+        if Options.IsOff(rec) then
+            row._struck = true
+            row.off:Set("Off", COL.danger)
+            row.off:Show()
+        end
         -- the eye sits just left of the kind pill (PillRight places both)
         Options.PaintEye(row.eye, rec)
         row.guide:Show()
@@ -4874,6 +4963,9 @@ local function RefreshRail()
         y = y - h - 1
         row:Show()
         row._dim = nil
+        row._struck = nil
+        row.off:Hide()
+        row.strike:Hide()
         row.chev:Hide()
         row.guide:Hide()
         row.pill:Hide()
@@ -4923,12 +5015,22 @@ local function RefreshRail()
             Options.PaintLock(row.lock, rec)
             row.badge:SetText(AT.Tr(Store.BadgeText(rec)))
             row.badge:SetTextColor(SHR[1], SHR[2], SHR[3])
+            -- Off when the layout itself never loads, else how many inside never load
+            local offN = Options.OffCount(rec)
+            if Options.IsOff(rec) then
+                row._struck = true
+                row.off:Set("Off", COL.danger)
+                row.off:Show()
+            elseif offN > 0 then
+                row.off:Set(AT.Tr("%d off"):format(offN), COL.danger)
+                row.off:Show()
+            end
             local nw = (row.name.GetUnboundedStringWidth and row.name:GetUnboundedStringWidth()) or 0
             local bw = (row.badge.GetUnboundedStringWidth and row.badge:GetUnboundedStringWidth()) or 0
             -- 17: the list's and the row's insets; 46: Edit, its inset and the
             -- badge's gap; then +, the eye and the lock, each while shown
             local rest = 46 + (row.add:IsShown() and 23 or 0) + (row.eye:IsShown() and 24 or 0)
-                + (row.lock:IsShown() and 22 or 0)
+                + (row.lock:IsShown() and 22 or 0) + (row.off:IsShown() and (row.off:GetWidth() + 4) or 0)
             local want = math.min(92, bw + 2)
             local fit = math.min(want, (rail:GetWidth() or 0) - 17 - 22 - nw - 8 - rest)
             -- a newer version of the layout pack it came from takes the badge's
@@ -6068,9 +6170,18 @@ Options.BuildYield()
     box:SetAutoFocus(false)
     box:SetMaxLetters(60)
     box:Hide()
+    -- each piece comes back as it was (an Off pill stays hidden on a record that is on)
+    local was = {}
     local function SetEditing(on)
         nameFS:SetShown(not on)
-        for _, r in ipairs(opts.hide or {}) do r:SetShown(not on) end
+        for i, r in ipairs(opts.hide or {}) do
+            if on then
+                was[i] = r:IsShown()
+                r:Hide()
+            else
+                r:SetShown(was[i] ~= false)
+            end
+        end
         box:SetShown(on)
     end
     box:SetScript("OnEnterPressed", function() box:ClearFocus() end)
@@ -6123,7 +6234,7 @@ function Options.FitBand(band)
     for _, r in ipairs(band.extra) do
         local rw = (r:GetObjectType() == "FontString" and r.GetUnboundedStringWidth
             and r:GetUnboundedStringWidth()) or r:GetWidth() or 0
-        if rw > 0 then tail = tail + rw + 8 end
+        if rw > 0 and r:IsShown() then tail = tail + rw + 8 end
     end
     local nw = (name.GetUnboundedStringWidth and name:GetUnboundedStringWidth())
         or name:GetStringWidth() or 0
@@ -6682,11 +6793,12 @@ local function BuildLayoutPane()
     layoutHeader = MakeHeader(layoutPane)
 
     -- Move on screen lives in the Overview's Place block (UI\AD_LayoutOverview.lua)
-    local del = AT.MakeDangerButton(layoutPane, "Delete Layout", 56)
-    del:SetPoint("TOPRIGHT", -4, -2)
-    del:SetScript("OnClick", function() Options.ConfirmDelete(SelLayout()) end)
+    -- + Add at the right, Delete left of it, as the group header
     local addBtn = AT.MakeGoButton(layoutPane, "+ Add", 52)
-    addBtn:SetPoint("RIGHT", del, "LEFT", -5, 0)
+    addBtn:SetPoint("TOPRIGHT", -4, -2)
+    local del = AT.MakeDangerButton(layoutPane, "Delete Layout", 56)
+    del:SetPoint("RIGHT", addBtn, "LEFT", -5, 0)
+    del:SetScript("OnClick", function() Options.ConfirmDelete(SelLayout()) end)
     addBtn:SetScript("OnClick", function()
         local layout = SelLayout()
         if layout then Options.OpenAdd(layout.id) end
@@ -6910,11 +7022,13 @@ local function BuildLayoutPane()
     hd._fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     hd._chip = KindPill(hbg)
     hd._chip:SetPoint("LEFT", hd._fs, "RIGHT", 8, 0)
-    BandActions(hbg, hd._fs, SelLayout, { hide = { hd._chip }, noMove = true, row = hd })
+    hd._off = Options.HeadOff(hbg, hd._chip)
+    BandActions(hbg, hd._fs, SelLayout, { hide = { hd._chip, hd._off }, noMove = true, row = hd })
     hd._sync = function()
         local l = SelLayout()
         hd._fs:SetText(AT.Tr("Editing:  %s"):format((l and l.name) or ""))
         hd._chip:Set("layout", COL.dim)
+        hd._off:SetShown(Options.IsOff(l))
         Options.FitBand(hbg._adBand)
     end
     -- the layout's last pack update, while it can be undone: what it was,
@@ -8546,6 +8660,7 @@ local function BuildIconEditor(parent)
     head._name:SetPoint("LEFT", head, "TOPLEFT", 42, -17)
     head._name:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     head._pill = KindPill(head)
+    head._off = Options.HeadOff(head, head._pill)
     head._badge = head:CreateFontString(nil, "OVERLAY")
     head._badge:SetFont(AT.FONT, 9, "")
     head._badge:SetTextColor(SHR[1], SHR[2], SHR[3])
@@ -8553,7 +8668,7 @@ local function BuildIconEditor(parent)
     head._del:SetPoint("RIGHT", -8, 0)
     head._del:SetScript("OnClick", function() Options.ConfirmDelete(SelIcon()) end)
     BandActions(head, head._name, SelIcon, { rightOf = head._del,
-        hide = { head._pill, head._badge }, lead = 42, top = 34 })
+        hide = { head._pill, head._off, head._badge }, lead = 42, top = 34 })
     head._sync = function()
         local rec = SelIcon()
         if not rec then return end
@@ -8565,8 +8680,10 @@ local function BuildIconEditor(parent)
         head._pill:Set(Options.IconPillText(rec.kind))
         head._pill:ClearAllPoints()
         head._pill:SetPoint("LEFT", head._name, "RIGHT", 8, 0)
+        local off = Options.IsOff(rec)
+        head._off:SetShown(off)
         head._badge:ClearAllPoints()
-        head._badge:SetPoint("LEFT", head._pill, "RIGHT", 8, 0)
+        head._badge:SetPoint("LEFT", off and head._off or head._pill, "RIGHT", 8, 0)
         head._badge:SetText(AT.Tr((Store.BadgeText(rec))))
         Options.FitBand(head._adBand)
     end
@@ -8828,7 +8945,7 @@ local function BuildIconEditor(parent)
             -- then move it off a unit this type cannot match on. You, then
             -- your target fits either type (your buff, then the target's).
             local unit = NS.DriverAura.ShapeOf(d)
-            local list = NS.DriverAura.UnitList(d)
+            local list = NS.DriverAura.UnitList(d) and NS.DriverAura.UnitTokens(d)
             d.auraType = v
             if list then
                 -- several units keep the ones this type can match on
@@ -8876,14 +8993,16 @@ local function BuildIconEditor(parent)
     -- Several units: a box per unit, in the order they win (party = party 1 to 4)
     do
         local UNIT_BOXES = { { key = "player", text = "You" }, { key = "target", text = "Target" },
-            { key = "focus", text = "Focus" }, { key = "pet", text = "Pet" }, { key = "party", text = "Party" } }
+            { key = "focus", text = "Focus" }, { key = "pet", text = "Pet" }, { key = "party", text = "Party" },
+            { key = "raid", text = "Raid" } }
         local function Tokens(key)
             if key == "party" then return { "party1", "party2", "party3", "party4" } end
             return { key }
         end
         local function Units(d)
             local set = {}
-            for _, u in ipairs(NS.DriverAura.UnitList(d) or { (NS.DriverAura.ShapeOf(d)) }) do set[u] = true end
+            local list = NS.DriverAura.UnitList(d) and NS.DriverAura.UnitTokens(d)
+            for _, u in ipairs(list or { (NS.DriverAura.ShapeOf(d)) }) do set[u] = true end
             return set
         end
         local severalVis = function()
@@ -8945,7 +9064,13 @@ local function BuildIconEditor(parent)
             if i == 1 then row._colLabel, row._colCtrl = lbl, cb end
             prev = fs
         end
-        row._colTrail = 360
+        -- what trails the first box: every label and the boxes after it
+        local trail = 0
+        for i, x in ipairs(boxes) do
+            if i > 1 then trail = trail + 12 + (x.cb:GetWidth() or 0) end
+            trail = trail + 5 + (x.fs:GetStringWidth() or 0)
+        end
+        row._colTrail = math.max(360, math.ceil(trail))
         row._adUnits = boxes
         row._sync = function()
             local r = SelIcon()
@@ -10378,7 +10503,7 @@ local function BuildIconEditor(parent)
 
     -- Text > Duration
     local durDef = Block("Text", "Duration", "Duration text", "text", {
-        "durationText", "durationRounding", "durationUnitGap", "durationFont", "durationSize", "durationColor", "durationOutline",
+        "durationText", "durationRounding", "durationUnitGap", "durationFont", "durationSize", "textScale", "durationColor", "durationOutline",
         "durationShadow", "durationShadowColor", "durationShadowX", "durationShadowY", "durationAnchor", "durationX", "durationY",
         "durationStrata",
     })
@@ -10640,14 +10765,16 @@ function Options.FlowStrip(strip, list, add)
     local w = strip:GetWidth() or 0
     local per = math.max(n, 1)
     if w > 0 then per = math.max(1, math.floor((w - 16 + step - cell) / step)) end
+    -- room for captions over the squares (a guest kind's strip marks)
+    local top = pad + (strip._adCapH or 0)
     local function Put(f, k)
         f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", 8 + (k % per) * step, -pad - math.floor(k / per) * step)
+        f:SetPoint("TOPLEFT", 8 + (k % per) * step, -top - math.floor(k / per) * step)
     end
     for i, b in ipairs(list) do Put(b, i - 1) end
     if add then Put(add, #list) end
     local rows = math.max(1, math.ceil(n / per))
-    strip:SetHeight(pad * 2 + rows * cell + (rows - 1) * (step - cell))
+    strip:SetHeight(top + pad + rows * cell + (rows - 1) * (step - cell))
     strip._adFlow = { list = list, add = add }
     return rows
 end
@@ -10662,14 +10789,47 @@ local function RefreshGroupStrip()
     local group = SelGroup()
     if not group then return end
     local icons = Store.IconsOf(group)
+    -- a guest kind orders its strip and marks its squares (a Trinket Group: its slots, then its bag trinkets)
+    local marks = Options.StripMarksFor and Options.StripMarksFor(group, icons)
+    if marks then icons = marks.list end
     local shown = {}
+    if groupStrip.gap then groupStrip.gap:Hide() end
+    groupStrip.caps = groupStrip.caps or {}
+    for _, fs in ipairs(groupStrip.caps) do fs:Hide() end
+    local ncap = 0
+    groupStrip._adCapH = nil
     for i, rec in ipairs(icons) do
         local b = stripPool[i]
         if not b then
             b = IconButton(groupStrip, 32)
             stripPool[i] = b
         end
-        shown[i] = b
+        local mk = marks and marks[rec.id]
+        if mk and mk.gap then
+            if not groupStrip.gap then
+                groupStrip.gap = CreateFrame("Frame", nil, groupStrip)
+                groupStrip.gap:SetSize(32, 32)
+            end
+            groupStrip.gap:Show()
+            shown[#shown + 1] = groupStrip.gap
+        end
+        if mk and mk.caption then
+            ncap = ncap + 1
+            local fs = groupStrip.caps[ncap]
+            if not fs then
+                fs = groupStrip:CreateFontString(nil, "OVERLAY")
+                fs:SetFont(AT.FONT, 11, "")
+                fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+                groupStrip.caps[ncap] = fs
+            end
+            fs:ClearAllPoints()
+            fs:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 0, 2)
+            fs:SetText(AT.Tr(mk.caption))
+            fs:Show()
+            groupStrip._adCapH = 14
+        end
+        shown[#shown + 1] = b
+        b:SetMark(mk and mk.badge, mk and mk.dim)
         b.tex:SetTexture(Factory.GetTexture(rec))
         b:SetSelected(ui.selIconId == rec.id and ui.grpMode == "ico")
         b:SetScript("OnClick", function()
@@ -10813,11 +10973,13 @@ local function BuildGroupPane()
     ghd._fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     ghd._chip = KindPill(gbg)
     ghd._chip:SetPoint("LEFT", ghd._fs, "RIGHT", 8, 0)
-    BandActions(gbg, ghd._fs, SelGroup, { hide = { ghd._chip }, row = ghd })
+    ghd._off = Options.HeadOff(gbg, ghd._chip)
+    BandActions(gbg, ghd._fs, SelGroup, { hide = { ghd._chip, ghd._off }, row = ghd })
     ghd._sync = function()
         local g = SelGroup()
         ghd._fs:SetText(AT.Tr("Editing:  %s"):format((g and g.name) or ""))
         if g then GroupPill(ghd._chip, g.groupKind) end
+        ghd._off:SetShown(Options.IsOff(g))
         Options.FitBand(gbg._adBand)
     end
 
@@ -10886,8 +11048,12 @@ local function BuildGroupPane()
         if tab ~= "Appearance" then return {} end
         return ArrSecs()
     end }
+    -- a guest kind's own sub-tabs on one of its tabs (Options.GroupSubsFor: { list, pick, set })
     local secRow = AT.AddRow(pg, 30, function()
-        return (ui.grpTab == "Appearance" or ui.grpTab == "Position") and SelGroup() ~= nil
+        local g = SelGroup()
+        if not g then return false end
+        return ui.grpTab == "Appearance" or ui.grpTab == "Position"
+            or (Options.GroupSubsFor ~= nil and Options.GroupSubsFor(g, ui.grpTab) ~= nil)
     end)
     secRow._strip = AT.TabRow(secRow)
     secRow._strip._openFill = COL.panel
@@ -10895,7 +11061,13 @@ local function BuildGroupPane()
     secRow._strip:SetPoint("BOTTOMRIGHT", -8, 2)
     secRow._sync = function()
         local h
-        if ui.grpTab == "Position" then
+        local guest = Options.GroupSubsFor and Options.GroupSubsFor(SelGroup(), ui.grpTab)
+        if guest then
+            h = secRow._strip:Set(guest.list, guest.pick, function(name)
+                guest.set(name)
+                AT.LayoutPage(pg)
+            end, 11)
+        elseif ui.grpTab == "Position" then
             h = secRow._strip:Set(PosSecs(), GrpPosPick(), function(name)
                 ui.grpPosSec = name
                 AT.LayoutPage(pg)
@@ -11871,7 +12043,8 @@ local function BuildBarPane()
     hd._fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     hd._chip = KindPill(hbg)
     hd._chip:SetPoint("LEFT", hd._fs, "RIGHT", 8, 0)
-    BandActions(hbg, hd._fs, SelBar, { hide = { hd._chip }, row = hd })
+    hd._off = Options.HeadOff(hbg, hd._chip)
+    BandActions(hbg, hd._fs, SelBar, { hide = { hd._chip, hd._off }, row = hd })
     hd._sync = function()
         local rec = SelBar()
         -- several bars at once: their count and kinds, no actions
@@ -11879,6 +12052,7 @@ local function BuildBarPane()
         if MS and MS.Band(hbg, rec, "bar") then return end
         hd._fs:SetText(AT.Tr("Editing:  %s"):format((rec and rec.name) or ""))
         if rec then BarPill(hd._chip, rec.barKind, rec.barMode) end
+        hd._off:SetShown(Options.IsOff(rec))
         Options.FitBand(hbg._adBand)
     end
 
@@ -13051,19 +13225,20 @@ local function BuildBarPane()
     }
     local fillVis = BarBlock("Fill", "fill", "Appearance", FILL_FIELDS,
         function(r) return NotPips(r) and r.barKind ~= "resource" end, FC, true)
-    BarBlock("Channeling", "fill", "Effects", { "castChannelOn", "castChannelColor" }, nil, "Channeling")
-    BarBlock("Can't be interrupted", "fill", "Effects", { "castLockOn", "castLockColor" }, nil, "Can't be interrupted")
     -- the layout looks and Defaults keep one Fill block for every kind: they
     -- match blocks to kinds by their rows, so the resource bar's own Color
     -- and Texture blocks stay in its editor
     Options.LookBlock("bar", "Appearance", "Fill", "fill", FILL_FIELDS, FC, { when = NotPips })
     Options.BuildYield()
-    -- a ring's fill is its ring picture (Shape, Ring thickness)
+    -- a ring's fill is its ring picture (Shape, Ring thickness). A row joins the
+    -- last section opened: it goes in before any other block starts one.
     TexRow("Bar texture", FillTextureGet, FillTextureSet, BarTextureItems,
         function() return fillVis() and Schema.NotRing(SelBar()) end, "fill", "texture")
     DEF_OF[fillVis].extra = { "texture" }
     Options.BuildYield()
     Options.LookBlock("bar", "Appearance", "Fill", "fill", { "texture" }, FC)
+    BarBlock("Channeling", "fill", "Effects", { "castChannelOn", "castChannelColor" }, nil, "Channeling")
+    BarBlock("Can't be interrupted", "fill", "Effects", { "castLockOn", "castLockColor" }, nil, "Can't be interrupted")
     -- A castbar's empowered stages in their own colours; the count's buttons
     -- sit under the colour rows they reveal.
     BarBlock("Empowered stages", "fill", "Effects", {
@@ -16215,8 +16390,11 @@ Options.BuildYield()
     Options.BuildYield()
     local foot = IE.FootBar(where, IE.IMP_FOOT_H)
     IE.impFoot = foot
-    local impBtn = IE.EdgeButton(foot, "Import", 100, IE.GREEN_EDGE, IE.GREEN)
-    impBtn:SetPoint("LEFT", 10, 0)
+    -- Import sits right of Clear in the paste box: the way forward on the right
+    local impBtn = AT.MakeGoButton(IE.clrBtn:GetParent(), "Import", 84)
+    impBtn:SetPoint("BOTTOMRIGHT", IE.clrBtn:GetParent(), "BOTTOMRIGHT", -10, 7)
+    IE.clrBtn:ClearAllPoints()
+    IE.clrBtn:SetPoint("RIGHT", impBtn, "LEFT", -8, 0)
     -- a string whose items are here already (an earlier version of it) asks
     -- first: update them, or import a copy; anything else imports at once.
     -- One made for the other game warns on the first press (the update
@@ -16251,14 +16429,16 @@ Options.BuildYield()
     IE.impBtn = impBtn
     -- a string you have an earlier copy of: its two ways in Import's place,
     -- and the item by item panel
-    local updBtn = IE.EdgeButton(foot, "Update my copy", 130, IE.GREEN_EDGE, IE.GREEN)
-    updBtn:SetPoint("LEFT", 10, 0)
+    -- read right to left: the green way in last, at the right
+    local updBtn = AT.MakeGoButton(foot, "Update my copy", 130)
+    updBtn:SetHeight(26)
+    updBtn:SetPoint("RIGHT", -10, 0)
     updBtn:SetScript("OnClick", function()
         IE.updMode = "update"
         IE.RunUpdate()
     end)
     local cpyBtn = IE.EdgeButton(foot, "Import as a new copy", 160, COL.steel, COL.ink)
-    cpyBtn:SetPoint("LEFT", updBtn, "RIGHT", 8, 0)
+    cpyBtn:SetPoint("RIGHT", updBtn, "LEFT", -8, 0)
     cpyBtn:SetScript("OnClick", function()
         IE.updMode = "copy"
         IE.RunUpdate()
@@ -16266,16 +16446,17 @@ Options.BuildYield()
     AT.Tooltip(cpyBtn, "Import as a new copy", "Leaves the items you have alone and brings a second copy in.")
     local eachBtn = AT.MakeQuietButton(foot, "Each change", 100)
     eachBtn:SetHeight(26)
-    eachBtn:SetPoint("LEFT", cpyBtn, "RIGHT", 8, 0)
+    eachBtn:SetPoint("RIGHT", cpyBtn, "LEFT", -8, 0)
     eachBtn:SetScript("OnClick", function()
         if IE.plan then IE.ShowUpdate(IE.plan, IE.planText) end
     end)
     AT.Tooltip(eachBtn, "Each change", "Lists every item the update changes, adds or drops, with a Keep mine tick on each changed one.")
     IE.updBtn, IE.cpyBtn, IE.eachBtn = updBtn, cpyBtn, eachBtn
 
-    -- right after an update, its undo at the end of the bar, quiet
+    -- right after an update, its undo at the start of the bar, quiet: going
+    -- back sits on the left
     IE.undoBtn = AT.MakeQuietButton(foot, "Undo the update", 112)
-    IE.undoBtn:SetPoint("RIGHT", -10, 0)
+    IE.undoBtn:SetPoint("LEFT", 10, 0)
     IE.undoBtn:SetScript("OnClick", function() IE.RunUndo() end)
     AT.Tooltip(IE.undoBtn, "Undo the update",
         "Puts back what the update changed, added or removed. The layout's page offers it too, until its next update.")
@@ -16283,7 +16464,7 @@ Options.BuildYield()
 
     ieStatus = foot:CreateFontString(nil, "OVERLAY")
     ieStatus:SetFont(AT.FONT, 12, "")
-    ieStatus:SetPoint("LEFT", impBtn, "RIGHT", 10, 0)
+    ieStatus:SetPoint("LEFT", foot, "LEFT", 10, 0)
     ieStatus:SetPoint("RIGHT", foot, "RIGHT", -10, 0)
     ieStatus:SetJustifyH("LEFT")
     -- two lines at most: an import report that also counts what does not
@@ -16946,11 +17127,11 @@ function IE.PaintWhere()
     -- the foot bar: Import, or the update's two ways
     local empty = IE.BoxText() == ""
     IE.impBtn:SetShown(not upd)
-    IE.impBtn:SetAlpha(empty and 0.45 or 1)
+    AT.PaintGo(IE.impBtn, not empty)
     IE.updBtn:SetShown(upd)
     IE.cpyBtn:SetShown(upd)
     IE.eachBtn:SetShown(upd)
-    ieStatus:SetPoint("LEFT", upd and IE.eachBtn or IE.impBtn, "RIGHT", 10, 0)
+    IE.LayStatus()
     if c then
         local nl = c.layout
         if nl == 1 then
@@ -17184,7 +17365,18 @@ function IE.ShowUndo(key)
     IE.undoKey = key
     if not (IE.undoBtn and ieStatus) then return end
     IE.undoBtn:SetShown(key ~= nil)
-    ieStatus:SetPoint("RIGHT", IE.impFoot, "RIGHT", key and -(10 + 112 + 8) or -10, 0)
+    IE.LayStatus()
+end
+
+-- The foot's words run between Undo (left, while it shows) and the update's
+-- buttons (right, while they show).
+function IE.LayStatus()
+    if not (ieStatus and IE.impFoot) then return end
+    ieStatus:ClearAllPoints()
+    if IE.undoBtn:IsShown() then ieStatus:SetPoint("LEFT", IE.undoBtn, "RIGHT", 10, 0)
+    else ieStatus:SetPoint("LEFT", IE.impFoot, "LEFT", 10, 0) end
+    if IE.eachBtn:IsShown() then ieStatus:SetPoint("RIGHT", IE.eachBtn, "LEFT", -10, 0)
+    else ieStatus:SetPoint("RIGHT", IE.impFoot, "RIGHT", -10, 0) end
 end
 
 function IE.UndoReport(res)

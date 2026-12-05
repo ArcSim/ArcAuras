@@ -251,6 +251,18 @@ function Perf.FramesLine()
         local nc, nm = DA.ShareCensus()
         line = line .. (" %d shared aura containers, %d icons on them."):format(nc, nm)
     end
+    -- the containers listening now (a slot on) and the loading screen's build
+    if DA and DA.SlotCensus then
+        local live, all = DA.SlotCensus()
+        line = line .. (" %d of %d aura containers listening."):format(live, all)
+    end
+    local lb = Perf.loadBuild
+    if lb then
+        line = line .. (" Login build: %d aura containers in %.1f ms."):format(lb.containers, lb.ms)
+        if lb.raid then
+            line = line .. (" Group at login: in a raid %s, %s members."):format(lb.raid, lb.members)
+        end
+    end
     return line
 end
 

@@ -427,15 +427,36 @@ function Anchor.Effective(rec)
     else
         t = PickTarget(rec, kind, R(rec, "anchorTargetId"), R(rec, "anchorTargetFrame"))
     end
-    if t then return t, kind, 0 end
+    -- In a list, a pick its load rules hold back (Loads only while: drawn at 0,
+    -- still shown) is passed over; with every pick held back the first one there
+    -- stays, as a single pick does.
+    local list = Anchor.Backup(rec, 1) ~= nil
+    local heldT, heldK, heldN
+    if t then
+        if not (list and Anchor.HeldBack(kind, R(rec, "anchorTargetId"))) then return t, kind, 0 end
+        heldT, heldK, heldN = t, kind, 0
+    end
     for i = 1, Anchor.BACKUPS do
         local k, id, n = Anchor.Backup(rec, i)
         if k then
             t = PickTarget(rec, k, id, n)
-            if t then return t, k, i end
+            if t then
+                if not Anchor.HeldBack(k, id) then return t, k, i end
+                if not heldT then heldT, heldK, heldN = t, k, i end
+            end
         end
     end
+    if heldT then return heldT, heldK, heldN end
     return nil
+end
+
+-- A record pick its load rules hold back: inert (Load When) itself, or under an
+-- inert group or layout. Never while the options window draws everything.
+function Anchor.HeldBack(kind, id)
+    if kind == "frame" or SPELL_KIND[kind] or not id then return false end
+    local C = NS.Conditions
+    local trec = Store.Get(id)
+    return (trec ~= nil and C ~= nil and C.IsInert ~= nil and C.IsInert(trec)) and true or false
 end
 
 -- the frame a source should pin to, or nil to fall back to free placement
@@ -1348,6 +1369,24 @@ function Anchor.PlateReport()
     end
     out[#out + 1] = "bars set to the target's nameplate: " .. n
     return out
+end
+
+-- A load rule that turns (a form, combat) changes which pick of a list is there:
+-- each list re-places when its pick changed, nothing else moves.
+function Anchor.RecheckLists()
+    for id, frame in pairs(sources) do
+        local rec = Store.Get(id)
+        if rec and frame.IsShown and frame:IsShown() and Anchor.BackupsOK(rec) and Anchor.Backup(rec, 1) then
+            local t = Anchor.Effective(rec)
+            if t ~= frame._adListPick then
+                frame._adListPick = t
+                Anchor.Apply(rec, frame)
+            end
+        end
+    end
+end
+if NS.Events and NS.Events.OnMessage then
+    NS.Events.OnMessage("AD_VISIBILITY", "adanchor_list", function() Anchor.RecheckLists() end)
 end
 
 -- The game's own option flips the Cooldown Manager too: pins on its icons re-place.

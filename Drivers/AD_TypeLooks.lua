@@ -189,7 +189,8 @@ function TL.Place(b, st, p, look, w, h)
     st.glow:SetPoint("CENTER", b, "CENTER", 0, 0)
     st.glow:SetSize(w * p.glowSize, h * p.glowSize)
     local fs = st.label
-    fs:SetFont(STANDARD_TEXT_FONT, math.max(6, math.floor(p.labelSize * h / 36 + 0.5)), "OUTLINE")
+    local k = (NS.Factory and NS.Factory.TextK) and NS.Factory.TextK(look, h / 36) or h / 36
+    fs:SetFont(STANDARD_TEXT_FONT, math.max(6, math.floor(p.labelSize * k + 0.5)), "OUTLINE")
     fs:ClearAllPoints()
     local an = p.labelAnchor
     local x = an:find("LEFT") and TL.LABEL_INSET or (an:find("RIGHT") and -TL.LABEL_INSET or 0)

@@ -972,6 +972,29 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             Relay()
         end)
     end)
+    -- a trigger on another spell, an aura or a While: Copy to... (UI\AD_CopyTrigger.lua),
+    -- then the last copy's line and its Undo
+    local function CopyCard(r, s)
+        local k = BX.XtSlot(s)
+        return k and { key = s, st = { ext = k } } or nil
+    end
+    head._copy = AT.MakeSmallButton(head, "Copy to...", 72)
+    AT.Tooltip(head._copy, "Copy to...", "Gives this trigger to bars you pick, in a free trigger slot. Their other triggers stay as they are.")
+    head._copy:SetScript("OnClick", function()
+        local CY, r = Options.CopyTrigger, ctx()
+        local c = r and CopyCard(r, secs()[BX.TAB])
+        if not (CY and c) then return end
+        CY.last = nil
+        CY.Open(r, c, Relay)
+        Relay()
+    end)
+    head._done = Font(head, 11, GREEN)
+    head._undo = AT.MakeQuietButton(head, "Undo", 48)
+    AT.Tooltip(head._undo, "Undo", "Puts back what those bars had before the copy.")
+    head._undo:SetScript("OnClick", function()
+        local CY = Options.CopyTrigger
+        if CY and CY.UndoLast() then Relay() end
+    end)
     head._sync = function()
         local s, r = secs()[BX.TAB], ctx()
         if not (s and r) then return end
@@ -983,6 +1006,33 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         if w <= 60 then w = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
         local x0 = BX.TEXT_X
         local right = w - 9 - (head._rm:IsShown() and (head._rm:GetWidth() + 8) or 0)
+        local CY = Options.CopyTrigger
+        local c = CopyCard(r, s)
+        local canCopy = CY ~= nil and c ~= nil and CY.CardOK(r, c)
+        local last = CY and c and CY.LastFor(r, c)
+        local anchor = head._rm:IsShown() and head._rm or nil
+        local function Place(f)
+            f:ClearAllPoints()
+            if anchor then f:SetPoint("RIGHT", anchor, "LEFT", -8, 0) else f:SetPoint("RIGHT", -9, 0) end
+            anchor = f
+        end
+        head._copy:SetShown(canCopy)
+        if canCopy then
+            Place(head._copy)
+            right = right - ((head._copy:GetWidth() or 72) + 8)
+        end
+        head._undo:SetShown(last ~= nil and not last.undone)
+        head._done:SetShown(last ~= nil)
+        if last then
+            if not last.undone then
+                Place(head._undo)
+                right = right - ((head._undo:GetWidth() or 48) + 8)
+            end
+            local words = CY.DoneWords(last)
+            head._done:SetText(words)
+            Place(head._done)
+            right = right - (W11(words) + 8)
+        end
         local room = math.max(40, right - x0)
         local nw = W13(name)
         local ww = when ~= "" and W11(when) or 0

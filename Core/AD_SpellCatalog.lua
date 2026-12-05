@@ -917,6 +917,15 @@ function Talents.View(classTag, specID)
     return v
 end
 
+-- A view read earlier this session, or nil; it never sets one up, so it is
+-- safe in combat. specID nil = any view of the class.
+function Talents.ViewCached(classTag, specID)
+    for _, v in ipairs(views) do
+        if v.classTag == classTag and (specID == nil or v.specID == specID) then return v end
+    end
+    return nil
+end
+
 -- Names for the Load Conditions list: a pick made for another class (or a
 -- retail spec not current) is named from that tree's view, read once per
 -- class and spec a session and never in combat. The options window calls it

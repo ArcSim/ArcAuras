@@ -1984,10 +1984,10 @@ Schema.icon = {
         activeTimePct = { d = 30, t = "int", min = 1, max = 99, kinds = AU, showIf = TimeGateShows,
             label = "Show under this % left",
             dep = { { field = "activeTimeOnly" }, { field = "activeTimeUnit", value = "pct" } } },
-        activeTimeSec = { d = 3, t = "num", min = 0.5, max = 120, step = 0.5, fmt = "%g", kinds = AU,
+        activeTimeSec = { d = 3, t = "num", min = 0.5, max = 3600, step = 0.5, fmt = "%g", kinds = AU,
             showIf = TimeGateShows, label = "Show under this many seconds left",
             dep = { { field = "activeTimeOnly" }, { field = "activeTimeUnit", value = "sec" } } },
-        activeTimeLen = { d = 0, t = "int", min = 0, max = 600, kinds = AU, showIf = TimeGateShows,
+        activeTimeLen = { d = 0, t = "int", min = 0, max = 3600, kinds = AU, showIf = TimeGateShows,
             label = "Full length of the aura (sec)",
             desc = "How long the aura lasts from a fresh cast, such as 24. Picking Seconds fills it from the spell's tooltip. Empty: always shown.",
             dep = { { field = "activeTimeOnly" }, { field = "activeTimeUnit", value = "sec" } } },
@@ -2095,11 +2095,11 @@ Schema.icon = {
         activeGlowTimePct = { d = 30, t = "int", min = 1, max = 99, label = "Glow under this % left",
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "pct" } } },
-        activeGlowTimeSec = { d = 5, t = "num", min = 0.5, max = 120, step = 0.5, fmt = "%g",
+        activeGlowTimeSec = { d = 5, t = "num", min = 0.5, max = 3600, step = 0.5, fmt = "%g",
             label = "Glow under this many seconds left",
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "sec" } } },
-        activeGlowAuraLength = { d = 0, t = "int", min = 0, max = 600, label = "Full length of the aura (sec)",
+        activeGlowAuraLength = { d = 0, t = "int", min = 0, max = 3600, label = "Full length of the aura (sec)",
             desc = "How long the aura lasts from a fresh cast, such as 24. Seconds fill it from the tooltip. Empty or too short: it glows all the time.",
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "sec" } } },
@@ -2175,6 +2175,9 @@ Schema.icon = {
             desc = "Spaces between the number and its unit: 0 reads 3m, 1 reads 3 m. Empty: as in Settings.",
             hintFn = function() return "Same as Settings" end, dep = { field = "durationText" } },
         durationSize = { kinds = DUR, d = 14, t = "int", min = 6, max = 32, label = "Duration text size", short = "Size", dep = { field = "durationText" } },
+        -- every text on the icon: on (as shipped), sizes are for a 36 px icon and follow its height
+        textScale = { kinds = DUR, d = true, t = "bool", label = "Scale text with icon size",
+            desc = "On: sizes are for a 36 px icon and follow its height. Off: every text on this icon draws at the size you set." },
         durationColor = { kinds = DUR, d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Duration text color", short = "Color", dep = { field = "durationText" } },
         -- A baked NumericRuleFormatter renders the countdown from the real
         -- remaining time, so it works on secret durations with no ticker. M:SS
@@ -2836,7 +2839,7 @@ function Schema.FillGlowLength(rec, suf)
     local function R(k) return S.Resolve(rec, "auraActive", k .. suf) end
     if R("activeGlowWhen") ~= "time" or R("activeGlowTimeUnit") ~= "sec" then return end
     S.FillAuraLength(d, function() return R("activeGlowAuraLength") end, function(v, late)
-        S.SetOverride(rec, "auraActive", "activeGlowAuraLength" .. suf, math.min(600, v))
+        S.SetOverride(rec, "auraActive", "activeGlowAuraLength" .. suf, math.min(3600, v))
         -- filled after the tooltip loaded: the open page shows it
         local O = late and NS.Options
         if O and O.RefreshAll then O.RefreshAll() end
@@ -2850,7 +2853,7 @@ function Schema.FillTimeLength(rec)
     local function R(k) return S.Resolve(rec, "auraActive", k) end
     if R("activeTimeOnly") ~= true or R("activeTimeUnit") ~= "sec" then return end
     S.FillAuraLength(d, function() return R("activeTimeLen") end, function(v, late)
-        S.SetOverride(rec, "auraActive", "activeTimeLen", math.min(600, v))
+        S.SetOverride(rec, "auraActive", "activeTimeLen", math.min(3600, v))
         -- filled after the tooltip loaded: the open page shows it
         local O = late and NS.Options
         if O and O.RefreshAll then O.RefreshAll() end
@@ -3243,11 +3246,14 @@ Schema.iconGroup = {
         bagPlace = { d = "above", t = "enum", values = { "above", "below", "left", "right" },
             labels = { above = "Above the slots", below = "Below the slots", left = "Left of the slots",
                 right = "Right of the slots" }, label = "Bag trinkets sit" },
+        dir = { d = "across", t = "enum", values = { "across", "down" },
+            labels = { across = "Across", down = "Down" }, label = "Direction" },
+        bagOffX = { d = 0, t = "int", min = -200, max = 200, label = "Bag trinkets offset X" },
+        bagOffY = { d = 0, t = "int", min = -200, max = 200, label = "Bag trinkets offset Y" },
         size = { d = 36, t = "int", min = 16, max = 80, label = "Slot icon size" },
         bagSize = { d = 28, t = "int", min = 12, max = 80, label = "Bag icon size" },
         spacing = { d = 4, t = "int", min = 0, max = 30, label = "Spacing" },
         slotBadge = { d = true, t = "bool", label = "Slot numbers", desc = "A small 1 or 2 on the worn slots." },
-        cdNumbers = { d = true, t = "bool", label = "Cooldown numbers" },
         notes = { d = true, t = "bool", label = "Notes under the icons",
             desc = "What happens next: Queued for Slot 1, Back in 5:30, Swaps in now." },
     } },
@@ -4266,7 +4272,9 @@ Schema.bar = {
     -- A custom bar's stacks: one bar, or cells - a row of pips, a row of icons,
     -- or the bar split into segments (Bars\AD_Bars.lua LayoutPips draws them all,
     -- the resource pips' renderer). Sizes in pixel units, as the pips'.
-    stacklook = { push = true, inherit = true, kinds = { timer = true }, modes = { stack = true }, fields = {
+    -- An aura stack bar: one bar or segments, each segment its own fill the game
+    -- lights from its stack window (Bars.AuraSegmented), never a count read.
+    stacklook = { push = true, inherit = true, kinds = { timer = true, aura = true }, modes = { stack = true }, fields = {
         style = { inherit = false, d = "bar", t = "enum", values = { "bar", "pips", "icons", "segmented" },
             labels = { bar = "Bar", pips = "Pips (one per stack)", icons = "Icons (one per stack)",
                 segmented = "Segmented bar" }, label = "Style" },
@@ -5396,11 +5404,14 @@ Schema.bar = {
             desc = "A glow around the bar, with a trigger of its own. Works in combat." },
         -- valueIf: Schema.BarGlowWhenIf, per glow (below)
         barGlowWhen = { d = "up", dk = { cooldown = "ready" }, t = "enum",
-            values = { "up", "missing", "ready", "recharging", "cooldown" },
-            labels = { up = "While the aura is up", missing = "While the aura is missing",
+            values = { "up", "missing", "stacks", "ready", "recharging", "cooldown" },
+            labels = { up = "While the aura is up", missing = "While the aura is missing", stacks = "At a stack count",
                 ready = "Ready", recharging = "Recharging", cooldown = "On cooldown" },
-            desc = "The state that lights it: an aura up or missing, or a spell Ready, Recharging (a charge used) or On cooldown (none left).",
+            desc = "What lights it: an aura up, missing or at a stack count, or a spell Ready, Recharging or On cooldown.",
             label = "Glow when", dep = { field = "barGlow" } },
+        barGlowStacks = { d = 2, t = "int", min = 1, max = 99, input = true, label = "From this many stacks",
+            desc = "It glows while the aura has at least this many stacks.",
+            dep = { { field = "barGlow" }, { field = "barGlowWhen", value = "stacks" } } },
         barGlowType = { d = "pixel", t = "enum", values = { "pixel", "autocast" }, labels = GLOW_STYLE_LABELS,
             label = "Glow style", dep = { field = "barGlow" } },
         barGlowColor = { d = { 0.95, 0.95, 0.32, 1 }, t = "color", alpha = true, label = "Glow color",
@@ -5561,6 +5572,7 @@ function Schema.BarGlowWhenIf(k)
     return {
         up = function(r) return not Spell(r) and Schema.BarGlowAuraOK(false) end,
         missing = function(r) return not Spell(r) and Schema.BarGlowAuraOK(true) end,
+        stacks = function(r) return not Spell(r) and Schema.BarGlowAuraOK(true) end,
         ready = function(r) return Spell(r) and Schema.BarGlowCdOK(r, false, k) end,
         recharging = function(r)
             local spell, w = Spell(r)
@@ -5575,7 +5587,7 @@ Schema.bar.glows.fields.barGlowWhen.valueIf = Schema.BarGlowWhenIf(1)
 -- that many (barGlowCount, the "+ Add glow" row).
 Schema.BAR_GLOW_SLOTS = 3
 Schema.BAR_GLOW_FIELDS = {
-    "barGlow", "barGlowWhen", "barGlowType", "barGlowColor", "barGlowCombatOnly",
+    "barGlow", "barGlowWhen", "barGlowStacks", "barGlowType", "barGlowColor", "barGlowCombatOnly",
     "barGlowSpeed", "barGlowLines", "barGlowThickness", "barGlowLength", "barGlowParticles",
     "barGlowScale", "barGlowIntensity", "barGlowXOffset", "barGlowYOffset",
 }
@@ -5622,6 +5634,17 @@ function Schema.NumberBarGlows()
     end
 end
 Schema.NumberBarGlows()
+
+-- An aura stack bar takes Bar or Segmented: pips and icons need a count it
+-- cannot read, and segments need the stack window (not on 12.1.0).
+do
+    local st = Schema.bar.stacklook.fields.style
+    st.valueIf = {
+        pips = function(r) return r == nil or r.barKind ~= "aura" end,
+        icons = function(r) return r == nil or r.barKind ~= "aura" end,
+        segmented = function(r) return r == nil or r.barKind ~= "aura" or NS.AuraAppWindow == true end,
+    }
+end
 
 -- Per Spell looks 2 to 6: spell 1's fields again, numbered, shown once the
 -- castbar has that many (castSpellCount, the "+ Add spell" row).

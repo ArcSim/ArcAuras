@@ -2212,6 +2212,13 @@ function Factory.BoxTexCoords(rec, frame, pad)
     return IconTexCoords(rec, w - 2 * (pad or 0), h - 2 * (pad or 0))
 end
 
+-- A text size's factor: the icon's base-36 scale, or 1 when the icon's text
+-- does not scale (Text > Scale text with icon size off). Offsets scale either way.
+function Factory.TextK(rec, kS)
+    if rec and Store.Resolve(rec, "text", "textScale") == false then return 1 end
+    return kS or 1
+end
+
 -- Countdown and stack text styling for the holder and the aura button. kS =
 -- the base-36 scale factor from a plain size; anchorTo = the text's anchor.
 -- pinOwner / slot: the holder whose countdown may ride another frame (Core\AD_TextAnchor.lua);
@@ -2221,7 +2228,7 @@ local function StyleCountdownText(cfs, rec, kS, anchorTo, fontPath, pinOwner, sl
     local outline = R("text", "durationOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     cfs:SetFont(IconFont(R("text", "durationFont"), fontPath),
-        math.max(6, math.floor((R("text", "durationSize") or 14) * kS + 0.5)), outline)
+        math.max(6, math.floor((R("text", "durationSize") or 14) * Factory.TextK(rec, kS) + 0.5)), outline)
     cfs._adTextRGBA = R("text", "durationColor") or { 1, 1, 1, 1 }
     PaintText(cfs)
     local dan = R("text", "durationAnchor") or "CENTER"
@@ -2408,7 +2415,7 @@ function CdNum.Apply(f, rec, kS)
     local outline = R("text", "durationOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     fs:SetFont(IconFont(R("text", "durationFont"), STANDARD_TEXT_FONT),
-        math.max(6, math.floor((R("text", "cdTextSize") or 12) * kS + 0.5)), outline)
+        math.max(6, math.floor((R("text", "cdTextSize") or 12) * Factory.TextK(rec, kS) + 0.5)), outline)
     fs._adTextRGBA = R("text", "cdTextColor") or { 1, 1, 1, 1 }
     PaintText(fs)
     local an = R("text", "cdTextAnchor") or "TOP"
@@ -2439,7 +2446,7 @@ function Factory.StyleChargeSpot(fs, rec, kS, f)
     local outline = R("text", "stackOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     fs:SetFont(IconFont(R("text", "stackFont")),
-        math.max(6, math.floor((R("text", "chargeSize") or 14) * kS + 0.5)), outline)
+        math.max(6, math.floor((R("text", "chargeSize") or 14) * Factory.TextK(rec, kS) + 0.5)), outline)
     fs._adTextRGBA = R("text", "chargeColor") or { 1, 1, 1, 1 }
     PaintText(fs)
     local an = R("text", "chargeAnchor") or "BOTTOMLEFT"
@@ -2491,7 +2498,7 @@ local function StyleStackText(fs, rec, kS, anchorTo, pinOwner)
     local outline = R("text", "stackOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     fs:SetFont(IconFont(R("text", "stackFont")),
-        math.max(6, math.floor((R("text", "stackSize") or 14) * kS + 0.5)), outline)
+        math.max(6, math.floor((R("text", "stackSize") or 14) * Factory.TextK(rec, kS) + 0.5)), outline)
     fs._adTextRGBA = R("text", "stackColor") or { 1, 1, 1, 1 }
     PaintText(fs)
     local anch = R("text", "stackAnchor") or "BOTTOMRIGHT"
@@ -2623,7 +2630,7 @@ end
 local function StyleLabel(fs, rec, suf, kS, anchorTo, pinOwner)
     local R = function(section, field) return Store.Resolve(rec, section, field) end
     fs:SetFont(IconFont(Factory.LabelFont(rec, suf)),
-        math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * kS + 0.5)), Factory.LabelOutline(rec))
+        math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS) + 0.5)), Factory.LabelOutline(rec))
     local lc = R("label", "labelColor" .. suf) or { 1, 1, 1, 1 }
     fs:SetTextColor(lc[1], lc[2], lc[3], lc[4] or 1)
     local an = R("label", "labelAnchor" .. suf) or "CENTER"
@@ -2867,7 +2874,7 @@ function Factory.ApplyStyle(f, rec)
         local aout = R("text", "ammoOutline") or "OUTLINE"
         if aout == "NONE" then aout = "" end
         f.ammoText:SetFont(IconFont(R("text", "ammoFont")),
-            math.max(6, math.floor((R("text", "ammoSize") or 14) * kS + 0.5)), aout)
+            math.max(6, math.floor((R("text", "ammoSize") or 14) * Factory.TextK(rec, kS) + 0.5)), aout)
         Factory.AmmoCountColor(f.ammoText, rec, "ammoColor")
         local aanch = R("text", "ammoAnchor") or "BOTTOMLEFT"
         local ax, ay = (R("text", "ammoX") or 0) * kS, (R("text", "ammoY") or 0) * kS
@@ -2973,7 +2980,7 @@ function Factory.ApplyStyle(f, rec)
         local kol = R("keybind", "keybindOutline") or "OUTLINE"
         if kol == "NONE" then kol = "" end
         f.keybindText:SetFont(IconFont(R("keybind", "keybindFont")),
-            math.max(6, math.floor((R("keybind", "keybindSize") or 12) * kS + 0.5)), kol)
+            math.max(6, math.floor((R("keybind", "keybindSize") or 12) * Factory.TextK(rec, kS) + 0.5)), kol)
         local kc = R("keybind", "keybindColor") or { 1, 1, 1, 1 }
         f.keybindText:SetTextColor(kc[1], kc[2], kc[3], kc[4] or 1)
         local kan = R("keybind", "keybindAnchor") or "TOPLEFT"
@@ -3062,7 +3069,7 @@ function Factory.ApplyMissingLabels(f, rec, kS)
                 clip._fs[i] = fs
             end
             fs:SetFont(IconFont(Factory.LabelFont(rec, suf)),
-                math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * kS + 0.5)), Factory.LabelOutline(rec))
+                math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS) + 0.5)), Factory.LabelOutline(rec))
             local lc = R("label", "labelColor" .. suf) or { 1, 1, 1, 1 }
             fs:SetTextColor(lc[1], lc[2], lc[3], lc[4] or 1)
             local an = R("label", "labelAnchor" .. suf) or "CENTER"
@@ -3919,7 +3926,7 @@ function Factory.SpellLookReach(rec, kS, w)
     for _, t in ipairs({ { "duration", 5 }, { "stack", 3 } }) do
         local p = t[1]
         local off = math.max(math.abs(R("text", p .. "X") or 0), math.abs(R("text", p .. "Y") or 0))
-        reach = math.max(reach, (off + t[2] * (R("text", p .. "Size") or 14) * 0.7) * kS)
+        reach = math.max(reach, off * kS + t[2] * (R("text", p .. "Size") or 14) * 0.7 * Factory.TextK(rec, kS))
     end
     for _, pre in ipairs(SPELL_GLOW_LANES) do
         reach = math.max(reach, Factory.GlowReach(rec, "states", pre, w or 36 * kS, kS))
@@ -4189,7 +4196,7 @@ function Factory.StyleAuraButton(b, rec, px, opts)
                 b._adLabelFS[i] = fs
             end
             fs:SetFont(IconFont(R("label", "labelFont")),
-                math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * kS + 0.5)), Factory.LabelOutline(rec))
+                math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS) + 0.5)), Factory.LabelOutline(rec))
             local lc = R("label", "labelColor" .. suf) or { 1, 1, 1, 1 }
             fs:SetTextColor(lc[1], lc[2], lc[3], (lc[4] or 1) * labelA)
             local an = R("label", "labelAnchor" .. suf) or "CENTER"
@@ -4637,8 +4644,25 @@ local function PerimPoint(pos, W, H)
     return W - (pos - H), 0
 end
 
--- autocast: n sparkles per ring, four rings, the outer ones slower
+-- autocast: n sparkles per ring, four rings, the outer ones slower. They ride the
+-- host's own box once it is laid out (the box handed in can differ from the
+-- button it is pinned to), and ride it again when it changes size.
 local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
+    local hw, hh = host:GetWidth(), host:GetHeight()
+    local secret = issecretvalue and (issecretvalue(hw) or issecretvalue(hh))
+    if not secret and type(hw) == "number" and type(hh) == "number" and hw > 1 and hh > 1 then
+        W, H = hw, hh
+    end
+    host._adSpkArgs = { W = W, H = H, n = n, scale = scale, period = period, r = r, g = g, bl = bl, a = a }
+    if not host._adSpkSized then
+        host._adSpkSized = true
+        host:HookScript("OnSizeChanged", function(self)
+            local A, first = self._adSpkArgs, self._adSpk and self._adSpk[1]
+            if A and first and first.tex:IsShown() then
+                GlowSparkle(self, A.W, A.H, A.n, A.scale, A.period, A.r, A.g, A.bl, A.a)
+            end
+        end)
+    end
     local list = host._adSpk
     if not list then
         list = {}
@@ -5731,7 +5755,7 @@ function Factory.StyleZeroCount(fs, rec, kS, anchorTo)
     local outline = R("text", "stackOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     fs:SetFont(IconFont(R("text", "stackFont")),
-        math.max(6, math.floor((R("text", "stackSize") or 14) * kS + 0.5)), outline)
+        math.max(6, math.floor((R("text", "stackSize") or 14) * Factory.TextK(rec, kS) + 0.5)), outline)
     fs._adTextRGBA = R("text", "stackColor") or { 1, 1, 1, 1 }
     PaintText(fs)
     local anch = R("text", "stackAnchor") or "BOTTOMRIGHT"
@@ -5762,7 +5786,7 @@ local function LabelReach(rec, kS, pick)
     for _, suf in ipairs({ "", "2", "3" }) do
         local t = Store.Resolve(rec, "label", "labelText" .. suf)
         if pick(rec, suf) and t ~= nil and t ~= "" then
-            local size = (Store.Resolve(rec, "label", "labelSize" .. suf) or 12) * kS
+            local size = (Store.Resolve(rec, "label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS)
             local x = math.abs(Store.Resolve(rec, "label", "labelX" .. suf) or 0) * kS
             local y = math.abs(Store.Resolve(rec, "label", "labelY" .. suf) or 0) * kS
             reach = math.max(reach, math.max(x, y) + math.max(#t * size * 0.7, size))
@@ -5784,7 +5808,7 @@ function Factory.MissingTextReach(rec, kS)
     if Factory.ZeroCountOn(rec) then
         local R = function(k) return Store.Resolve(rec, "text", k) end
         local off = math.max(math.abs(R("stackX") or 0), math.abs(R("stackY") or 0))
-        reach = math.max(reach, (off + (R("stackSize") or 14)) * kS)
+        reach = math.max(reach, off * kS + (R("stackSize") or 14) * Factory.TextK(rec, kS))
     end
     return math.ceil(reach)
 end
@@ -5798,7 +5822,7 @@ function Factory.LiveTextReach(rec, kS)
     for _, t in ipairs({ { "duration", 5 }, { "stack", 3 } }) do
         local p = t[1]
         local off = math.max(math.abs(R("text", p .. "X") or 0), math.abs(R("text", p .. "Y") or 0))
-        reach = math.max(reach, (off + t[2] * (R("text", p .. "Size") or 14) * 0.7) * kS)
+        reach = math.max(reach, off * kS + t[2] * (R("text", p .. "Size") or 14) * 0.7 * Factory.TextK(rec, kS))
     end
     return math.ceil(reach)
 end

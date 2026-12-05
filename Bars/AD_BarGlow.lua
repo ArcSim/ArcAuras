@@ -18,7 +18,7 @@ Bars.Glow = G
 G.KINDS = (NS.Schema and NS.Schema.BAR_GLOW_KINDS) or {}
 G.CD_WHEN = { ready = true, recharging = true, cooldown = true }
 -- zero: an aura bar's "0" in its stack text's place while its aura is missing
-G.LANE_KINDS = { "up", "miss", "zero" }
+G.LANE_KINDS = { "up", "miss", "zero", "stk" }
 -- An icon's glow laps its 36 x 36 rect once per period; a bar's lap is
 -- stretched by its own perimeter, so both move at the same pixels a second.
 G.ICON_PERIM = 144
@@ -133,6 +133,8 @@ function G.Kind(rec, k)
         if not S.BarGlowAuraOK(when == "missing") then return nil end
         return (when == "missing") and "miss" or "up"
     end
+    -- a stack count: the glow rides the button, cut away under the count
+    if when == "stacks" then return S.BarGlowAuraOK(true) and "stk" or nil end
     return nil
 end
 
@@ -311,7 +313,7 @@ function G.WantsLanes(rec)
     for k = 1, G.Count(rec) do
         if G.On(rec, k) then
             local kd = G.Kind(rec, k)
-            if kd == "up" or kd == "miss" then return true end
+            if kd == "up" or kd == "miss" or kd == "stk" then return true end
         end
     end
     return false
@@ -399,7 +401,7 @@ end
 local function State(id)
     local st = G.state[id]
     if not st then
-        st = { cd = {}, row = {}, up = {}, miss = {}, zero = {}, retired = {}, gen = 0 }
+        st = { cd = {}, row = {}, up = {}, miss = {}, zero = {}, stk = {}, retired = {}, gen = 0 }
         G.state[id] = st
     end
     return st
@@ -449,6 +451,25 @@ function G.WireLane(lane, b)
     b:SetPoint("TOPLEFT", st.anchor, "TOPLEFT", 0, 0)
     b:SetPoint("BOTTOMRIGHT", st.anchor, "BOTTOMRIGHT", 0, 0)
     G.LevelButton(lane, b)
+    if lane.kind == "stk" then
+        -- the glow on the button (it shows while the aura is up); a hidden bar the
+        -- game fills by the stacks, and on its fill edge the piece that cuts the
+        -- glow away while the count is under the rule. Nothing is read.
+        local host = CreateFrame("Frame", nil, b)
+        host:EnableMouse(false)
+        host._adFlat = true
+        local gate = CreateFrame("StatusBar", nil, b)
+        gate:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+        gate:GetStatusBarTexture():SetColorTexture(0, 0, 0, 0)
+        gate:EnableMouse(false)
+        local cut = CreateFrame("Frame", nil, b)
+        cut:SetAllPoints(b)
+        cut:EnableMouse(false)
+        lane.host, lane.gate, lane.cut = host, gate, cut
+        lane.low, lane.high = NS.Factory.CountPiece(cut), NS.Factory.CountPiece(cut)
+        G.PaintStk(lane)
+        return
+    end
     if lane.kind ~= "up" then
         local er = b:CreateTexture(nil, "BACKGROUND", nil, -8)
         er:SetColorTexture(0, 0, 0, 0)
@@ -472,6 +493,7 @@ end
 function G.BtnRung(kind)
     local L = Bars.LADDER
     if kind == "zero" then return L.zeroBtn end
+    -- a stack count's button carries its glow, as an up lane's does
     return (kind == "miss") and L.missBtn or L.glow
 end
 
@@ -490,6 +512,31 @@ function G.PaintUp(lane)
     host:SetFrameLevel(lane.level or 1)
     G.Place(host, b, lane.gm)
     G.Paint(host, lane.look, lane.gm)
+end
+
+-- a stack count lane's glow and its gate, on its button (accessible passes
+-- only): the bar runs 0 .. need + 1, a count over it reads as full, and the one
+-- piece covers the glow and its reach at every count under need.
+function G.PaintStk(lane)
+    local b, st = lane.frame, lane.st
+    if not (b and lane.host and lane.look and lane.gm and lane.need) then return end
+    local n = lane.need
+    if lane.top ~= n and b.SetApplicationBar and Enum and Enum.StatusBarInterpolation then
+        lane.top = n
+        b:SetApplicationBar(lane.gate, { minApplications = 0, maxApplications = n + 1,
+            interpolation = Enum.StatusBarInterpolation.Immediate })
+    end
+    local lvl = lane.level or 1
+    lane.host:SetFrameLevel(lvl)
+    lane.gate:SetFrameLevel(lvl)
+    lane.cut:SetFrameLevel(lvl + 1)
+    G.Place(lane.host, b, lane.gm)
+    G.Paint(lane.host, lane.look, lane.gm)
+    local w, h = st.w or 1, st.h or 1
+    local gm = NS.Factory.CountGeom({ kind = "least", a = n, max = n }, w, h, G.REACH)
+    NS.Factory.PlaceCountGate(lane.gate, lane.low, lane.high, b, gm)
+    lane.gate:Show()
+    lane.cut:Show()
 end
 
 -- a missing lane's glow: our own frames, writable any time
@@ -652,6 +699,9 @@ function G.SlotLane(st, e, k, kind, look)
         end
     end
     lane.look, lane.gm, lane.on, lane.combat = look, gm, true, look.combat
+    if kind == "stk" then
+        lane.need = math.max(1, math.floor(tonumber(GR(e.rec, "glows", "barGlowStacks", k)) or 2))
+    end
     G.Hold(lane)
     G.Refilter(lane, false)
     local b = lane.frame
@@ -667,6 +717,7 @@ function G.SlotLane(st, e, k, kind, look)
                 G.LevelButton(lane, b)
             end
             if kind == "up" then G.PaintUp(lane) end
+            if kind == "stk" then G.PaintStk(lane) end
         else
             st.pending = true
         end
@@ -932,6 +983,7 @@ function G.Styled(e)
         G.SlotRow(st, e, k, (kind == "row") and look or nil, (kind == "row") and select(2, G.Row(rec, k)) or nil)
         G.SlotLane(st, e, k, "up", (kind == "up") and look or nil)
         G.SlotLane(st, e, k, "miss", (kind == "miss") and look or nil)
+        G.SlotLane(st, e, k, "stk", (kind == "stk") and look or nil)
         if ABR then ABR.SlotGlow(st, e, k, gate, gate and look or nil) end
     end
     G.SlotZero(st, e, zero and not e.chain)
@@ -997,9 +1049,11 @@ function G.Visible(e)
             if CRm and CRm.Off(e, select(2, G.Row(e.rec, lane.slot))) then la = 0 end
             if kind == "up" and G.Blind(lane) then la = 0 end
             local f = (kind == "up") and lane.container or lane.stage
-            -- a stage only shows or hides; its fade rides the host
+            -- a stage only shows or hides; its fade rides the host, or on a
+            -- stack count lane (its glow is in the game's button) the container
+            local fade = la
             if kind ~= "up" then
-                if lane.halpha ~= la then
+                if kind ~= "stk" and lane.halpha ~= la then
                     lane.halpha = la
                     lane.host:SetAlpha(la)
                 end
@@ -1015,6 +1069,7 @@ function G.Visible(e)
             end
             if kind ~= "up" then
                 local ca = G.Blind(lane) and 0 or 1
+                if kind == "stk" then ca = ca * fade end
                 if lane.calpha ~= ca then
                     lane.calpha = ca
                     lane.container:SetAlpha(ca)

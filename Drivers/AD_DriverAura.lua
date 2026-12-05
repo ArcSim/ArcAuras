@@ -164,11 +164,22 @@ Driver.TwoUnits = TwoUnits
 -- Several units (driver.units, in order, the first also driver.unit): one
 -- button per unit with the icon's aura type, each a RISE over the next, so the
 -- first unit that has the aura covers the rest; presence is never read.
+-- "raid" in the list stands for raid1..raid40, one button each.
+local RAID_UNITS = {}
+for i = 1, 40 do RAID_UNITS[i] = "raid" .. i end
+Driver.RAID_UNITS = RAID_UNITS
 local function UnitList(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return nil end
     local out, seen = {}, {}
     for _, u in ipairs(d.units) do
-        if AURA_UNITS[u] and not seen[u] then
+        if u == "raid" then
+            for _, r in ipairs(RAID_UNITS) do
+                if not seen[r] then
+                    seen[r] = true
+                    out[#out + 1] = r
+                end
+            end
+        elseif AURA_UNITS[u] and not seen[u] then
             seen[u] = true
             out[#out + 1] = u
         end
@@ -176,6 +187,44 @@ local function UnitList(d)
     return #out >= 2 and out or nil
 end
 Driver.UnitList = UnitList
+
+-- the list as saved (player, party1, raid ...), nil for one unit
+function Driver.UnitTokens(d)
+    if type(d) ~= "table" or type(d.units) ~= "table" then return nil end
+    local out = {}
+    for _, u in ipairs(d.units) do
+        if u == "raid" or AURA_UNITS[u] then out[#out + 1] = u end
+    end
+    return out
+end
+
+local function HasRaid(d)
+    if type(d) ~= "table" or type(d.units) ~= "table" then return false end
+    for _, u in ipairs(d.units) do
+        if u == "raid" then return true end
+    end
+    return false
+end
+Driver.HasRaid = HasRaid
+
+-- A group button whose token names nobody it should watch now: a raid slot
+-- outside a raid or past the roster, and on an icon that watches the raid,
+-- the party slots while in a raid (the raid slots cover your group). Its slot
+-- is switched off so it reads no auras; the roster is plain in combat.
+function Driver.UnitAbsent(unit, raidIcon)
+    if type(unit) ~= "string" then return false end
+    local n = unit:match("^raid(%d+)$")
+    if n then
+        if not (IsInRaid and IsInRaid()) then return true end
+        local m = GetNumGroupMembers and GetNumGroupMembers()
+        if type(m) ~= "number" or (issecretvalue and issecretvalue(m)) then return false end
+        return tonumber(n) > m
+    end
+    if raidIcon and unit:match("^party%d$") then
+        return IsInRaid ~= nil and IsInRaid() == true
+    end
+    return false
+end
 
 -- In list order (d.sort "list"): one button per listed aura, the first over
 -- the rest, so it covers them whenever it is up; presence is never read. The
@@ -1012,6 +1061,7 @@ local function ArmTargetSwapRefresh()
     end, { "player" })
     OnIfValid("GROUP_ROSTER_UPDATE", "adaura_swap", function()
         for i = 1, 4 do Refresh("party" .. i) end
+        Driver.RaidRoster()
     end)
 end
 
@@ -1127,6 +1177,15 @@ function Driver.SideCensus()
     return n, off
 end
 
+-- The icons' containers listening now (shown, a slot on) of all made.
+function Driver.SlotCensus()
+    local live = 0
+    for _, rc in ipairs(allContainers) do
+        if rc.frame:IsShown() and AnySlotOn(rc.frame) then live = live + 1 end
+    end
+    return live, #allContainers
+end
+
 local function CreateIconContainer(unit, parent)
     if not IS_121 then return nil end
     if C_AddOns and C_AddOns.IsAddOnLoaded and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
@@ -1145,6 +1204,37 @@ local function CreateIconContainer(unit, parent)
 end
 -- Exported: a group buff's layers hold one per member (Drivers\AD_DriverGroupBuff.lua).
 Driver.CreateIconContainer = CreateIconContainer
+
+-- A container of ours watching another unit (SetUnit, a legal lever; the
+-- swap refresh follows the new token).
+local function RepointContainer(c, unit)
+    c:SetUnit(unit)
+    for _, rc in ipairs(allContainers) do
+        if rc.frame == c then rc.unit = unit break end
+    end
+    if unit ~= "player" then ArmTargetSwapRefresh() end
+end
+
+-- A slot this icon retired at a lane change, to take the place of a new one:
+-- its sort was set at its birth, so only one with the lane's sort, and only
+-- one under the same parent (the icon's stage or not); one on the lane's unit
+-- first, then one whose unit no lane of the new set wants (`wanted`), so no
+-- container is pointed elsewhere for nothing.
+local function TakeSpare(entry, lane, inStage, wanted)
+    local spare = entry.spare
+    if not spare then return nil end
+    local free, any
+    for i, s in ipairs(spare) do
+        if s.sort == lane.sort and (s.inStage == true) == (inStage == true) then
+            if s.unit == lane.unit then return table.remove(spare, i) end
+            if not (wanted and wanted[s.unit]) then free = free or i end
+            any = any or i
+        end
+    end
+    local pick = free or any
+    if pick then return table.remove(spare, pick) end
+    return nil
+end
 
 -- Button wiring. Runs from initializeFrame, the always-legal write window.
 -- The engine creates a slot's button once and keeps it, so an edit made while
@@ -1650,13 +1740,32 @@ local function EnsureSlots(iconId, rec, startParked)
     -- Buttons are set at birth: in an instance they are never restyled.
     local stage = EnsureStage(entry, rec)
     if stage then BufferFor(entry, Driver.NeedsEraser(rec)) end
-    for _, lane in ipairs(LanesFor(d)) do
-        local c = CreateIconContainer(lane.unit, stage and stage._adDim)
-        if c then
+    local lanes = LanesFor(d)
+    local wanted = {}
+    for _, lane in ipairs(lanes) do wanted[lane.unit] = true end
+    for _, lane in ipairs(lanes) do
+        local s = TakeSpare(entry, lane, stage ~= nil, wanted)
+        local c = not s and CreateIconContainer(lane.unit, stage and stage._adDim)
+        if s then
+            -- a retired slot of this icon, re-pointed: no new frame
+            local ids = startParked and { [0] = true } or LaneMap(d, lane)
+            c = s.container
+            if sideSlots[c] then sideSlots[c][s.key] = nil end
+            RepointContainer(c, lane.unit)
+            if not stage then FollowScale(c, entry.holder) end
+            c:SetAuraSlotFilterString(s.key, FilterForLane(d, lane))
+            c:SetAuraSlotCandidateFilters(s.key, { includeSpellIDs = ids })
+            s.unit, s.harmful, s.rise, s.rank, s.rankIDs = lane.unit, lane.harmful, lane.rise, lane.rank, lane.rankIDs
+            s.ids, s.filterSig, s.quiet = ids, FilterSig(ids), nil
+            c:Show()
+            entry.subs[#entry.subs + 1] = s
+            entry.reused = true
+            SlotOn(c, s.key, not startParked, lane.harmful, ids, lane.unit)
+        elseif c then
             -- in a stage it rides the stage's scale; on UIParent it takes its own
             if not stage then FollowScale(c, entry.holder) end
             -- generation-suffixed key: slots can never be removed; a rewire
-            -- parks the old keys and adds fresh ones
+            -- re-points retired ones first and adds fresh ones only for the rest
             local key = "ad" .. tostring(iconId) .. "_" .. lane.unit
                 .. (lane.harmful and "_h" or "_b") .. (lane.rank and ("_r" .. lane.rank) or "") .. "_g" .. entry.gen
             -- Parked creation bakes in the never-matching id.
@@ -2238,9 +2347,11 @@ SyncEntryAlpha = function(entry)
     end
     -- a switched-off overlay keeps its containers at 0: only a cut's stage follows
     if entry.off then return end
+    local raidIcon = HasRaid(entry.rec.driver)
     for _, sub in ipairs(entry.subs) do
         local sa = a
         if LaneBlind(sub.unit, sub.harmful, entry.rec) then sa = 0 end
+        if Driver.UnitAbsent(sub.unit, raidIcon) then sa = 0 end
         if sub.dom then
             local pa = SyncDomain(sub.dom, holder)
             if sa > 0 and math.abs(sa - pa) > 0.01 then ShareMismatch(entry) end
@@ -2257,7 +2368,8 @@ SyncEntryAlpha = function(entry)
         local rec = entry.rec
         local suf = (g.slot > 1) and tostring(g.slot) or ""
         local ga = a
-        if not GlowIDs(rec, g.slot) or LaneBlind(g.unit, g.harmful, rec) then
+        if not GlowIDs(rec, g.slot) or LaneBlind(g.unit, g.harmful, rec)
+            or Driver.UnitAbsent(g.unit, raidIcon) then
             ga = 0
         elseif not GlowsForCombat()
             and Store.Resolve(rec, "auraActive", "activeGlowCombatOnly" .. suf) == true then
@@ -2288,6 +2400,38 @@ function Driver.SyncUnitAlpha(unit)
                     break
                 end
             end
+        end
+    end
+end
+
+-- The roster moved: raid slots switch on and off with who is there, and a
+-- raid token that now names someone else reads its auras afresh. Only the
+-- tokens whose member changed are rebuilt (an unreadable one always is).
+local raidSeen = {}
+function Driver.RaidRoster()
+    local any = false
+    for _, entry in pairs(entries) do
+        if entry.holder and not entry.off and HasRaid(entry.rec.driver) then
+            any = true
+            SyncEntryAlpha(entry)
+        end
+    end
+    if not any then return end
+    local changed
+    for i, u in ipairs(RAID_UNITS) do
+        local g = UnitGUID and UnitGUID(u)
+        if issecretvalue and issecretvalue(g) then g = false end
+        if g == false or g ~= raidSeen[i] then
+            raidSeen[i] = g
+            changed = changed or {}
+            changed[u] = true
+        end
+    end
+    if not changed then return end
+    for _, rc in ipairs(allContainers) do
+        if changed[rc.unit] and type(rc.frame.UpdateAllAuras) == "function"
+            and rc.frame:IsShown() and AnySlotOn(rc.frame) then
+            rc.frame:UpdateAllAuras()
         end
     end
 end
@@ -2524,8 +2668,9 @@ local function AttachEntry(rec, f, d)
     entry.laneUnit = unit
 
     -- A lane change (new unit, buff to debuff, one unit to two) parks and
-    -- retires the old slots, which cannot be removed; fresh ones take the next
-    -- generation key. Creation is not combat-safe, so in combat this waits for
+    -- retires the old slots, which cannot be removed; the new set re-points
+    -- them (EnsureSlots, TakeSpare) and makes fresh ones only for what is left,
+    -- under the next generation key. Not combat-safe, so in combat this waits for
     -- a settle edge. Shared slots are never retired (their containers carry
     -- other icons): the icon goes back to its own set, which retires.
     if #entry.subs > 0 and LaneSig(entry.subs) ~= LaneSig(LanesFor(d)) then
@@ -2562,6 +2707,9 @@ local function AttachEntry(rec, f, d)
                 end
             end
             entry.mlanes = nil
+            -- the icon's own slots wait to be re-pointed by the next set
+            entry.spare = entry.spare or {}
+            for _, sub in ipairs(entry.subs) do entry.spare[#entry.spare + 1] = sub end
             entry.subs = {}
             entry.glows = {}
             entry.gen = (entry.gen or 0) + 1
@@ -2591,6 +2739,11 @@ local function AttachEntry(rec, f, d)
         -- retarget/reuse: re-push filters (spell ID and caster edits are pure
         -- data) and re-assert anchor + ladder + style on accessible buttons
         SetParked(entry, false)
+        if AurasSecretNow() then entry.stylePending = true else RestyleEntry(entry) end
+    end
+    -- re-pointed slots keep their old buttons: anchor, ladder and style anew
+    if entry.reused then
+        entry.reused = nil
         if AurasSecretNow() then entry.stylePending = true else RestyleEntry(entry) end
     end
     -- our own frames: a Missing glow's layer and paint, in combat too

@@ -13,6 +13,18 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.2.a",
+        intro = "See-through pip backgrounds, and the essence recharge countdown is back.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Pip background",
+                    desc = "Lowering a pip's background opacity now shows what is behind the bar instead of turning the border colour, on square, circle and diamond pips." },
+                { title = "Essence recharge text",
+                    desc = "On retail, the Evoker essence recharge text counts down again, in and out of combat, on pips and bars, and picks up haste gained mid-fight from the next point." },
+            } },
+        },
+    },
+    {
         version = "3.4.2",
         intro = "Load Conditions you can see and edit in bulk, a reworked Trinket Group, segmented stack bars, and bar fixes.",
         sections = {
@@ -1998,6 +2010,18 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.2.a",
+        intro = "See-through pip backgrounds, and the essence recharge countdown is back.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Pip background",
+                    desc = "Lowering a pip's background opacity now shows what is behind the bar instead of turning the border colour, on square, circle and diamond pips." },
+                { title = "Essence recharge text",
+                    desc = "On retail, the Evoker essence recharge text counts down again, in and out of combat, on pips and bars, and picks up haste gained mid-fight from the next point." },
+            } },
+        },
+    },
     {
         version = "3.4.2",
         intro = "Load Conditions you can see and edit in bulk, a reworked Trinket Group, segmented stack bars, and bar fixes.",

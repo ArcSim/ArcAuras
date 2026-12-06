@@ -1,5 +1,14 @@
 # Arc Auras
 
+## 3.4.2.a
+
+See-through pip backgrounds, and the essence recharge countdown is back.
+
+### Bug Fixes
+
+- **Pip background** - Lowering a pip's background opacity now shows what is behind the bar instead of turning the border colour, on square, circle and diamond pips.
+- **Essence recharge text** - On retail, the Evoker essence recharge text counts down again, in and out of combat, on pips and bars, and picks up haste gained mid-fight from the next point.
+
 ## 3.4.2
 
 Load Conditions you can see and edit in bulk, a reworked Trinket Group, segmented stack bars, and bar fixes.

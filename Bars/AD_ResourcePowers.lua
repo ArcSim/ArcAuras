@@ -509,6 +509,27 @@ local function EssValue(ess, v)
     if INTERP_SMOOTH then ess:SetValue(v, INTERP_SMOOTH) else ess:SetValue(v) end
 end
 
+-- The regen rate. The game's reads secret in combat; there the last plain one
+-- stands, re-measured from every point that fills (its fraction at the first
+-- read to the count going up), so haste gained in combat counts from the next point.
+local essRate = {}
+local function EssRate(cur, partial, r)
+    local M, now = essRate, GetTime()
+    if M.cur and cur == M.cur + 1 and M.t0 and now > M.t0 then
+        local seen = (1000 - M.p0) / 1000 / (now - M.t0)
+        if seen > 0 then M.meas = seen end
+    end
+    if M.cur ~= cur then M.cur, M.t0, M.p0 = cur, now, partial end
+    if Plain(r) and r > 0 then
+        M.plain, M.meas = r, nil
+        return r
+    end
+    return M.meas or M.plain or 0.2
+end
+
+-- harness access
+function RP.EssRateState() return essRate end
+
 function RP.FeedEssence(entry)
     if entry.powerType ~= RP.ESSENCE then return end
     local cells, n = Cells(entry)
@@ -522,10 +543,13 @@ function RP.FeedEssence(entry)
     if not restricted then
         cur = UnitPower("player", RP.ESSENCE)
         if GetPowerRegenForPowerType then rate, second = GetPowerRegenForPowerType(RP.ESSENCE) end
-        -- a secret answer on the open path: this pass takes the restricted one
-        if not (Plain(cur) and Plain(partial))
-            or (issecretvalue and (issecretvalue(rate) or issecretvalue(second))) then
+        -- a secret count or fraction: this pass takes the restricted one; a
+        -- secret rate alone keeps the timer on the known rate
+        if not (Plain(cur) and Plain(partial)) then
             restricted = true
+        else
+            rate = EssRate(cur, partial, rate)
+            if issecretvalue and issecretvalue(second) then second = nil end
         end
     end
     entry.essRestricted = restricted

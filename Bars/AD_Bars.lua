@@ -3130,8 +3130,10 @@ end
 -- full or empty with no read. A detector width piped into a frame alpha would
 -- lag a step (the width only moves at layout). Shapes: square, circle (portrait
 -- alpha mask), diamond (rotated 45 degrees at 1/sqrt(2)). No border styles.
-local PIP_CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- our own circle, so the border ring's hole (its exact inverse) meets it with no seam
+local PIP_CIRCLE_MASK = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Shapes\\AD_ShapeMask_circle"
 Bars.PIP_CIRCLE_MASK = PIP_CIRCLE_MASK   -- the essence cells' filling layer wears the same mask
+Bars.PIP_HOLE = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Shapes\\AD_ShapeHole_"
 
 local function EnsurePip(entry, i)
     entry.pips = entry.pips or {}
@@ -3161,12 +3163,15 @@ local function EnsurePip(entry, i)
     local maskOuter = f:CreateMaskTexture()
     local maskInner = f:CreateMaskTexture()
     local maskLit = litBar:CreateMaskTexture()
+    -- the border is a ring: its inside is cut away, so a see-through background shows what lies behind
+    local maskHole = f:CreateMaskTexture()
     border:AddMaskTexture(maskOuter)
+    border:AddMaskTexture(maskHole)
     bg:AddMaskTexture(maskInner)
     dim:AddMaskTexture(maskInner)
     art:AddMaskTexture(maskInner)
     p = { f = f, border = border, bg = bg, dim = dim, art = art, litBar = litBar,
-        maskOuter = maskOuter, maskInner = maskInner, maskLit = maskLit }
+        maskOuter = maskOuter, maskInner = maskInner, maskLit = maskLit, maskHole = maskHole }
     entry.pips[i] = p
     return p
 end
@@ -3540,6 +3545,11 @@ local function LayoutPips(entry)
             p.maskLit:SetPoint("CENTER", lb, "CENTER", 0, 0)
             p.maskLit:SetSize(iw, ih)
         end
+        -- the ring's hole: exactly the background's rect, kept outside it (CLAMPTOWHITE)
+        local hole = p.maskHole
+        hole:SetTexture(Bars.PIP_HOLE .. ((shape == "circle") and "circle" or "square"), "CLAMPTOWHITE", "CLAMPTOWHITE",
+            square and "NEAREST" or "LINEAR")
+        PlaceTex(hole, iw, ih, th)
         p.f:Show()
     end
     for i = n + 1, #(entry.pips or {}) do entry.pips[i].f:Hide() end

@@ -1266,6 +1266,13 @@ function Driver.SkipsItem(rec, itemID)
     return false
 end
 
+-- A trinket item (its equip slot), plain from the item's static data.
+function Driver.IsTrinketItem(itemID)
+    if not (C_Item and C_Item.GetItemInfoInstant) or (issecretvalue and issecretvalue(itemID)) then return false end
+    local _, _, _, loc = C_Item.GetItemInfoInstant(itemID)
+    return loc == "INVTYPE_TRINKET"
+end
+
 function Driver.IsPassiveItem(itemID)
     if not (C_Item and C_Item.GetItemSpell) then return false end
     if C_Item.GetItemSpell(itemID) ~= nil then return false end
@@ -1414,6 +1421,8 @@ local function FeedItem(a)
         else
             a.frame._adUnworn = nil
         end
+        -- a passive trinket has no use, so it is never "ready" (no Ready glow); other items keep theirs
+        a.frame._adNoUse = (iid and not several and Driver.IsTrinketItem(iid) and Driver.IsPassiveItem(iid)) or nil
     end
     if rec.kind == "trinket" then
         -- The item id is plain, and a secret compared with nil still gives a
@@ -1422,6 +1431,8 @@ local function FeedItem(a)
         a.frame._adItemEmpty = (iid == nil) or nil
         a.frame._adPassive = (iid ~= nil and ((Store.Resolve(rec, "trinket", "onlyOnUse") == true
             and Driver.IsPassiveItem(iid)) or Driver.SkipsItem(rec, iid))) or nil
+        -- the trinket worn here has no use: never "ready" (no Ready glow)
+        a.frame._adNoUse = (iid ~= nil and not (issecretvalue and issecretvalue(iid)) and Driver.IsPassiveItem(iid)) or nil
         -- the art follows the item worn (Driver.FollowArt)
         if not (issecretvalue and issecretvalue(iid)) then Driver.FollowArt(a, iid) end
     end

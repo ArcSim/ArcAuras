@@ -121,6 +121,8 @@ local KIND_TABS = {
     groupbuff = { "Tracking", "Appearance", "Effects", "Text", "Position", "Load Conditions" },
     -- a Stance icon: in the stance or not, no swipe, count or sounds
     stance = { "Tracking", "Appearance", "Effects", "Text", "Position", "Load Conditions" },
+    -- a Smart Trinket (an item icon with rec.smart): its slot's list on Swapping, as on a Trinket Group
+    smarttrinket = { "Tracking", "Swapping", "Appearance", "Effects", "Text", "Position", "Load Conditions" },
 }
 
 -- An aura-group icon, and whether its group packs it (Close gaps on). Packed
@@ -138,7 +140,8 @@ end
 local function IconTabsFor(rec)
     -- several icons at once: the tabs every one of them has
     if rec._adMulti and Options.MultiSelect then return Options.MultiSelect.IconTabs(rec) end
-    local tabs = KIND_TABS[rec.kind] or KIND_TABS.spell
+    local tabs = (rec.kind == "item" and type(rec.smart) == "table" and KIND_TABS.smarttrinket)
+        or KIND_TABS[rec.kind] or KIND_TABS.spell
     local empty = Options.iconTabEmpty
     if not empty then return tabs end
     local out = {}
@@ -419,7 +422,9 @@ Options.ICON_PILL_WORDS = { spell = "CD Icon", aura = "Aura Icon", timer = "Cust
 Options.ICON_TILE_WORDS = { spell = "CD icon", aura = "Aura icon", timer = "Custom icon",
     item = "Item icon", trinket = "Trinket icon", totem = "Totem icon", ammo = "Ammo icon",
     enchant = "Enchant icon", special = "Arc Proc icon", groupbuff = "Group Buff icon", stance = "Stance icon" }
-function Options.IconPillText(kind)
+function Options.IconPillText(kind, rec)
+    -- a Smart Trinket is an item icon that swaps its slot
+    if kind == "smarttrinket" or (rec and rec.smart) then return "Smart Trinket", Options.ICON_PILL_COLORS.trinket or COL.arc end
     local text = Options.ICON_PILL_WORDS[kind]
     if not text then return "Icon", COL.dim end
     if kind == "spell" then return text, YELLOW end
@@ -440,7 +445,7 @@ function Options.RecPillText(rec)
         return "Icon Group", YELLOW
     end
     if rec.type == "bar" then return BarPillText(rec.barKind, rec.barMode) end
-    return Options.IconPillText(rec.kind)
+    return Options.IconPillText(rec.kind, rec)
 end
 
 -- Which one of a spell-tracked totem: Any (0), then the First to the Fourth,
@@ -735,7 +740,7 @@ end
 -- tracked ID to be never secret: the spell-ID filter does not reach a friendly
 -- unit's debuffs (Forever shows nothing, retail 12.1.0 the unfiltered aura).
 Options.AURA_UNIT_ORDER = { "player", "target", "focus", "pet",
-    "party1", "party2", "party3", "party4", "raid" }
+    "party1", "party2", "party3", "party4", "raid", "pets" }
 function Options.AuraUnitAllowed(d, unit, auraType)
     local t = auraType or ((d and d.auraType == "debuff") and "debuff" or "buff")
     if unit == "focus" and C_EventUtils and C_EventUtils.IsEventValid
@@ -790,9 +795,9 @@ function Options.SetUnitList(d, list)
     end
     if #out == 0 then return end
     d.unit2 = nil
-    -- "raid" is many units: a list even alone, its first unit stays a real one
-    d.unit = (out[1] ~= "raid") and out[1] or d.unit
-    d.units = (#out >= 2 or set.raid) and out or nil
+    -- "raid" and "pets" are many units: a list even alone, its first unit stays a real one
+    d.unit = (out[1] ~= "raid" and out[1] ~= "pets") and out[1] or d.unit
+    d.units = (#out >= 2 or set.raid or set.pets) and out or nil
 end
 function Options.UnitPickItems(rec, d)
     local items = Options.AuraUnitItems(d, nil, (NS.DriverAura.ShapeOf(d)))
@@ -875,7 +880,7 @@ Options.FOLLOW_RANK_DESC = "Also watches the rank you know of each spell, so thi
 function Options.AuraUnitItems(d, auraType, keep)
     local items = {}
     for _, u in ipairs(Options.AURA_UNIT_ORDER) do
-        if u ~= "raid" and (u == keep or Options.AuraUnitAllowed(d, u, auraType)) then
+        if u ~= "raid" and u ~= "pets" and (u == keep or Options.AuraUnitAllowed(d, u, auraType)) then
             items[#items + 1] = { value = u, text = Options.HealthUnitLabel(u) }
         end
     end
@@ -1199,8 +1204,16 @@ local function IconButton(parent, size)
         if on then b:SetBackdropBorderColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
         else b:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end
     end
-    -- a small number in the corner, and faded art (a guest kind's strip marks)
-    function b:SetMark(badge, dim)
+    -- a small number in the corner, faded art, and a tag under it (a guest kind's strip marks)
+    function b:SetMark(badge, dim, tag, tagKey)
+        if tag and not b.tag and Options.TrinketGroupOptions then b.tag = Options.TrinketGroupOptions.Tag(b) end
+        if b.tag then
+            b.tag:ClearAllPoints()
+            b.tag:SetPoint("TOP", b, "BOTTOM", 0, -3)
+            -- a tag never reaches its neighbour: the strip's step less a gap
+            if tag then b.tag:Set(tag, tagKey, (b:GetParent() and b:GetParent()._adStep or 64) - 4) end
+            b.tag:SetShown(tag ~= nil)
+        end
         if badge and not b.mark then
             b.mark = b:CreateFontString(nil, "OVERLAY")
             b.mark:SetFont(AT.FONT, 11, "OUTLINE")
@@ -5203,7 +5216,7 @@ local function RefreshRail()
             local rec, g = item.rec, item.group
             row.thumb:SetIcon(Factory.GetTexture(rec))
             Child(row, rec, 36)
-            row.pill:Set(Options.IconPillText(rec.kind))
+            row.pill:Set(Options.IconPillText(rec.kind, rec))
             PillRight(row)
             PaintRailRow(row, ui.selType == "group" and ui.selId == g.id and ui.grpMode == "ico"
                 and ui.selIconId == rec.id, "child")
@@ -5243,7 +5256,7 @@ local function RefreshRail()
             local rec = item.rec
             row.thumb:SetIcon(Factory.GetTexture(rec))
             Child(row, rec, 20)
-            row.pill:Set(Options.IconPillText(rec.kind))
+            row.pill:Set(Options.IconPillText(rec.kind, rec))
             PillRight(row)
             local selected = ui.selType == "free" and ui.selId == item.layout.id
                 and ui.selIconId == rec.id
@@ -5680,7 +5693,7 @@ function Options.FillLayoutTile(t, rec)
         t._open = function() Options.Select("group", rec.id) end
     elseif rec.type == "icon" then
         local _
-        _, color = Options.IconPillText(rec.kind)
+        _, color = Options.IconPillText(rec.kind, rec)
         th:SetIcon(Factory.GetTexture(rec), 34)
         th:SetPoint("TOP", 0, -12)
         th:Show()
@@ -5881,7 +5894,7 @@ local function RefreshLayoutPane()
         row.del:SetScript("OnClick", function() Options.ConfirmDelete(g) end)
     end
     local function IconCard(ic)
-        local ptext, pcolor = Options.IconPillText(ic.kind)
+        local ptext, pcolor = Options.IconPillText(ic.kind, ic)
         local row = Card(false, pcolor, true, 30)
         row.name:SetText(ic.name)
         local d = ic.driver or {}
@@ -8677,7 +8690,7 @@ local function BuildIconEditor(parent)
         if MS and MS.Band(head, rec, "icon") then return end
         head._icon.tex:SetTexture(Factory.GetTexture(rec))
         head._name:SetText(AT.Tr("Editing:  %s"):format(rec.name))
-        head._pill:Set(Options.IconPillText(rec.kind))
+        head._pill:Set(Options.IconPillText(rec.kind, rec))
         head._pill:ClearAllPoints()
         head._pill:SetPoint("LEFT", head._name, "RIGHT", 8, 0)
         local off = Options.IsOff(rec)
@@ -8994,7 +9007,7 @@ local function BuildIconEditor(parent)
     do
         local UNIT_BOXES = { { key = "player", text = "You" }, { key = "target", text = "Target" },
             { key = "focus", text = "Focus" }, { key = "pet", text = "Pet" }, { key = "party", text = "Party" },
-            { key = "raid", text = "Raid" } }
+            { key = "raid", text = "Raid" }, { key = "pets", text = "Group pets" } }
         local function Tokens(key)
             if key == "party" then return { "party1", "party2", "party3", "party4" } end
             return { key }
@@ -9055,6 +9068,9 @@ local function BuildIconEditor(parent)
                 local r = SelIcon()
                 if r and not Allowed(r.driver) then
                     return "The game does not let addons match this aura type on that unit by spell ID."
+                end
+                if b.key == "pets" then
+                    return "Your party's pets, and the raid's while Raid is ticked."
                 end
                 return "Watched in this order: the first unit that has the aura is the one you see."
             end
@@ -9346,7 +9362,7 @@ local function BuildIconEditor(parent)
         end,
         function()
             local r = SelIcon()
-            return trackVis() and r ~= nil and r.kind == "item"
+            return trackVis() and r ~= nil and r.kind == "item" and r.smart == nil
         end,
         "The tracked item, or several: the icon shows the first one you carry and can use. Retargeting keeps every setting and position.")
     -- A totem icon: what it follows (one totem, a slot, or the totem bar's
@@ -9713,6 +9729,8 @@ local function BuildIconEditor(parent)
     -- a Special Aura's tracking rows (UI\AD_SpecialOptions.lua)
     Options.BuildYield()
     if Options.SpecialIconRows then Options.SpecialIconRows(pg, SelIcon, IconTabVisible("Tracking"), win) end
+    -- a Smart Trinket's slot, use trinkets, passive and swap rules (UI\AD_TrinketGroupOptions.lua)
+    if Options.SmartTrinketRows then Options.SmartTrinketRows(pg, SelIcon, IconTabVisible("Swapping"), win, IconTabVisible("Tracking")) end
 
     Options.BuildYield()
     ConditionRows(pg, SelIcon, IconTabVisible("Load Conditions"))
@@ -10761,20 +10779,23 @@ end
 Options.STRIP_CELL, Options.STRIP_STEP, Options.STRIP_PAD = 32, 37, 6
 function Options.FlowStrip(strip, list, add)
     local cell, step, pad = Options.STRIP_CELL, Options.STRIP_STEP, Options.STRIP_PAD
+    -- a guest kind's tags under the squares: wider steps and room under each line
+    local stepX, tagH = strip._adStep or step, strip._adTagH or 0
     local n = #list + ((add and add:IsShown()) and 1 or 0)
     local w = strip:GetWidth() or 0
     local per = math.max(n, 1)
-    if w > 0 then per = math.max(1, math.floor((w - 16 + step - cell) / step)) end
+    if w > 0 then per = math.max(1, math.floor((w - 16 + stepX - cell) / stepX)) end
     -- room for captions over the squares (a guest kind's strip marks)
     local top = pad + (strip._adCapH or 0)
+    local offX = math.floor((stepX - step) / 2)
     local function Put(f, k)
         f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", 8 + (k % per) * step, -top - math.floor(k / per) * step)
+        f:SetPoint("TOPLEFT", 8 + offX + (k % per) * stepX, -top - math.floor(k / per) * (step + tagH))
     end
     for i, b in ipairs(list) do Put(b, i - 1) end
     if add then Put(add, #list) end
     local rows = math.max(1, math.ceil(n / per))
-    strip:SetHeight(top + pad + rows * cell + (rows - 1) * (step - cell))
+    strip:SetHeight(top + pad + rows * (cell + tagH) + (rows - 1) * (step - cell))
     strip._adFlow = { list = list, add = add }
     return rows
 end
@@ -10786,6 +10807,7 @@ function Options.ReflowStrip(strip)
 end
 
 local function RefreshGroupStrip()
+    Options.RefreshGroupStrip = RefreshGroupStrip
     local group = SelGroup()
     if not group then return end
     local icons = Store.IconsOf(group)
@@ -10798,6 +10820,8 @@ local function RefreshGroupStrip()
     for _, fs in ipairs(groupStrip.caps) do fs:Hide() end
     local ncap = 0
     groupStrip._adCapH = nil
+    groupStrip._adStep = marks and marks.step or nil
+    groupStrip._adTagH = marks and marks.tagH or nil
     for i, rec in ipairs(icons) do
         local b = stripPool[i]
         if not b then
@@ -10829,7 +10853,7 @@ local function RefreshGroupStrip()
             groupStrip._adCapH = 14
         end
         shown[#shown + 1] = b
-        b:SetMark(mk and mk.badge, mk and mk.dim)
+        b:SetMark(mk and mk.badge, mk and mk.dim, mk and mk.tag, mk and mk.tagKey)
         b.tex:SetTexture(Factory.GetTexture(rec))
         b:SetSelected(ui.selIconId == rec.id and ui.grpMode == "ico")
         b:SetScript("OnClick", function()
@@ -11445,7 +11469,7 @@ local function RefreshFreePane()
     end
     freeHeader.name:SetText(sel and sel.name or AT.Tr("Free Icon"))
     freeHeader.chip1:Hide()
-    freeHeader.chip2:Set(Options.IconPillText(sel and sel.kind))
+    freeHeader.chip2:Set(Options.IconPillText(sel and sel.kind, sel))
     freeHeader.sub:SetText(AT.Tr("in %s - keeps its own position and conditions"):format(layout.name))
     Options.FitHeader(freeHeader)
     freeStrip:Hide()
@@ -13341,14 +13365,14 @@ local function BuildBarPane()
     -- above (pips style), and a continuous fill has no per-point cells
     BarBlock("Stack Colors", "stackcolors", "Effects", {
         "scEnabled", "sc2Value", "sc2Color", "sc3Value", "sc3Color",
-        "sc4Value", "sc4Color", "scCount", "maxColorEnabled", "maxColor", "scPosition",
+        "sc4Value", "sc4Color", "scCount", "maxColorEnabled", "maxColor",
     }, function(r)
         -- a totem bar colours by its totems out, when it counts them
         if r.barKind == "totembar" then return r._adDefaults ~= nil or Schema.TotemBarCounts(r) end
         return r.barKind ~= "resource"
     end, "Stacks", nil, { noTitle = true, rows = function(vis)
         if Options.BarEffects then Options.BarEffects.StepsRows(pg, SelBar, vis, Options.BarEffects.STEPS.stacks) end
-        SectionRows(pg, "bar", "stackcolors", SelBar, vis, { "maxColorEnabled", "maxColor", "scPosition" })
+        SectionRows(pg, "bar", "stackcolors", SelBar, vis, { "maxColorEnabled", "maxColor" })
     end })
     -- health bars: colour by health percent (a low-health warning, the
     -- execute range); wins over the Bar color while a band applies
@@ -14990,7 +15014,12 @@ local function BuildAddWindow()
             if RP.Create(remG, kind, id) then addWin:Hide() end
             return
         end
-        if iconKind == "spell" then
+        if iconKind == "smarttrinket" then
+            -- one item icon of the slot's use trinket that swaps the slot (Drivers\AD_TrinketGroup.lua)
+            local TG = NS.TrinketGroup
+            local rec = TG and TG.NewSmart(dest, layoutId)
+            if rec then addWin:Hide() Options.SelectIconHome(rec) end
+        elseif iconKind == "spell" then
             local sid = ResolveSpellInput(addState.spellID)
             if not sid then return end
             local name = addState.spellName
@@ -19284,7 +19313,7 @@ function Options.Search.ResultRow(pg, which, i)
                 BarPill(b.pill, rec.barKind, rec.barMode)
             elseif rec.type == "icon" then
                 b.thumb:SetIcon(Factory.GetTexture(rec))
-                b.pill:Set(Options.IconPillText(rec.kind))
+                b.pill:Set(Options.IconPillText(rec.kind, rec))
             elseif rec.type == "reminder" then
                 b.thumb:SetIcon(Factory.GetTexture(rec))
                 b.pill:Set("Reminder", Options.GROUP_COLORS.reminder)

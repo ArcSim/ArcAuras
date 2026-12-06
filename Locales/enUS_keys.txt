@@ -256,6 +256,7 @@
 %s into a new layout "%s"
 %s is %s
 %s is a nameplate, so it stays free.
+%s is already here.
 %s is already in the group.
 %s is hidden now, so it stays free.
 %s is installed and running on this character, so this copy rests.
@@ -294,6 +295,8 @@
 %s s before it runs out
 %s searched: %d upgrade
 %s searched: %d upgrades
+%s sequence: swaps only when you click an icon
+%s sequence: the first one that can go on is worn
 %s shadow X
 %s shadow Y
 %s shadow color
@@ -356,11 +359,13 @@
 + %d more
 + Add
 + Add 
++ Add %s
 + Add Icon
 + Add New
 + Add Reminder
 + Add Trigger
 + Add a %s look while...
++ Add a While
 + Add a condition
 + Add a look while...
 + Add a trigger
@@ -525,6 +530,7 @@ A short word, like N
 A short word, like P
 A skin made from the default look. A bar's Skin dropdown makes one from that bar's look.
 A small 1 or 2 on the worn slots.
+A small bag on each trinket waiting in your bags.
 A soft glow around the icon in this type's color. Glow size is under All.
 A sound
 A spare profile in Arc UI: its groups and icons come in switched off; turn them on in their Load tab.
@@ -568,11 +574,13 @@ A totem with 14 of its 24 seconds left, standing still.
 A trinket or other gear reminds you only while you wear it.
 A trinket you just used stays on until its buff is gone.
 A unit's health, with incoming heals and shields.
+A use trinket goes above the first Any time one; a passive one at the end.
 A weapon enchant
 A wheel loads by class, spec, talents and spells: its key cannot change during combat.
 A whole number; Enter applies it.
 A window that lists your group's pings as they come in.
 A word on the icon in this type's color. Size and position are under All.
+A yellow edge on the trinket that goes on next.
 A zone or subzone name, or a map ID. Press Enter to add it.
 ADD A SKIN
 ADDON
@@ -664,7 +672,6 @@ Add a row at the bottom
 Add a spell
 Add a state
 Add a trigger
-Add a trinket
 Add a zone
 Add a zone to use the zone rule.
 Add ability color
@@ -1009,6 +1016,7 @@ At or above the value
 At or below
 At or below the value
 At the end of the swing while an ability comes back later than the swings you look ahead.
+At the top: worn while a condition holds, like Carrot on a Stick while mounted.
 At these percents
 Atlas: %s
 Atlases (first %d)
@@ -1118,6 +1126,7 @@ Background opacity
 Background texture
 Background while editing
 Badge only
+Bag badge
 Bag icon size
 Bag trinkets
 Bag trinkets offset X
@@ -1133,6 +1142,7 @@ Band %d: under (percent)
 Band %d: under (seconds)
 Band color
 Band text
+Banded bar
 Bands
 Bands from
 Bands in percent of the duration
@@ -1172,6 +1182,7 @@ Battlegrounds
 Bear Form
 Bear, Cat and caster rows that swap with your form, plus buffs, defences, items, resources, a swing timer and a castbar.
 Beast Mastery
+Before it is ready
 Before that
 Before that (active)
 Before that (on cooldown)
@@ -1356,6 +1367,7 @@ Chance color at %d proc left
 Chance color at %d procs left
 Chance still climbing
 Chance with a decimal under 10%
+Change
 Change it too
 Change them too
 Change them too, or keep the new default for new %s only?
@@ -1636,6 +1648,8 @@ Copy the download link
 Copy this page to
 Copy to
 Copy to...
+Corner
+Corner picture
 Cost & Regen
 Cost Preview
 Cost color
@@ -1912,6 +1926,7 @@ Disease glow
 Disease label
 Dispel border look
 Dispel types
+Display
 Distance
 Divider color
 Divine Spirit
@@ -2047,9 +2062,9 @@ Effects lists: %s.
 Effects order
 Effects that eat healing before it lands.
 Either choice
-Either slot
 Elemental Blast
 Elemental Blast (
+Else
 Emity's Discord
 Emity's latest version: Dark Inspiration, anchors for more player frames, and stack counts from 1.
 Emity's latest version: Incinerate, Conflagrate and Soul Fire, Demon Skin in Missing Buffs, anchors for more player frames, and stack counts from 1.
@@ -2112,6 +2127,7 @@ Every %s, by spec and talents
 Every 2 s
 Every 2nd press
 Every 3rd press
+Every Style
 Every X percent
 Every bar in this layout uses these looks unless it sets its own.
 Every box checked = any hero talent tree.
@@ -2495,7 +2511,8 @@ Glows while the game's Assisted Highlight suggests this spell next. Turn that hi
 Goal
 Goal lines
 Goals
-Goes in
+Goes on
+Goes on after combat
 Got
 Got it
 Gradient
@@ -2530,6 +2547,7 @@ Group layout
 Group leader
 Group message
 Group name
+Group pets
 Groups
 Groups and icons can override these.
 Groups came in empty: %s left out.
@@ -2541,6 +2559,7 @@ Groups stop at %d rows.
 Groups, icons and bars go into
 Groups, icons, bars
 Grow
+Grows
 Grows the glow past the bar's sides (below 0: inside), in screen pixels.
 Grows the glow past the bar's top and bottom (below 0: inside), in screen pixels.
 Guaranteed (100%)
@@ -2822,6 +2841,9 @@ Imported: 1 new layout is in the sidebar.
 Imported: the new ProcTracker layout is in the sidebar.
 Importing
 Importing "%s"
+In %s
+In %s (here)
+In %s sequence
 In %s: %d piece for you
 In %s: %d pieces for you
 In Shadowform
@@ -2836,8 +2858,9 @@ In a scenario
 In a stance
 In an arena
 In an instance
-In bags, back in %s
+In bags
 In bags, ready
+In bank
 In combat
 In combat the click area follows: %s.
 In combat the count waits for the fight to end.
@@ -2886,7 +2909,6 @@ In this stance
 In use
 In use on %s in Arc UI: loads on %s.
 In whole screen pixels.
-In your bank or not carried
 In your collection
 In your collection.
 In your collection. An update is out.
@@ -3008,11 +3030,12 @@ Keep the swipe bright while active
 Keep the swipe bright while dimmed
 Keep this texture under Favorites.
 Keep typing: at least 3 letters of the name
-Keep what is worn
 Keeps + and the eye on every sidebar row. Off: they show when the row is under the mouse, so names get more room.
 Keeps a mashed key from flooding the group. It counts presses, not time, and the cast always goes through.
 Keeps each spec's action bars and the profiles you make. When the game loads saved buttons empty, a box offers to put them back.
 Keeps it without loading it anywhere, until you untick this.
+Kept %s
+Kept on %s
 Key that pings it
 Key to drop it
 Key to hold
@@ -3216,6 +3239,7 @@ Mana, rage, energy
 Map %d
 Mark each proc
 Mark of the Wild
+Mark the next one
 Mark unloaded items
 Marker %d
 Marker color
@@ -3392,8 +3416,12 @@ New texture
 New triggers start silent: turn Play sound on in each reminder's triggers.
 New view
 Newest entries on top
+Next
 Next Swing
 Next for you: %s
+Next in %s
+Next in the Corner
+Next in the corner
 Next rank:
 No %s layout from %s yet, so this shows the newest.
 No %s yet. New ones start with these.
@@ -3468,8 +3496,8 @@ No texture has "%s" in its name.
 No time left
 No tooltip while the icon's art is hidden (Appearance).
 No totem you know for this slot gives you a buff.
-No trinket is worn on a condition yet.
 No trinkets worn or in your bags.
+No trinkets yet: pick what this slot swaps below.
 No type
 No type border
 No type color
@@ -3522,7 +3550,6 @@ None yet
 None yet: add a set you have a piece of.
 None yet: add one of your items to put a value on its effect.
 None: any build.
-None: this slot keeps its passive trinket.
 Normal
 Normal dungeon
 Normal dungeons
@@ -3595,6 +3622,7 @@ Not taken: %s
 Not taken: click to drop it.
 Not there
 Not this run
+Not used
 Not while casting
 Not while dead
 Notes under the icons
@@ -3639,6 +3667,7 @@ Nothing picked yet: click an Arc Proc above.
 Nothing required yet - click a talent to require it, again to exclude it.
 Nothing shows yet
 Nothing ticked yet.
+Nothing to add
 Nothing to set here.
 Nothing to undo.
 Nothing worn here
@@ -3665,6 +3694,7 @@ Numeric ID. Empty = default art.
 ON YOUR LIST: ROLL NEED
 OUT OF RANGE
 OUTLINE
+Of the slot's icon.
 Off
 Off Hand
 Off Hand Enchant
@@ -3698,6 +3728,7 @@ Offset X
 Offset Y
 On
 On %s.
+On a click
 On a key, or by ear
 On a nameplate the bar hides while this window is open; the preview shows it.
 On a ready check
@@ -3713,6 +3744,7 @@ On cooldown's opacity waits until little time is left; before that the icon take
 On each party frame
 On game events
 On it now: %s.
+On its key
 On proc
 On proc (proc glow turns on)
 On ranked realms, follow whichever rank of this spell you know now.
@@ -3755,6 +3787,7 @@ Once the spell stops being usable, the pulse this trigger started leaves the scr
 One card per element with its preview, kind, load conditions, Edit and Delete.
 One color
 One editor for every selected icon (or bar): the rows they all share, read from the first one; a change lands on all of them.
+One icon for a trinket slot: your use trinket, and the passive it wears while that cools down.
 One layer for every element of this layout, or each element's own layer moved up or down.
 One look
 One motion (seconds)
@@ -3785,6 +3818,7 @@ Only new
 Only new %s
 Only new ones
 Only on %s
+Only on a click
 Only on a spell with charges
 Only on an icon that watches one unit
 Only on-use trinkets (hide passive ones)
@@ -3844,7 +3878,7 @@ Out of Range
 Out of Shadowform
 Out of combat
 Out of combat only: the game allows no trinket swap in combat.
-Out of combat, like every swap; the slot's own trinket comes back when the condition ends.
+Out of combat only: the game allows no trinket swap in combat. Off: only your clicks swap.
 Out of range
 Out of range glow
 Out of range glow X offset
@@ -3922,6 +3956,10 @@ Out-of-stock tint
 Out-of-stock tint color
 Outdoors
 Outline
+Outward
+Outward: away from the other slot.
+Over its slot
+Over its slot: each one over the slot it swaps into (beside it while the slots go down).
 Overlap
 Overlap Behavior
 Override speech rate
@@ -3958,7 +3996,8 @@ Party frames
 Party member %d
 Passive
 Passive not in bags
-Passive, worn while those are on cooldown:
+Passive ones
+Passive trinkets
 Paste a layout someone shared with you.
 Paste a skin string someone shared.
 Paste a string first.
@@ -3999,6 +4038,7 @@ Pick a spell
 Pick a stance
 Pick a stat to set its goal. Each stat keeps its own.
 Pick a talent, then the look to edit: with it or without it.
+Pick a trinket you carry
 Pick an Arc Proc, then Create: a deck bar fills as the deck is drawn.
 Pick an Arc Proc, then Create: it lands in the group under Add to, or free.
 Pick an aura
@@ -4146,9 +4186,12 @@ Preset
 Press %s to ping it. Nothing is cast.
 Press Ctrl+C to copy, then open it in your browser
 Press Import to bring it in.
+Press a key
 Press a key...
 Press again to delete
 Press again to update all %d
+Press it to switch swapping on or off. Escape here clears it.
+Press its key to put it on, again to take it off. In combat it waits for combat to end.
 Presses per ping
 Preview
 Preview Alert
@@ -4455,6 +4498,7 @@ Remove this condition
 Remove this look
 Remove this part
 Remove this skin from the bar
+Remove this slot
 Remove this spell
 Remove this step
 Remove this trigger
@@ -4645,9 +4689,11 @@ Seconds after cast
 Seconds after ready
 Seconds before it runs out
 Seconds between pulses (0 = the totem's own)
+Seconds it stays on after you use it, counted from the use. 0: off right away.
 Seconds it takes to fade out. Fading back in is instant.
 Seconds it waits before it starts to fade.
 Seconds left
+Seconds left on its cooldown when it goes on. Putting one on locks it for 30 s, so 30 loses nothing.
 Seconds need the aura's length: click to set it.
 Seconds need the full length, which the game does not tell addons.
 Seconds this trigger's pulse runs, from 0.1 up to 600.
@@ -4670,6 +4716,9 @@ Sent to your group
 Separate X/Y spacing
 Separate aura swipe inset W/H
 Separate inset W/H
+Sequence
+Sequence Row
+Sequence row
 Set 
 Set %d
 Set Focus
@@ -4689,6 +4738,7 @@ Set by this layout: %d.  Every icon here follows it.
 Set each state's look on Effects
 Set focus (mouseover)
 Set focus (target)
+Set key
 Set per rule
 Set stacks
 Set the totem's spell ID first.
@@ -4841,6 +4891,7 @@ Size
 Size & Frame
 Size & Position
 Size and Time
+Size of the rest
 Skin
 Skin icons with Masque
 Skins
@@ -4857,9 +4908,11 @@ Slot %d
 Slot %d only
 Slot icon size
 Slot numbers
-Slots
+Slots and Bag Row
+Slots and bag row
 Slots in use
 Slots in use: First is the lowest totem slot, and the one left moves up. Order out: each keeps its icon until it ends.
+Smart Trinket
 Smooth fill
 Snap back
 Soft light
@@ -5093,10 +5146,17 @@ Suggested glow strata
 Suggested glow style
 Suggested glow thickness
 Suggested: Sound
+Swap animation
 Swap trinkets in a click
 Swap trinkets on their own
 Swapping
+Swapping Rules
+Swaps for you
 Swaps in now
+Swaps on its own
+Swaps on its own key
+Swaps wait until you are alive again.
+Swaps wait until your cast ends, so it is never broken.
 Swimming
 Swing
 Swing Bar
@@ -5144,11 +5204,11 @@ Tab Kick
 Tab Kick (focus first, else tab)
 Tab Kick (mouseover or focus, else tab)
 Tab Kick (tab to nearest)
-Take it out of your bank: the group can only swap in what you carry.
 Taken
 Taken: click for Not taken instead.
 Takes effect after a reload.
 Takes it off this trigger.
+Takes it out of this sequence.
 Takes its spot back
 Takes the spell off your ping spells, with its settings.
 Takes this anchor off the list.
@@ -5336,6 +5396,7 @@ The glow waits for combat; out of combat the bar shows without it.
 The glow waits for combat; out of combat the icon shows without it.
 The green outline and dark fill around each group while this window is open. Nothing shows groups as in play. Name tabs still work.
 The group
+The group stops showing and swapping it. + Use brings it back.
 The group takes its %s with it.
 The group's box hugs the bars that are showing; anything anchored to it moves with it.
 The group's box hugs the icons that are showing; anything anchored to it moves with it.
@@ -5379,7 +5440,9 @@ The move did not run.
 The nearest band that shows, standing still.
 The new look shows after a reload
 The newest
+The next one
 The next tick
+The next two
 The number beside a marker that comes back in a later swing.
 The numeric item ID.
 The one you enter comes first
@@ -5411,9 +5474,12 @@ The rule fires only while this spell is off its cooldown (the GCD never counts).
 The same enchant counting down, as it looks in play.
 The same totem counting down, as it looks in play.
 The scale to look at and change. What tooltips show is ticked above.
+The sequence is full.
+The sequence's passive trinkets show in the row too.
 The set gate is the Set Pieces Rule on Load Conditions.
 The sets on the gear you wear now are listed; with fewer pieces on, the item goes inert.
 The shield is in Appearance > Icon, the color in Appearance > Fill & Colors.
+The slot wears the first trinket of its sequence that can go on. A While or a place moves to the top.
 The specs this skin switches on in. Pick several or Any spec.
 The spell that puts it down. The bar follows that totem or guardian, any rank, in any slot. Empty: whatever is in the slot.
 The spell that puts it down. The icon follows that totem or guardian, any rank, in any slot. Empty: whatever is in the slot.
@@ -5473,6 +5539,7 @@ The wheel
 The wheel is full: empty a spot first.
 The whole cooldown
 The whole picture
+The whole sequence
 The window a ready check opens: your marker, a group message and macros to drag onto your bars.
 The window keeps the size for Max entries shown and stays on screen when empty, instead of growing with each ping.
 The windup as it fills, and a faint outline of its spot while you reload.
@@ -5611,6 +5678,8 @@ Tint while short of its cost
 Tint while the aura is down
 Tints the icon in this type's color. Color wash strength is under All.
 Title while unlocked
+To the left
+To the right
 Toggle glow
 Toggle glow X offset
 Toggle glow Y offset
@@ -5733,6 +5802,8 @@ Trinket groups
 Trinket icon
 Trinket icons
 Trinket slot
+Trinket swapping off
+Trinket swapping on
 Trinkets
 Trinkets To Track
 Trueshot Aura
@@ -5887,7 +5958,7 @@ Use the group's size
 Use this as the layout's center?
 Use this copy instead
 Use this layout
-Use trinkets, the first ready one goes on:
+Use trinkets
 Used while the anchors above it are not on screen, with the same points and offsets.
 Using astral power
 Using energy
@@ -5937,9 +6008,10 @@ Wait for its slot
 Waiting color
 Waiting on you
 Waits a few seconds and opens the picker only if another player posts your marker in group chat.
+Waits for %s
 Waits for this exact rank (the spell ID above), not just any rank of the spell.
 Waits for this exact rank, not any rank of the spell.
-Waits in bags
+Waits: %s
 Wand GCD
 Wand swipe color
 War Mode on
@@ -5985,8 +6057,7 @@ Weapon Enchant
 Weapon Enchant Bar
 Weapon enchant bars
 Weapon speed
-Wear While
-Wearing %s: %s
+Wearing %s
 Wearing pieces of
 Wearing pieces of a set
 Weights
@@ -6048,6 +6119,7 @@ When every proc is used
 When it falls off
 When it gains a stack
 When it goes on
+When it is ready
 When it shows
 When it starts
 When it's missing
@@ -6186,6 +6258,7 @@ While an ability is queued or after its cast
 While an ability waits to go off with your next swing.
 While an aura is up or missing
 While another spell is ready or on cooldown
+While another trinket is worn, its picture sits in the corner.
 While any of these holds
 While casting
 While equipped
@@ -6315,10 +6388,8 @@ World drop
 World drops
 Worn
 Worn adds 0
-Worn in %s
-Worn now
 Worn slots
-Worn, %s left
+Worn, cooling %s
 Worn, ready
 Wrist
 Writes each element's name over its box, here and while you move the layout on screen.
@@ -6421,6 +6492,7 @@ Your own text
 Your own words
 Your own words, shown on the state you pick.
 Your own: %s
+Your party's pets, and the raid's while Raid is ticked.
 Your pet
 Your pet blocked
 Your pet dodged
@@ -6501,6 +6573,7 @@ between
 beyond %s yd
 bloodlust heroism time warp primal rage fury of the aspects harrier's cry drums
 both
+buff
 build slice ends
 build slice starts
 by its own points (Position > Anchor)
@@ -6578,7 +6651,6 @@ icon ID %s
 idle
 if the timer is not running
 if the timer is running
-in
 in %s
 in %s  -  duration mode
 in %s  -  stack mode
@@ -6605,6 +6677,7 @@ its code answers yes
 its conditions keep it quiet now
 its internal cooldown is ready
 its internal cooldown runs
+its key
 its own art
 its own colour
 its own swipe
@@ -6722,6 +6795,7 @@ reset the timer and stacks
 ring
 running, %.1f s left
 s
+s after use
 s, then its end)
 saved layout did not decode
 says it
@@ -6828,7 +6902,6 @@ what the icon counts down
 wheel
 when
 when no skin applies
-while
 while %s
 while %s is ready
 while %s shows

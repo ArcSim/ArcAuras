@@ -505,6 +505,21 @@ local function FoldBarMarks(rec)
     end
 end
 
+-- An aura stack bar whose stack colours keep their places (the old "Keep each
+-- stack's own color" box) is a Banded bar: its Style names it. The drawing
+-- reads either, so nothing on screen changes; idempotent.
+function Store.FoldBanded(rec)
+    if rec.type ~= "bar" or rec.barKind ~= "aura" or rec.barMode ~= "stack" then return end
+    local sc = rec.o and rec.o.stackcolors
+    if not (sc and sc.scPosition == true) then return end
+    local sl = rec.o.stacklook
+    local s = sl and sl.style
+    if s == nil or s == "bar" then
+        rec.o.stacklook = sl or {}
+        rec.o.stacklook.style = "banded"
+    end
+end
+
 -- Folds a resource bar's resource.textFormat into text.resFormat. It must run
 -- before the unknown-field strip in Normalize drops the retired key. It acts
 -- only while that key exists, so it needs no version stamp.
@@ -1372,6 +1387,7 @@ function Store.Normalize()
         FoldHideWhen(rec)
         FoldNeverAlways(rec)
         FoldBarMarks(rec)
+        Store.FoldBanded(rec)
         FoldResFormat(rec)
         FoldAuraLabels(rec)
         FoldDurationAbbrev(rec)
@@ -1434,6 +1450,7 @@ function Store.Normalize()
         Store.CleanTypeLooks(rec)
         Store.CleanOwnLooks(rec)
         Store.CleanTrinket(rec)
+        Store.CleanSmart(rec)
     end
     -- icon stacks, once every member list and member is clean; only a group
     -- has them
@@ -4986,6 +5003,13 @@ function Store.NewGroup(layoutId, name, groupKind)
     if kind == "reminder" then TemplateSet(rec, "frame", "strata", "HIGH") end
     -- a Bar Group is made to pack its bars
     if kind == "bar" or kind == "aurabar" then TemplateSet(rec, "barStack", "closeGaps", true) end
+    -- a new Trinket Group puts each bag trinket over the slot it swaps into, with no notes under the icons and a bag
+    -- badge on the trinkets in the bags
+    if kind == "trinket" then
+        TemplateSet(rec, "trinketGroup", "bagPlace", "slot")
+        TemplateSet(rec, "trinketGroup", "notes", false)
+        TemplateSet(rec, "trinketGroup", "bagBadge", true)
+    end
     layout.members[#layout.members + 1] = id
     Store.Dirty("tree")
     return rec
@@ -5014,6 +5038,40 @@ end
 -- slotOf = { [itemID] = "slot13" | "slot14" } (none = either slot), order = { slot13 = { itemID, ... },
 -- slot14 = { ... } } (each slot's swap order), fallback = { slot13 = itemID, slot14 = itemID },
 -- seeded (the first draw ticked what the player carried).
+-- A trinket's seconds by item ID (swap in at, keep on after use): whole seconds, 0 to 600.
+function Store.CleanKeep(src)
+    local out = {}
+    for k, v in pairs(type(src) == "table" and src or {}) do
+        local id, n = tonumber(k), tonumber(v)
+        if id and id > 0 and id == math.floor(id) and n and n >= 0 and n <= 600 then out[id] = math.floor(n) end
+    end
+    return out
+end
+
+-- A slot's sequence (Drivers\AD_TrinketGroup.lua): up to 8 entries { id, on, n, w, stay, key }, each trinket once
+-- (seen: the trinkets the other slot already holds).
+Store.SEQ_ON = { ready = true, early = true, always = true, ["while"] = true, key = true, click = true, place = true }
+function Store.CleanSeq(src, seen)
+    local out = {}
+    seen = seen or {}
+    local function Secs(v, d)
+        v = tonumber(v)
+        return (v and v >= 0 and v <= 600) and math.floor(v) or d
+    end
+    for _, e in ipairs(type(src) == "table" and src or {}) do
+        local id = type(e) == "table" and tonumber(e.id)
+        if id and id > 0 and id == math.floor(id) and not seen[id] and Store.SEQ_ON[e.on] and #out < 8 then
+            seen[id] = true
+            out[#out + 1] = { id = id, on = e.on, n = Secs(e.n, 30), stay = Secs(e.stay, 20),
+                w = (type(e.w) == "string" and #e.w <= 32) and e.w or "mounted",
+                key = (type(e.key) == "string" and #e.key <= 32 and e.key ~= "") and e.key or nil,
+                pid = (tonumber(e.pid) and tonumber(e.pid) > 0) and math.floor(tonumber(e.pid)) or nil,
+                pname = (type(e.pname) == "string" and #e.pname <= 64 and e.pname ~= "") and e.pname or nil }
+        end
+    end
+    return out
+end
+
 function Store.CleanTrinket(rec)
     local t = rec.trinket
     if t == nil then return end
@@ -5025,8 +5083,23 @@ function Store.CleanTrinket(rec)
         v = tonumber(v)
         return (v and v > 0 and v == math.floor(v)) and v or nil
     end
+    if type(t.seq) == "table" then
+        local seen, tracked = {}, {}
+        for k, v in pairs(type(t.tracked) == "table" and t.tracked or {}) do
+            if v == true and Id(k) then tracked[Id(k)] = true end
+        end
+        local auto = type(t.auto) == "table" and t.auto or {}
+        rec.trinket = { tracked = tracked, seeded = t.seeded == true or nil, membersMade = t.membersMade == true or nil,
+            hideBagPassive = t.hideBagPassive == true or nil,
+            seq = { slot13 = Store.CleanSeq(t.seq.slot13, seen), slot14 = Store.CleanSeq(t.seq.slot14, seen) },
+            autoKey = (type(t.autoKey) == "string" and #t.autoKey <= 32 and t.autoKey ~= "") and t.autoKey or nil,
+            auto = { slot13 = auto.slot13 == true or nil, slot14 = auto.slot14 == true or nil } }
+        return
+    end
+    -- saved before sequences: kept as it was until the group draws and turns it into sequences
     local out = { tracked = {}, slotOf = {}, order = {}, fallback = {}, seeded = t.seeded == true or nil,
-        membersMade = t.membersMade == true or nil, hideBagPassive = t.hideBagPassive == true or nil, whileRules = {} }
+        membersMade = t.membersMade == true or nil, hideBagPassive = t.hideBagPassive == true or nil, whileRules = {},
+        keep = Store.CleanKeep(t.keep), inAt = Store.CleanKeep(t.inAt) }
     for _, r in ipairs(type(t.whileRules) == "table" and t.whileRules or {}) do
         if type(r) == "table" and Id(r.id) and (r.slot == "slot13" or r.slot == "slot14")
             and type(r.when) == "string" and #r.when <= 32 and #out.whileRules < 12 then
@@ -5037,7 +5110,7 @@ function Store.CleanTrinket(rec)
         if v == true and Id(k) then out.tracked[Id(k)] = true end
     end
     for k, v in pairs(type(t.slotOf) == "table" and t.slotOf or {}) do
-        if Id(k) and (v == "slot13" or v == "slot14") then out.slotOf[Id(k)] = v end
+        if Id(k) and (v == "slot13" or v == "slot14" or v == "none") then out.slotOf[Id(k)] = v end
     end
     for _, slot in ipairs({ "slot13", "slot14" }) do
         local list, seen = {}, {}
@@ -5053,6 +5126,60 @@ function Store.CleanTrinket(rec)
         out.fallback[slot] = type(t.fallback) == "table" and Id(t.fallback[slot]) or nil
     end
     rec.trinket = out
+end
+
+-- A Smart Trinket (Drivers\AD_TrinketGroup.lua): an item icon of its first use trinket that swaps one slot for
+-- you. rec.smart = { slot = "slot13" | "slot14", seq (its sequence, Store.CleanSeq), auto, corner (the worn
+-- trinket's picture while the use trinket waits), anim ("flip" | "none") }; one saved before sequences keeps its
+-- old order / passive / whiles until it draws. Item icons only.
+function Store.CleanSmart(rec)
+    local t = rec.smart
+    if t == nil then return end
+    if rec.type ~= "icon" or rec.kind ~= "item" or type(t) ~= "table" then
+        rec.smart = nil
+        return
+    end
+    local function Id(v)
+        v = tonumber(v)
+        return (v and v > 0 and v == math.floor(v)) and v or nil
+    end
+    if type(t.seq) == "table" then
+        rec.smart = { slot = (t.slot == "slot14") and "slot14" or "slot13", seq = Store.CleanSeq(t.seq), auto = t.auto ~= false,
+            notDead = t.notDead ~= false, notCasting = t.notCasting ~= false,
+            autoKey = (type(t.autoKey) == "string" and #t.autoKey <= 32 and t.autoKey ~= "") and t.autoKey or nil,
+            corner = t.corner ~= false, anim = (t.anim == "none") and "none" or "flip" }
+        return
+    end
+    local order, seen = {}, {}
+    for _, v in ipairs(type(t.order) == "table" and t.order or {}) do
+        local id = Id(v)
+        if id and not seen[id] and #order < 12 then
+            seen[id] = true
+            order[#order + 1] = id
+        end
+    end
+    local ready = tonumber(t.readyAt)
+    local whiles = {}
+    for _, w in ipairs(type(t.whiles) == "table" and t.whiles or {}) do
+        if type(w) == "table" and Id(w.id) and type(w.when) == "string" and #w.when <= 32 and #whiles < 6 then
+            whiles[#whiles + 1] = { id = Id(w.id), when = w.when }
+        end
+    end
+    rec.smart = {
+        slot = (t.slot == "slot14") and "slot14" or "slot13",
+        order = order,
+        passive = Id(t.passive),
+        auto = t.auto ~= false,
+        readyAt = (ready == 0 or ready == 15 or ready == 60) and ready or 30,
+        waitBuff = t.waitBuff ~= false,
+        notDead = t.notDead ~= false,
+        notCasting = t.notCasting ~= false,
+        keep = Store.CleanKeep(t.keep),
+        inAt = Store.CleanKeep(t.inAt),
+        whiles = whiles,
+        corner = t.corner ~= false,
+        anim = (t.anim == "none") and "none" or "flip",
+    }
 end
 
 -- A Trinket Group's own icons, made for it and never moved in from elsewhere: a worn slot is a trinket

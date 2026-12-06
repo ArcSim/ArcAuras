@@ -164,21 +164,39 @@ Driver.TwoUnits = TwoUnits
 -- Several units (driver.units, in order, the first also driver.unit): one
 -- button per unit with the icon's aura type, each a RISE over the next, so the
 -- first unit that has the aura covers the rest; presence is never read.
--- "raid" in the list stands for raid1..raid40, one button each.
+-- "raid" in the list stands for raid1..raid40, one button each; "pets" for
+-- the group's pets (partypet1..4, and raidpet1..40 when the raid is listed):
+-- a jumping heal lands on pets too.
 local RAID_UNITS = {}
 for i = 1, 40 do RAID_UNITS[i] = "raid" .. i end
 Driver.RAID_UNITS = RAID_UNITS
+local PARTY_PETS, RAID_PETS = {}, {}
+for i = 1, 4 do PARTY_PETS[i] = "partypet" .. i end
+for i = 1, 40 do RAID_PETS[i] = "raidpet" .. i end
+Driver.PARTY_PETS, Driver.RAID_PETS = PARTY_PETS, RAID_PETS
+local function Listed(d, word)
+    for _, u in ipairs(d.units) do
+        if u == word then return true end
+    end
+    return false
+end
 local function UnitList(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return nil end
     local out, seen = {}, {}
+    local function Add(set)
+        for _, r in ipairs(set) do
+            if not seen[r] then
+                seen[r] = true
+                out[#out + 1] = r
+            end
+        end
+    end
     for _, u in ipairs(d.units) do
         if u == "raid" then
-            for _, r in ipairs(RAID_UNITS) do
-                if not seen[r] then
-                    seen[r] = true
-                    out[#out + 1] = r
-                end
-            end
+            Add(RAID_UNITS)
+        elseif u == "pets" then
+            Add(PARTY_PETS)
+            if Listed(d, "raid") then Add(RAID_PETS) end
         elseif AURA_UNITS[u] and not seen[u] then
             seen[u] = true
             out[#out + 1] = u
@@ -193,35 +211,46 @@ function Driver.UnitTokens(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return nil end
     local out = {}
     for _, u in ipairs(d.units) do
-        if u == "raid" or AURA_UNITS[u] then out[#out + 1] = u end
+        if u == "raid" or u == "pets" or AURA_UNITS[u] then out[#out + 1] = u end
     end
     return out
 end
 
 local function HasRaid(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return false end
-    for _, u in ipairs(d.units) do
-        if u == "raid" then return true end
-    end
-    return false
+    return Listed(d, "raid")
 end
 Driver.HasRaid = HasRaid
+local function HasPets(d)
+    if type(d) ~= "table" or type(d.units) ~= "table" then return false end
+    return Listed(d, "pets")
+end
+Driver.HasPets = HasPets
 
 -- A group button whose token names nobody it should watch now: a raid slot
--- outside a raid or past the roster, and on an icon that watches the raid,
--- the party slots while in a raid (the raid slots cover your group). Its slot
--- is switched off so it reads no auras; the roster is plain in combat.
+-- outside a raid or past the roster, a party pet slot outside a party or past
+-- its members, and on an icon that watches the raid, the party slots while in
+-- a raid (the raid slots cover your group). Its slot is switched off so it
+-- reads no auras; the roster is plain in combat.
 function Driver.UnitAbsent(unit, raidIcon)
     if type(unit) ~= "string" then return false end
-    local n = unit:match("^raid(%d+)$")
+    local n = unit:match("^raid(%d+)$") or unit:match("^raidpet(%d+)$")
     if n then
         if not (IsInRaid and IsInRaid()) then return true end
         local m = GetNumGroupMembers and GetNumGroupMembers()
         if type(m) ~= "number" or (issecretvalue and issecretvalue(m)) then return false end
         return tonumber(n) > m
     end
+    local inRaid = IsInRaid ~= nil and IsInRaid() == true
+    n = unit:match("^partypet(%d)$")
+    if n then
+        if inRaid then return raidIcon == true end
+        local m = GetNumGroupMembers and GetNumGroupMembers()
+        if type(m) ~= "number" or (issecretvalue and issecretvalue(m)) then return false end
+        return tonumber(n) > m - 1
+    end
     if raidIcon and unit:match("^party%d$") then
-        return IsInRaid ~= nil and IsInRaid() == true
+        return inRaid
     end
     return false
 end
@@ -1056,11 +1085,17 @@ local function ArmTargetSwapRefresh()
         OnIfValid("UNIT_FACTION", "adaura_swap", Turned, sides)
         OnIfValid("UNIT_FLAGS", "adaura_swap", Turned, sides)
     end
+    -- a pet token names a new pet: its owner's UNIT_PET
     OnIfValid("UNIT_PET", "adaura_swap", function(_, unit)
-        if unit == nil or unit == "player" then Refresh("pet") end
-    end, { "player" })
+        if unit == nil or unit == "player" then Refresh("pet") return end
+        local pet = Driver.PetOf(unit)
+        if pet then Refresh(pet) end
+    end)
     OnIfValid("GROUP_ROSTER_UPDATE", "adaura_swap", function()
-        for i = 1, 4 do Refresh("party" .. i) end
+        for i = 1, 4 do
+            Refresh("party" .. i)
+            Refresh("partypet" .. i)
+        end
         Driver.RaidRoster()
     end)
 end
@@ -2404,28 +2439,44 @@ function Driver.SyncUnitAlpha(unit)
     end
 end
 
--- The roster moved: raid slots switch on and off with who is there, and a
--- raid token that now names someone else reads its auras afresh. Only the
--- tokens whose member changed are rebuilt (an unreadable one always is).
+-- The pet token of a group member's token, nil for any other unit.
+function Driver.PetOf(unit)
+    if type(unit) ~= "string" then return nil end
+    local n = unit:match("^party(%d)$")
+    if n then return "partypet" .. n end
+    n = unit:match("^raid(%d+)$")
+    if n then return "raidpet" .. n end
+    return nil
+end
+
+-- The roster moved: raid and group pet slots switch on and off with who is
+-- there, and a raid token that now names someone else reads its auras afresh.
+-- Only the tokens whose member changed are rebuilt (an unreadable one always is).
 local raidSeen = {}
 function Driver.RaidRoster()
-    local any = false
+    local any, pets = false, false
     for _, entry in pairs(entries) do
-        if entry.holder and not entry.off and HasRaid(entry.rec.driver) then
+        local d = entry.rec.driver
+        if entry.holder and not entry.off and (HasRaid(d) or HasPets(d)) then
             any = true
+            pets = pets or (HasRaid(d) and HasPets(d))
             SyncEntryAlpha(entry)
         end
     end
     if not any then return end
     local changed
-    for i, u in ipairs(RAID_UNITS) do
+    local function Seen(u)
         local g = UnitGUID and UnitGUID(u)
         if issecretvalue and issecretvalue(g) then g = false end
-        if g == false or g ~= raidSeen[i] then
-            raidSeen[i] = g
+        if g == false or g ~= raidSeen[u] then
+            raidSeen[u] = g
             changed = changed or {}
             changed[u] = true
         end
+    end
+    for _, u in ipairs(RAID_UNITS) do Seen(u) end
+    if pets then
+        for _, u in ipairs(RAID_PETS) do Seen(u) end
     end
     if not changed then return end
     for _, rc in ipairs(allContainers) do

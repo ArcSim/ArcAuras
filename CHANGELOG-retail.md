@@ -1,5 +1,30 @@
 # Arc Auras
 
+## 3.4.3
+
+Smart Trinket, trinket sequences, Banded stack bars and group pets on aura icons.
+
+### New Features
+
+- **Smart Trinket** - One icon for a trinket slot that swaps in the next trinket of its list while yours cools down.
+- **Trinket sequences** - Each Trinket Group slot is a list, and each trinket says when it goes on and how long it stays.
+- **Trinket Display tab** - Pick how each slot's list shows on screen, with a badge on trinkets waiting in your bags.
+- **Trinket swapping key** - A key of your choice turns swapping on and off.
+- **Banded bar** - A new aura stack bar style that colours sections of one bar, such as stacks 1 to 3 yellow.
+- **Group pets** - Aura icons can watch your group's pets, so a Prayer of Mending on a pet still shows.
+
+### Improvements
+
+- **Trinket Group** - Slots can swap on their own or only on clicks, be removed, and show what each trinket is doing.
+- **Trinket Group** - New groups start empty, and trinkets swap while the options window is open.
+- **Autocast glow** - Autocast on aura icons such as Well Fed now matches the other icons.
+
+### Bug Fixes
+
+- **Segmented stack bars** - Segments now draw like custom bars, with see-through gaps and nothing floating while empty.
+- **Trinket swapping** - A trinket put on while cooling down stays on, and using one starts its swap right away.
+- **Ready glow** - Passive trinkets no longer glow as ready.
+
 ## 3.4.2.a
 
 See-through pip backgrounds, and the essence recharge countdown is back.

@@ -13,6 +13,42 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.3",
+        intro = "Smart Trinket, trinket sequences, Banded stack bars and group pets on aura icons.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Smart Trinket",
+                    desc = "One icon for a trinket slot that swaps in the next trinket of its list while yours cools down." },
+                { title = "Trinket sequences",
+                    desc = "Each Trinket Group slot is a list, and each trinket says when it goes on and how long it stays." },
+                { title = "Trinket Display tab",
+                    desc = "Pick how each slot's list shows on screen, with a badge on trinkets waiting in your bags." },
+                { title = "Trinket swapping key",
+                    desc = "A key of your choice turns swapping on and off." },
+                { title = "Banded bar",
+                    desc = "A new aura stack bar style that colours sections of one bar, such as stacks 1 to 3 yellow." },
+                { title = "Group pets",
+                    desc = "Aura icons can watch your group's pets, so a Prayer of Mending on a pet still shows." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Trinket Group",
+                    desc = "Slots can swap on their own or only on clicks, be removed, and show what each trinket is doing." },
+                { title = "Trinket Group",
+                    desc = "New groups start empty, and trinkets swap while the options window is open." },
+                { title = "Autocast glow",
+                    desc = "Autocast on aura icons such as Well Fed now matches the other icons." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Segmented stack bars",
+                    desc = "Segments now draw like custom bars, with see-through gaps and nothing floating while empty." },
+                { title = "Trinket swapping",
+                    desc = "A trinket put on while cooling down stays on, and using one starts its swap right away." },
+                { title = "Ready glow",
+                    desc = "Passive trinkets no longer glow as ready." },
+            } },
+        },
+    },
+    {
         version = "3.4.2.a",
         intro = "See-through pip backgrounds, and the essence recharge countdown is back.",
         sections = {
@@ -2010,6 +2046,42 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.3",
+        intro = "Smart Trinket, trinket sequences, Banded stack bars and group pets on aura icons.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Smart Trinket",
+                    desc = "One icon for a trinket slot that swaps in the next trinket of its list while yours cools down." },
+                { title = "Trinket sequences",
+                    desc = "Each Trinket Group slot is a list, and each trinket says when it goes on and how long it stays." },
+                { title = "Trinket Display tab",
+                    desc = "Pick how each slot's list shows on screen, with a badge on trinkets waiting in your bags." },
+                { title = "Trinket swapping key",
+                    desc = "A key of your choice turns swapping on and off." },
+                { title = "Banded bar",
+                    desc = "A new aura stack bar style that colours sections of one bar, such as stacks 1 to 3 yellow." },
+                { title = "Group pets",
+                    desc = "Aura icons can watch your group's pets, so a Prayer of Mending on a pet still shows." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Trinket Group",
+                    desc = "Slots can swap on their own or only on clicks, be removed, and show what each trinket is doing." },
+                { title = "Trinket Group",
+                    desc = "New groups start empty, and trinkets swap while the options window is open." },
+                { title = "Autocast glow",
+                    desc = "Autocast on aura icons such as Well Fed now matches the other icons." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Segmented stack bars",
+                    desc = "Segments now draw like custom bars, with see-through gaps and nothing floating while empty." },
+                { title = "Trinket swapping",
+                    desc = "A trinket put on while cooling down stays on, and using one starts its swap right away." },
+                { title = "Ready glow",
+                    desc = "Passive trinkets no longer glow as ready." },
+            } },
+        },
+    },
     {
         version = "3.4.2.a",
         intro = "See-through pip backgrounds, and the essence recharge countdown is back.",

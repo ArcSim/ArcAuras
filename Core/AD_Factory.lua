@@ -4356,11 +4356,13 @@ local GLOW_ART = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Shapes\\AD_Glow"
 -- the IconAlert sheet's outer ring
 local ALERT_GLOW = { 0.00781250, 0.50781250, 0.27734375, 0.52734375 }
 -- Sparkle art: the Artifacts sheet exists on retail only; other clients,
--- Forever included, get the item-socket sparkle.
-local SPARKLE, SPARKLE_TC
+-- Forever included, get the item-socket sparkle. As the glow library draws its
+-- autocast: retail's sparkle blends (it has its own alpha), the socket one adds.
+local SPARKLE, SPARKLE_TC, SPARKLE_BLENDS
 if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
     SPARKLE = "Interface\\Artifacts\\Artifacts"
     SPARKLE_TC = { 0.8115234375, 0.9169921875, 0.8798828125, 0.9853515625 }
+    SPARKLE_BLENDS = true
 else
     SPARKLE = "Interface\\ItemSocketingFrame\\UI-ItemSockets"
     SPARKLE_TC = { 0.3984375, 0.4453125, 0.40234375, 0.44921875 }
@@ -4484,14 +4486,16 @@ Factory.GlowBlend = GlowBlend
 -- black square shows, so a sparkle that blends wears our own see-through one.
 local SPARKLE_FLAT = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\AD_Sparkle"
 local function SparkleArt(tex, blend)
-    if blend == "BLEND" then
+    if blend == "BLEND" and not SPARKLE_BLENDS then
         tex:SetTexture(SPARKLE_FLAT)
         tex:SetTexCoord(0, 1, 0, 1)
     else
         tex:SetTexture(SPARKLE)
         tex:SetTexCoord(SPARKLE_TC[1], SPARKLE_TC[2], SPARKLE_TC[3], SPARKLE_TC[4])
     end
-    tex:SetBlendMode(blend)
+    -- grey, so the glow's colour is the colour seen (the library's look)
+    tex:SetDesaturated(true)
+    tex:SetBlendMode(SPARKLE_BLENDS and "BLEND" or blend)
 end
 Factory.SPARKLE_FLAT = SPARKLE_FLAT
 
@@ -4644,8 +4648,11 @@ local function PerimPoint(pos, W, H)
     return W - (pos - H), 0
 end
 
--- autocast: n sparkles per ring, four rings, the outer ones slower. They ride the
--- host's own box once it is laid out (the box handed in can differ from the
+-- autocast, as the glow library draws it: n sparkles per ring, four rings, ring k
+-- lapping in period * k, clockwise from the bottom left at one speed all round.
+-- Each sparkle is five Translations in a row, one per stretch between corners,
+-- each timed by its length, so the speed never changes at a corner. They ride
+-- the host's own box once it is laid out (the box handed in can differ from the
 -- button it is pinned to), and ride it again when it changes size.
 local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
     local hw, hh = host:GetWidth(), host:GetHeight()
@@ -4672,6 +4679,7 @@ local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
     local corners = { 0, H, H + W, 2 * H + W }
     local idx = 0
     for layer = 1, 4 do
+        local lap = math.max(0.05, period * layer)
         for s = 1, n do
             idx = idx + 1
             local start = (s - 1) * P / n
@@ -4684,24 +4692,24 @@ local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
                 if c < start then stops[#stops + 1] = c + P end
             end
             stops[#stops + 1] = start + P
-            local it = list[idx]
-            -- control points cannot be removed: a new count needs a fresh sparkle
-            if it and it.nStops ~= #stops then
-                it.ag:Stop()
-                it.tex:Hide()
-                it = nil
+            -- always five legs: a start on a corner splits its last stretch in two
+            if #stops < 5 then
+                local last = stops[#stops]
+                stops[#stops] = (stops[#stops - 1] + last) / 2
+                stops[#stops + 1] = last
             end
+            local it = list[idx]
             if not it then
-                it = {}
+                it = { legs = {} }
                 it.tex = host:CreateTexture(nil, "OVERLAY", nil, 7)
                 it.ag = it.tex:CreateAnimationGroup()
                 it.ag:SetLooping("REPEAT")
-                it.path = it.ag:CreateAnimation("Path")
-                it.points = {}
-                for i = 1, #stops do
-                    it.points[i] = it.path:CreateControlPoint(nil, nil, i)
+                for i = 1, 5 do
+                    local leg = it.ag:CreateAnimation("Translation")
+                    leg:SetOrder(i)
+                    leg:SetSmoothing("NONE")
+                    it.legs[i] = leg
                 end
-                it.nStops = #stops
                 list[idx] = it
             end
             it.ag:Stop()
@@ -4712,11 +4720,14 @@ local function GlowSparkle(host, W, H, n, scale, period, r, g, bl, a)
             it.tex:ClearAllPoints()
             it.tex:SetPoint("CENTER", host, "BOTTOMLEFT", sx, sy)
             it.tex:SetVertexColor(r, g, bl, a)
+            local px, py, prev = sx, sy, start
             for i, pos in ipairs(stops) do
                 local qx, qy = PerimPoint(pos, W, H)
-                it.points[i]:SetOffset(qx - sx, qy - sy)
+                it.legs[i]:SetOffset(qx - px, qy - py)
+                it.legs[i]:SetDuration(lap * (pos - prev) / P)
+                px, py, prev = qx, qy, pos
             end
-            it.path:SetDuration(math.max(0.05, period * layer))
+            it.lap = lap
             it.tex:Show()
             it.ag:Play()
         end
@@ -6305,7 +6316,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
             LO = OL.Active(rec, "out")
         end
         if f._adNoWeapon and rec.kind == "enchant" then LN = OL.Active(rec, "noweapon") end
-        OL.PutGlows(f, rec, bkey, LB)
+        OL.PutGlows(f, rec, bkey, (f._adNoUse and bucket == "ready") and nil or LB)
         if u == "range" or u == "unusable" or u == "nomana" then OL.PutGlows(f, rec, u, LU) end
         OL.PutGlows(f, rec, "toggle", LT)
         if LO then OL.PutGlows(f, rec, "out", LO) end
@@ -7341,7 +7352,8 @@ function Factory.UpdateGlow(f, rec, ready)
     local LCG = GetLCG()
     if not LCG then return end
     local R = function(s, k) return Store.Resolve(rec, s, k) end
-    local want = ready and rec.kind ~= "aura"
+    -- a trinket with no use (a passive one) is never "ready": nothing to use
+    local want = ready and rec.kind ~= "aura" and not f._adNoUse
         and Factory.LookGlow(f, "readyGlow", R("states", "readyGlow") == true)
         and LaneAllowed(f, "ready") and not Factory.GlowHidden(f)
     -- Combat-only is re-checked on every restyle and at each combat edge

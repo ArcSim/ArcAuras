@@ -588,7 +588,8 @@ end
 -- Colour by position (each cell keeps its band) or the flip model; clients
 -- without the applications window keep position colouring, as they always had.
 function Bars.StackSegmented(rec)
-    return NS.AuraAppWindow ~= true or R(rec, "stackcolors", "scPosition") ~= false
+    return NS.AuraAppWindow ~= true or R(rec, "stacklook", "style") == "banded"
+        or R(rec, "stackcolors", "scPosition") == true
 end
 
 -- Segmented aura stack bars: one cell per stack, each its own fill the game lights
@@ -1296,6 +1297,8 @@ local function CellStyle(entry)
         local s = R(rec, "stacklook", "style")
         if s == "pips" or s == "icons" or s == "segmented" then return s end
     end
+    -- an aura bar's segments wear the same cells; the game lights their fills
+    if entry.kind == "aura" and Bars.AuraSegmented(entry) then return "segmented" end
     return nil
 end
 Bars.CellStyle = CellStyle
@@ -3323,6 +3326,8 @@ local function LayoutPips(entry)
     if res then
         n = ResourceSegmentCount(entry, Bars.PlainMax(entry))
         if Bars.ResCells then n = Bars.ResCells.CellCount(entry, n) end   -- half when folded
+    elseif entry.kind == "aura" then
+        n = math.floor(tonumber(Bars.MaxStacksFor(rec)) or 5)
     else
         -- a custom bar's Max stacks, else the count it holds (its engine sets it)
         n = math.floor(tonumber(entry.cellCount) or 1)
@@ -3427,6 +3432,11 @@ local function LayoutPips(entry)
     local fillPath = ResolveBarTexture(R(rec, "fill", "texture"))
     local bgPath = ResolveBarTexture((bgKey == nil or bgKey == "") and R(rec, "fill", "texture") or bgKey)
     local maskPath = (shape == "circle") and PIP_CIRCLE_MASK or WHITE
+    -- Hide when inactive: an aura bar's cell backgrounds and borders are drawn
+    -- by copies on the game's button (AuraOwnChromeSync), from these values
+    local owned = entry.kind == "aura" and entry.chromeOwned == true
+    entry.cellDress = { bgPath = bgPath, bg = { bgC[1], bgC[2], bgC[3], bgA },
+        bc = { bc[1], bc[2], bc[3], borderOn and (bc[4] or 1) or 0 }, th = th }
     fill:SetValue(0)
     local at = 0
     for i = 1, n do
@@ -3479,6 +3489,8 @@ local function LayoutPips(entry)
         PlaceTex(p.dim, iw, ih, th)
         p.bg:SetTexture(bgPath)
         p.bg:SetVertexColor(bgC[1], bgC[2], bgC[3], bgA)
+        p.border:SetShown(not owned)
+        p.bg:SetShown(not owned)
         p.dim:SetTexture(fillPath)
         -- icons: the picture in the cell instead of the dim copy and the lit bar
         -- (a rotated diamond keeps the whole picture: a crop would undo the turn)
@@ -5731,6 +5743,15 @@ local function AuraOwnChromeBuild(entry, b, s)
     oc.bgHost:SetFrameLevel(lvl)
     oc.bg = oc.bgHost:CreateTexture(nil, "BACKGROUND")
     oc.bg:SetAllPoints(A)
+    -- segmented: each cell's background and border, under the cells' fills
+    if entry.pipsOn then
+        oc.cells = {}
+        for i = 1, entry.pipCount or 0 do
+            local cc = { bg = oc.bgHost:CreateTexture(nil, "BACKGROUND", nil, 1), edges = {} }
+            for _, k in ipairs(EDGE_KEYS) do cc.edges[k] = oc.bgHost:CreateTexture(nil, "BACKGROUND", nil, 2) end
+            oc.cells[i] = cc
+        end
+    end
     -- a ring's border (a ring builds a new composition, so this one stays one)
     if Bars.RingOn(entry.rec) then oc.ringEdge = Bars.RingEdge(oc.bgHost) end
     -- border strips + the border-style backdrop, on the border rung (under
@@ -5795,6 +5816,45 @@ local function AuraOwnChromeBuild(entry, b, s)
     AuraOwnChromeSync(entry)
 end
 
+-- Segmented: each cell's background and border copy, on its cell's own rect,
+-- in the values the cells' layout last drew (entry.cellDress).
+function Bars.OwnCellsSync(entry, oc)
+    local dr = entry.cellDress
+    for i, cc in ipairs(oc.cells or {}) do
+        local p = entry.pips and entry.pips[i]
+        local on = p ~= nil and dr ~= nil and entry.pipsOn == true and i <= (entry.pipCount or 0)
+        if on then
+            local th, b, g = dr.th or 0, dr.bc, dr.bg
+            cc.bg:SetTexture(dr.bgPath)
+            cc.bg:SetVertexColor(g[1], g[2], g[3], g[4])
+            cc.bg:ClearAllPoints()
+            cc.bg:SetPoint("TOPLEFT", p.f, "TOPLEFT", th, -th)
+            cc.bg:SetPoint("BOTTOMRIGHT", p.f, "BOTTOMRIGHT", -th, th)
+            local E = cc.edges
+            for _, k in ipairs(EDGE_KEYS) do
+                E[k]:SetColorTexture(b[1], b[2], b[3], b[4])
+                E[k]:ClearAllPoints()
+                E[k]:SetShown(th > 0)
+            end
+            -- top and bottom full width, the sides between them: no corner drawn twice
+            E.top:SetPoint("TOPLEFT", p.f, "TOPLEFT")
+            E.top:SetPoint("TOPRIGHT", p.f, "TOPRIGHT")
+            E.top:SetHeight(th)
+            E.bottom:SetPoint("BOTTOMLEFT", p.f, "BOTTOMLEFT")
+            E.bottom:SetPoint("BOTTOMRIGHT", p.f, "BOTTOMRIGHT")
+            E.bottom:SetHeight(th)
+            E.left:SetPoint("TOPLEFT", p.f, "TOPLEFT", 0, -th)
+            E.left:SetPoint("BOTTOMLEFT", p.f, "BOTTOMLEFT", 0, th)
+            E.left:SetWidth(th)
+            E.right:SetPoint("TOPRIGHT", p.f, "TOPRIGHT", 0, -th)
+            E.right:SetPoint("BOTTOMRIGHT", p.f, "BOTTOMRIGHT", 0, th)
+            E.right:SetWidth(th)
+        end
+        cc.bg:SetShown(on)
+        if not on then for _, k in ipairs(EDGE_KEYS) do cc.edges[k]:Hide() end end
+    end
+end
+
 -- assigns the forward-declared local: the mirror pass, from the shell's
 -- painted values (never from the record twice). Skipped while the button
 -- hierarchy is forbidden - the next accessible style pass catches up.
@@ -5845,6 +5905,7 @@ AuraOwnChromeSync = function(entry)
     else
         oc.borderF:Hide()
     end
+    Bars.OwnCellsSync(entry, oc)
     local n = entry.tickCount or 0
     for i = 1, n do
         local srcT = sh.ticks[i]
@@ -5950,6 +6011,10 @@ local function AuraLayoutLayers(entry)
                 Bars.TimeGateRect(lay.stepRect, fill, len, cross, L.f, vertical, rev)
             elseif L.kind == "band" then
                 AuraAxisRect(lay.host, fill, Snap(len * L.x0), Snap(len * L.x1), vertical, rev)
+            elseif L.kind == "cell" and entry.pipsOn and entry.pips and entry.pips[L.i] then
+                -- inside its own cell's border, as a custom bar's segment
+                lay.host:ClearAllPoints()
+                lay.host:SetAllPoints(entry.pips[L.i].litBar)
             elseif L.kind == "cell" then
                 local gapPx = math.max(0, math.floor((tonumber(R(rec, "stacklook", "segGap")) or 2) + 0.5))
                 local a, b = Bars.SegSpan(L.i, L.n, math.floor(len / px + 0.5), gapPx)
@@ -6052,6 +6117,8 @@ end
 -- The colour layers of an aura bar. A stack bar's per-stack marks are ticks
 -- ("Every point", laid by the seam), not dividers.
 local function AuraLayoutAll(entry)
+    -- segmented: the cells first, each segment's fill rides its cell
+    LayoutPips(entry)
     AuraLayoutLayers(entry)
     if entry.segments ~= 1 then
         entry.segments = 1
@@ -7159,8 +7226,8 @@ function PV.Relayout(e)
         HB.Layout(e)
     elseif e.kind == "aura" or e.kind == "timer" or e.kind == "swing" then
         LayoutDividers(e.shell, e.rec, 1)
-        -- a custom stack bar's cells, or none
-        if e.kind == "timer" then LayoutPips(e) end
+        -- a custom or aura stack bar's cells, or none
+        if e.kind == "timer" or e.kind == "aura" then LayoutPips(e) end
     elseif Bars.KINDS[e.kind] and Bars.KINDS[e.kind].Relayout then
         Bars.KINDS[e.kind].Relayout(e)
     end
@@ -7355,7 +7422,12 @@ end
 function PV.PaintAuraStack(e, count, M, remaining, len)
     local shell, rec = e.shell, e.rec
     shell.fill:SetMinMaxValues(0, M)
-    shell.fill:SetValue(count)
+    -- segmented: the cells light one by one, the one fill stays empty under them
+    shell.fill:SetValue(e.pipsOn and 0 or count)
+    if e.pipsOn then
+        PaintPips(e)
+        FeedCells(e, count)
+    end
     local col, held = PV.StackColor(e, count, M)
     if remaining and len and len > 0 then
         local tc, hit = PV.DurationColor(e, remaining / len, len)
@@ -7370,53 +7442,6 @@ function PV.PaintAuraStack(e, count, M, remaining, len)
     end
     shell.fill:SetStatusBarColor(col[1], col[2], col[3], col[4] or 1)
     SetRunText(shell, "stk", StackCount(rec, count))
-    PV.SegGaps(e, M)
-end
-
--- Segmented: the live bar's gaps, the same whole pixels (Bars.SegSpan), cut into
--- the preview's one fill in the bar's background.
-function PV.SegGaps(e, M)
-    local gaps = e.pvGaps
-    local on = Bars.AuraSegmented(e)
-    if not on then
-        if gaps then for _, g in ipairs(gaps.list) do g:Hide() end end
-        return
-    end
-    local shell, rec = e.shell, e.rec
-    local fill = shell.fill
-    if not gaps then
-        local host = CreateFrame("Frame", nil, shell)
-        host:SetAllPoints(fill)
-        gaps = { host = host, list = {} }
-        e.pvGaps = gaps
-    end
-    gaps.host:SetFrameLevel(fill:GetFrameLevel() + 1)
-    local W, H = fill:GetWidth() or 0, fill:GetHeight() or 0
-    local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
-    local rev = R(rec, "fill", "reverseFill") == true
-    local len = vertical and H or W
-    local px = Px(shell)
-    local total = math.floor(len / px + 0.5)
-    local gapPx = math.max(0, math.floor((tonumber(R(rec, "stacklook", "segGap")) or 2) + 0.5))
-    local bg = e.bgRGBA or { 0, 0, 0, 1 }
-    for i = 1, M - 1 do
-        local g = gaps.list[i]
-        if not g then
-            g = gaps.host:CreateTexture(nil, "OVERLAY")
-            gaps.list[i] = g
-        end
-        local _, b = Bars.SegSpan(i, M, total, gapPx)
-        local a2 = Bars.SegSpan(i + 1, M, total, gapPx)
-        if gapPx > 0 and a2 > b then
-            g:SetTexture(e.bgPath or WHITE)
-            g:SetVertexColor(bg[1], bg[2], bg[3], 1)
-            AuraAxisRect(g, fill, b * px, a2 * px, vertical, rev)
-            g:Show()
-        else
-            g:Hide()
-        end
-    end
-    for i = M, #gaps.list do gaps.list[i]:Hide() end
 end
 
 -- The current moment of the current mode
@@ -7643,7 +7668,7 @@ function PV.Build(rec, holder, screen)
     ApplyStyle(e)
     -- the live aura sheen rides the engine fill; the preview uses the shell's
     if e.kind == "aura" then
-        e.shell.sheen:SetShown(R(rec, "fill", "useGradient") ~= false and not e.ring)
+        e.shell.sheen:SetShown(R(rec, "fill", "useGradient") ~= false and not e.ring and not e.pipsOn)
     end
     if e.kind == "cooldown" then
         CooldownChargeState(e)

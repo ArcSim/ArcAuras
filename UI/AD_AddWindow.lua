@@ -56,6 +56,9 @@ function AW.Kinds(sec)
         K("groupbuff", Tr("Group Buff (party / raid)"), Tr("Group Buff"), Tr("Who in the group has it"), Tr("How many in your party or raid have a buff."))
         K("item", Tr("Item"), nil, Tr("Potions, food, gear"), Tr("An item's cooldown and count, by item ID."))
         K("trinket", Tr("Trinket"), nil, Tr("Whatever is in the slot"), Tr("The cooldown of the trinket you wear in a slot."))
+        if NS.TrinketGroup and NS.TrinketGroup.On() then
+            K("smarttrinket", Tr("Smart Trinket"), nil, Tr("Swaps for you"), Tr("One icon for a trinket slot: your use trinket, and the passive it wears while that cools down."))
+        end
         K("totem", Tr("Totem / Guardian Duration"), Tr("Totem / Guardian"), Tr("Time left on what you drop"), Tr("A totem or guardian in its slot, or one of them by the spell that puts it down."))
         if NS.IsForever == true then K("ammo", Tr("Ammo"), nil, Tr("How much is left"), Tr("Your equipped ammo and its count.")) end
         K("enchant", Tr("Weapon Enchant"), nil, Tr("Imbues, poisons, oils"), Tr("Lit while an enchant is on the weapon: an imbue, a poison, an oil or a stone."))
@@ -399,7 +402,7 @@ function AW.PreviewParts(sec, id)
         if id == "aura" then return Icon("shield", true) end
         if id == "groupbuff" then return Icon("fort") end
         if id == "item" then return Icon("flask") end
-        if id == "trinket" then return Icon("medal") end
+        if id == "trinket" or id == "smarttrinket" then return Icon("medal") end
         if id == "totem" then return Icon("totem") end
         if id == "ammo" then return Icon("arrow") end
         if id == "enchant" then

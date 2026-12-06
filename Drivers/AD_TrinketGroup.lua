@@ -16,10 +16,9 @@ TG.OTHER = { slot13 = "slot14", slot14 = "slot13" }
 TG.WORD = { slot13 = "Slot 1", slot14 = "Slot 2" }
 -- putting a use trinket on locks it this long; a cooldown no longer than this counts as ready
 TG.LOCK = 30
--- how long a used trinket's buff is taken to last when its aura cannot be read
-TG.BUFF_GUESS = 20
 -- the conditions a trinket may be worn while (the conditions module's keys)
-TG.WHILE = { "mounted", "flying", "swimming", "resting", "instance", "openWorld" }
+TG.WHILE = { "mounted", "flying", "swimming", "resting", "instance", "openWorld", "raidInstance", "dungeon", "battleground",
+    "arena", "encounter" }
 TG.QUEUED = { 0.95, 0.76, 0.31 }
 TG.GREEN = { 0.44, 0.80, 0.50 }
 TG.RED = { 0.94, 0.54, 0.59 }
@@ -29,10 +28,13 @@ TG.GRIP = 10
 TG.views = {}     -- [groupId] = { gf, group, edit, sig, frames = { [recId] = icon frame }, ov = { [recId] = overlay } }
 TG.catchers = {}  -- [groupId] = { [slot] = the secure button over that worn slot }
 TG.queue = {}     -- [slot] = itemID clicked in combat, worn when combat ends
-TG.hold = {}      -- [slot] = itemID the player put on; auto swapping leaves the slot to it
+TG.hold = {}      -- [slot] = { id, at }: a trinket the player put on; auto swapping leaves the slot to it
 TG.prev = {}      -- [slot] = what a Wear While rule took off, put back when it ends
 TG.bags = {}      -- { { id, bag, slot }, ... } the trinkets in the bags at the last look
 TG.spellOf = {}   -- [itemID] = its use spell, true for one with no ID, false for a passive trinket
+TG.smart = {}     -- [recId] = a Smart Trinket icon that is drawn now
+TG.face = {}      -- [recId] = its face layer: the corner picture, the flip, the QUEUED band, the note
+TG.smartCatch = {} -- [recId] = its secure button
 
 local function Store() return NS.Store end
 local function Engine() return NS.LayoutEngine end
@@ -184,12 +186,10 @@ function TG.Conf(g)
         g.trinket = t
     end
     t.tracked = t.tracked or {}
-    t.slotOf = t.slotOf or {}
-    t.order = t.order or {}
-    t.order.slot13 = t.order.slot13 or {}
-    t.order.slot14 = t.order.slot14 or {}
-    t.fallback = t.fallback or {}
-    t.whileRules = t.whileRules or {}
+    if type(t.seq) ~= "table" then TG.Migrate(g, t) end
+    t.seq.slot13 = t.seq.slot13 or {}
+    t.seq.slot14 = t.seq.slot14 or {}
+    t.auto = t.auto or {}
     return t
 end
 
@@ -215,8 +215,8 @@ function TG.Tracked(g)
 end
 
 -- Makes what the group is missing: an icon per worn slot, and (once, for a group saved before its trinkets were
--- icons) an item icon per trinket it tracked. A new group tracks every trinket the player carries, each slot
--- falling back to the passive one it wears.
+-- icons) an item icon per trinket it tracked. A new group starts with nothing tracked: the player picks from what
+-- they carry.
 function TG.Sync(g)
     local S = Store()
     local t = TG.Conf(g)
@@ -224,13 +224,7 @@ function TG.Sync(g)
     for _, slot in ipairs(TG.SLOTS) do
         if not m[slot] then S.NewTrinketMember(g.id, "trinket", { slotID = TG.INV[slot] }, TG.WORD[slot]) end
     end
-    if not t.seeded then
-        for _, o in ipairs(TG.Owned()) do
-            t.tracked[o.id] = true
-            if o.where ~= "bag" and TG.UseOf(o.id) == false then t.fallback[o.where] = o.id end
-        end
-        t.seeded = true
-    end
+    t.seeded = true
     if not t.membersMade then
         for id in pairs(t.tracked) do
             if not m.items[id] then S.NewTrinketMember(g.id, "item", { itemID = id }, TG.Name(id)) end
@@ -240,40 +234,11 @@ function TG.Sync(g)
     end
 end
 
--- The use trinkets a slot swaps between, first first: the saved order, then the others that may go there.
-function TG.OrderFor(g, slot)
-    local t = TG.Conf(g)
-    local tracked, out, seen = TG.Tracked(g), {}, {}
-    local function Fits(id)
-        local so = t.slotOf[id]
-        return tracked[id] == true and (so == nil or so == slot) and TG.UseOf(id) ~= false
-    end
-    for _, id in ipairs(t.order[slot]) do
-        if not seen[id] and Fits(id) then
-            seen[id] = true
-            out[#out + 1] = id
-        end
-    end
-    local rest = {}
-    for id in pairs(tracked) do
-        if not seen[id] and Fits(id) then
-            seen[id] = true
-            rest[#rest + 1] = id
-        end
-    end
-    table.sort(rest, function(a, b) return TG.Name(a) < TG.Name(b) end)
-    for _, id in ipairs(rest) do out[#out + 1] = id end
-    return out
-end
-
--- The slot a bag trinket goes in: its own pick, else the one whose trinket does least now (empty, passive,
+-- The slot a bag trinket goes in: its sequence's slot, else the one whose trinket does least now (empty, passive,
 -- longest cooldown left, then Slot 1).
 function TG.SlotFor(g, id)
-    local so = TG.Conf(g).slotOf[id]
+    local so = TG.SeqSlotOf(g, id)
     if so then return so end
-    for _, slot in ipairs(TG.SLOTS) do
-        if TG.Conf(g).fallback[slot] == id then return slot end
-    end
     local function Score(slot)
         local cur = TG.Worn(slot)
         if not cur then return 3 end
@@ -292,13 +257,16 @@ local function Changed()
     if S and S.Dirty then S.Dirty("style") end
 end
 
--- Tracking a trinket makes its item icon; letting it go deletes that icon (its look goes with it).
+-- Tracking a trinket makes its item icon; letting it go deletes that icon (its look goes with it) and takes it
+-- out of its sequence.
 function TG.SetTracked(g, id, on)
     local rec = TG.Members(g).items[id]
     if on and not rec then
         Store().NewTrinketMember(g.id, "item", { itemID = id }, TG.Name(id))
     elseif not on and rec then
         Store().Delete(rec.id)
+        local slot, i = TG.SeqSlotOf(g, id)
+        if slot then table.remove(TG.Conf(g).seq[slot], i) end
     end
     Changed()
 end
@@ -318,63 +286,405 @@ function TG.AddByID(g, text)
     return "added", id
 end
 
-function TG.SetSlotOf(g, id, slot)
-    TG.Conf(g).slotOf[id] = (slot == "slot13" or slot == "slot14") and slot or nil
-    Changed()
+-- Sequences: each slot one list, top to bottom; the slot wears the first entry that can go on now. A trinket is in
+-- one slot's sequence only. An entry: { id, on, n, w, stay, key }: on = "ready" (when it is ready), "early" (n s
+-- before it is ready), "always" (any time: a passive filling in), "while" (while condition w holds), "key" (while
+-- its key is toggled on), "click" (only when clicked); stay = seconds a used trinket stays on after use.
+
+TG.EARLY = 30
+TG.STAY = 20
+TG.SEQ_MAX = 8
+TG.GO_USE = { "ready", "early", "while", "key", "click" }
+TG.GO_PASSIVE = { "always", "while", "key", "click" }
+
+function TG.NewEntry(id, on)
+    local use = TG.UseOf(id) ~= false
+    return { id = id, on = on or (use and "early" or "always"), n = TG.EARLY, w = "mounted", stay = TG.STAY }
 end
 
-function TG.SetFallback(g, slot, id)
-    TG.Conf(g).fallback[slot] = id
-    Changed()
-end
-
--- Moves a trinket one place up (-1) or down (1) in a slot's order.
-function TG.Move(g, slot, id, dir)
-    local list = TG.OrderFor(g, slot)
-    for i, x in ipairs(list) do
-        if x == id then
-            local j = i + dir
-            if j < 1 or j > #list then return end
-            list[i], list[j] = list[j], list[i]
-            TG.Conf(g).order[slot] = list
-            Changed()
-            return
+-- A group saved before sequences: its old orders, passives, While rules and seconds become entries (a trinket
+-- that went in either slot joins the slot it is worn in, else the first that listed it); then the old keys go.
+local function OldOrder(g, t, slot)
+    local out, seen = {}, {}
+    local tracked = TG.Tracked(g)
+    for id, on in pairs(t.tracked or {}) do
+        if on == true then tracked[id] = true end
+    end
+    local function Fits(id)
+        local so = t.slotOf and t.slotOf[id]
+        return tracked[id] == true and (so == nil or so == slot) and TG.UseOf(id) ~= false
+    end
+    for _, id in ipairs((t.order and t.order[slot]) or {}) do
+        if not seen[id] and Fits(id) then
+            seen[id] = true
+            out[#out + 1] = id
         end
+    end
+    local rest = {}
+    for id in pairs(tracked) do
+        if not seen[id] and Fits(id) then rest[#rest + 1] = id end
+    end
+    table.sort(rest, function(a, b) return TG.Name(a) < TG.Name(b) end)
+    for _, id in ipairs(rest) do out[#out + 1] = id end
+    return out
+end
+
+local function UseEntry(id, n, stay)
+    local e = TG.NewEntry(id, (n == 0) and "ready" or "early")
+    e.n = (n and n > 0) and n or TG.EARLY
+    e.stay = stay or TG.STAY
+    return e
+end
+
+function TG.Migrate(g, t)
+    local seq, seen = { slot13 = {}, slot14 = {} }, {}
+    local function Put(slot, e)
+        if seen[e.id] or not seq[slot] then return end
+        seen[e.id] = true
+        seq[slot][#seq[slot] + 1] = e
+    end
+    for _, r in ipairs(t.whileRules or {}) do
+        local e = TG.NewEntry(r.id, "while")
+        e.w = r.when
+        Put(r.slot, e)
+    end
+    local lists = { slot13 = OldOrder(g, t, "slot13"), slot14 = OldOrder(g, t, "slot14") }
+    local both = {}
+    for _, id in ipairs(lists.slot13) do both[id] = 1 end
+    for _, id in ipairs(lists.slot14) do both[id] = (both[id] or 0) + 2 end
+    local wait = RS(g, "waitBuff") ~= false
+    local ready = RS(g, "readyAt") or TG.EARLY
+    for _, slot in ipairs(TG.SLOTS) do
+        for _, id in ipairs(lists[slot]) do
+            local home = slot
+            if both[id] == 3 then home = (TG.Worn("slot14") == id) and "slot14" or "slot13" end
+            if home == slot then
+                local keep = t.keep and t.keep[id]
+                Put(slot, UseEntry(id, (t.inAt and t.inAt[id]) or ready, keep or (wait and TG.STAY or 0)))
+            end
+        end
+    end
+    for _, slot in ipairs(TG.SLOTS) do
+        local fb = t.fallback and t.fallback[slot]
+        if fb then Put(slot, TG.NewEntry(fb, "always")) end
+    end
+    local auto = RS(g, "auto") == true
+    t.seq, t.auto = seq, { slot13 = auto, slot14 = auto }
+    t.order, t.slotOf, t.fallback, t.whileRules, t.keep, t.inAt = nil, nil, nil, nil, nil, nil
+end
+
+-- A Smart Trinket's one sequence (made from its old order, passive and While rules once).
+function TG.SmartSeq(rec)
+    local sm = rec.smart
+    if type(sm.seq) ~= "table" then
+        local seq = {}
+        for _, w in ipairs(sm.whiles or {}) do
+            local e = TG.NewEntry(w.id, "while")
+            e.w = w.when
+            seq[#seq + 1] = e
+        end
+        local ready = sm.readyAt or TG.EARLY
+        for _, id in ipairs(sm.order or {}) do
+            local keep = sm.keep and sm.keep[id]
+            seq[#seq + 1] = UseEntry(id, (sm.inAt and sm.inAt[id]) or ready, keep or ((sm.waitBuff ~= false) and TG.STAY or 0))
+        end
+        if sm.passive then seq[#seq + 1] = TG.NewEntry(sm.passive, "always") end
+        sm.seq = seq
+        sm.order, sm.passive, sm.whiles, sm.keep, sm.inAt = nil, nil, nil, nil, nil
+    end
+    return sm.seq
+end
+
+-- o: a Trinket Group or a Smart Trinket icon.
+function TG.Seq(o, slot)
+    if type(o.smart) == "table" then return TG.SmartSeq(o) end
+    return TG.Conf(o).seq[slot]
+end
+
+-- A group's slots it shows and swaps (Equipped slots), and each slot's own Swaps on its own.
+function TG.SlotOn(g, slot)
+    for _, s in ipairs(TG.WornList(g)) do
+        if s == slot then return true end
+    end
+    return false
+end
+
+function TG.SetSlotOn(g, slot, on)
+    local keep = TG.OTHER[slot]
+    if not on and not TG.SlotOn(g, keep) then return end
+    Store().SetOverride(g, "trinketGroup", "wornShow", on and "both" or keep)
+    Changed()
+    TG.Kick()
+end
+
+function TG.SlotAuto(o, slot)
+    if type(o.smart) == "table" then return o.smart.auto ~= false end
+    return TG.Conf(o).auto[slot] == true
+end
+
+function TG.SetSlotAuto(o, slot, on)
+    if type(o.smart) == "table" then
+        o.smart.auto = on == true
+    else
+        TG.Conf(o).auto[slot] = on == true
+    end
+    Changed()
+    TG.Kick()
+end
+
+-- The slot whose sequence holds a trinket, and its place there.
+function TG.SeqSlotOf(g, id)
+    local t = TG.Conf(g)
+    for _, slot in ipairs(TG.SLOTS) do
+        for i, e in ipairs(t.seq[slot]) do
+            if e.id == id then return slot, i end
+        end
+    end
+    return nil
+end
+
+local function SeqChanged(o)
+    if type(o.smart) == "table" and TG.SmartChanged then
+        TG.SmartChanged(o)
+    else
+        Changed()
+    end
+    TG.WatchWhile()
+    TG.SyncKeys()
+    TG.Kick()
+end
+
+-- Adds a trinket to a slot's sequence: a While one at the top, a use one above the first Any time entry (which would
+-- hide it), a passive one at the end. Returns "added", "other" (in the other slot's sequence), "already" or "full".
+function TG.SeqAdd(o, slot, id, asWhile)
+    local L = TG.Seq(o, slot)
+    for _, e in ipairs(L) do
+        if e.id == id then return "already" end
+    end
+    if type(o.smart) ~= "table" then
+        if TG.SeqSlotOf(o, id) then return "other" end
+        if not TG.Members(o).items[id] then TG.SetTracked(o, id, true) end
+    end
+    if #L >= TG.SEQ_MAX then return "full" end
+    local e = TG.NewEntry(id, asWhile and "while" or nil)
+    if asWhile then
+        table.insert(L, 1, e)
+    elseif e.on ~= "always" then
+        local at = #L + 1
+        for i, x in ipairs(L) do
+            if x.on == "always" then
+                at = i
+                break
+            end
+        end
+        table.insert(L, at, e)
+    else
+        L[#L + 1] = e
+    end
+    SeqChanged(o)
+    return "added"
+end
+
+function TG.SeqRemove(o, slot, i)
+    table.remove(TG.Seq(o, slot), i)
+    SeqChanged(o)
+end
+
+function TG.SeqMove(o, slot, i, dir)
+    local L = TG.Seq(o, slot)
+    local j = i + dir
+    if j < 1 or j > #L then return end
+    L[i], L[j] = L[j], L[i]
+    SeqChanged(o)
+end
+
+function TG.SeqSet(o, slot, i, field, value)
+    local e = TG.Seq(o, slot)[i]
+    if not e then return end
+    if field == "n" or field == "stay" then
+        value = tonumber(value)
+        value = value and math.max(0, math.min(600, math.floor(value + 0.5))) or (field == "n" and TG.EARLY or TG.STAY)
+    end
+    e[field] = value
+    SeqChanged(o)
+end
+
+-- Sets what makes an entry go on: "ready", "early", "always", "key", "click", "while:<condition>", or "place:here"
+-- (the instance or zone the player stands in now). A While or a place entry goes to the top, under the ones already
+-- there: it wins while it holds.
+function TG.SeqGo(o, slot, i, value)
+    local L = TG.Seq(o, slot)
+    local e = L[i]
+    if not e or type(value) ~= "string" then return end
+    local w = value:match("^while:(.+)$")
+    if w then
+        e.on, e.w = "while", w
+    elseif value == "place:here" then
+        local pid, pname = TG.Here()
+        e.on, e.pid, e.pname = "place", (pid > 0) and pid or nil, pname
+    else
+        e.on = value
+    end
+    local function Cond(x) return x.on == "while" or x.on == "place" end
+    local high = true
+    for k = 1, i - 1 do
+        if not Cond(L[k]) then high = false end
+    end
+    if Cond(e) and not high then
+        table.remove(L, i)
+        local at = 1
+        while L[at] and (L[at].on == "while" or L[at].on == "place") do at = at + 1 end
+        table.insert(L, at, e)
+    end
+    SeqChanged(o)
+end
+
+-- Trinkets tab: a trinket moves to the other slot's sequence (its settings kept), or out of both.
+function TG.MoveToSlot(g, id, slot)
+    local from, i = TG.SeqSlotOf(g, id)
+    if from == slot then return end
+    local t = TG.Conf(g)
+    local e = from and table.remove(t.seq[from], i) or TG.NewEntry(id)
+    if slot == "slot13" or slot == "slot14" then
+        local L = t.seq[slot]
+        local at = #L + 1
+        if e.on ~= "always" then
+            for k, x in ipairs(L) do
+                if x.on == "always" then
+                    at = k
+                    break
+                end
+            end
+        end
+        table.insert(L, at, e)
+    end
+    SeqChanged(g)
+end
+
+-- Keys: an entry set to "On its key" goes on while its key is toggled on. One plain button per bound key, clicked by
+-- an override binding (set out of combat only); a press in combat still toggles, the swap waits for combat to end.
+TG.keyOn = {}
+TG.keyBtns = {}
+
+function TG.KeyId(o, id)
+    return tostring(o.id) .. ":" .. tostring(id)
+end
+
+function TG.SyncKeys()
+    if InCombatLockdown() then
+        TG.keysPending = true
+        return
+    end
+    TG.keysPending = nil
+    TG.keyOwner = TG.keyOwner or CreateFrame("Frame")
+    ClearOverrideBindings(TG.keyOwner)
+    if not TG.armed then return end
+    local n = 0
+    local function Bind(o, e)
+        if e.on ~= "key" or type(e.key) ~= "string" or e.key == "" then return end
+        n = n + 1
+        local name = "ArcAurasTrinketKey" .. n
+        local b = TG.keyBtns[n]
+        if not b then
+            b = CreateFrame("Button", name, UIParent)
+            TG.keyBtns[n] = b
+        end
+        -- set on every pass: a button of the pool may have served the other kind of key before
+        b:SetScript("OnClick", function(self)
+            TG.keyOn[self._tgKey] = not TG.keyOn[self._tgKey] or nil
+            TG.Kick()
+        end)
+        b._tgKey = TG.KeyId(o, e.id)
+        SetOverrideBindingClick(TG.keyOwner, false, e.key, name)
+    end
+    -- an owner's own key: Swaps on its own on or off
+    local function BindAuto(o, key)
+        if type(key) ~= "string" or key == "" then return end
+        n = n + 1
+        local name = "ArcAurasTrinketKey" .. n
+        local b = TG.keyBtns[n]
+        if not b then
+            b = CreateFrame("Button", name, UIParent)
+            TG.keyBtns[n] = b
+        end
+        b._tgAuto = o
+        b:SetScript("OnClick", function(self) TG.ToggleAuto(self._tgAuto) end)
+        SetOverrideBindingClick(TG.keyOwner, false, key, name)
+    end
+    for _, v in pairs(TG.views) do
+        for _, slot in ipairs(TG.SLOTS) do
+            for _, e in ipairs(TG.Conf(v.group).seq[slot]) do Bind(v.group, e) end
+        end
+        BindAuto(v.group, TG.Conf(v.group).autoKey)
+    end
+    for _, rec in pairs(TG.smart) do
+        for _, e in ipairs(TG.SmartSeq(rec)) do Bind(rec, e) end
+        BindAuto(rec, rec.smart.autoKey)
     end
 end
 
-function TG.AddWhile(g, id)
-    local rules = TG.Conf(g).whileRules
-    if #rules >= 12 or not id then return end
-    rules[#rules + 1] = { id = id, slot = TG.SlotFor(g, id), when = "mounted" }
-    if not TG.Members(g).items[id] then TG.SetTracked(g, id, true) end
-    Changed()
+-- The Swaps on its own key: every slot the owner shows goes off when any swaps on its own, else all go on; the
+-- game's message area says which (in combat too: the swaps themselves wait for combat end).
+function TG.ToggleAuto(o)
+    local slots = type(o.smart) == "table" and { o.smart.slot } or TG.WornList(o)
+    local any = false
+    for _, s in ipairs(slots) do
+        if TG.SlotAuto(o, s) then any = true end
+    end
+    for _, s in ipairs(slots) do TG.SetSlotAuto(o, s, not any) end
+    if UIErrorsFrame and UIErrorsFrame.AddMessage then
+        UIErrorsFrame:AddMessage(any and Tr("Trinket swapping off") or Tr("Trinket swapping on"), 1, 0.82, 0)
+    end
+    return not any
 end
 
-function TG.SetWhile(g, i, field, value)
-    local r = TG.Conf(g).whileRules[i]
-    if not r then return end
-    r[field] = value
+function TG.SetAutoKey(o, key)
+    key = (type(key) == "string" and key ~= "") and key or nil
+    if type(o.smart) == "table" then o.smart.autoKey = key else TG.Conf(o).autoKey = key end
     Changed()
+    TG.SyncKeys()
 end
 
-function TG.RemoveWhile(g, i)
-    table.remove(TG.Conf(g).whileRules, i)
-    Changed()
+function TG.AutoKey(o)
+    if type(o.smart) == "table" then return o.smart.autoKey end
+    return TG.Conf(o).autoKey
 end
 
 -- Swapping
 
--- The group whose rules swap trinkets: the first drawn, active one with Swap on its own.
-function TG.Driver()
-    local best
+-- Who swaps each slot: every drawn, active Trinket Group (each slot it shows with Swaps on its own) and Smart Trinket
+-- (its slot, Swaps on its own), the lowest id first; a slot has one owner and the others only show. The options panel
+-- being open changes nothing: the player sets a sequence up and watches it work.
+-- { slot13 = owner, slot14 = owner }, an owner being { id, group = g } or { id, smart = rec }.
+function TG.Owners()
+    local C = NS.Conditions
+    local list = {}
     for id, v in pairs(TG.views) do
         local g = v.group
-        if not v.edit and RS(g, "auto") == true and not (NS.Conditions and NS.Conditions.IsInert(g)) then
-            if not best or id < best.id then best = g end
+        if not (C and C.IsInert(g)) then list[#list + 1] = { id = id, group = g } end
+    end
+    for id, rec in pairs(TG.smart) do
+        if rec.smart and rec.smart.auto ~= false and not (C and C.IsInert(rec)) then list[#list + 1] = { id = id, smart = rec } end
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    local out = {}
+    for _, o in ipairs(list) do
+        if o.group then
+            for _, s in ipairs(TG.SLOTS) do
+                if TG.SlotOn(o.group, s) and TG.SlotAuto(o.group, s) then out[s] = out[s] or o end
+            end
+        else
+            local s = o.smart.smart.slot
+            out[s] = out[s] or o
         end
     end
-    return best
+    return out
+end
+
+-- Whether a group swaps any slot (its notes say what happens next only then).
+function TG.Owns(g)
+    local o = TG.Owners()
+    return (o.slot13 and o.slot13.group == g) or (o.slot14 and o.slot14.group == g) or false
 end
 
 function TG.Equip(id, slot, manual)
@@ -382,7 +692,7 @@ function TG.Equip(id, slot, manual)
     EquipByName(id, TG.INV[slot])
     local at = GetTime()
     TG.pending = { slot = slot, id = id, at = at }
-    if manual then TG.hold[slot] = id end
+    if manual then TG.hold[slot] = { id = id, at = at } end
     C_Timer.After(2, function()
         if TG.pending and TG.pending.at == at then
             TG.pending = nil
@@ -392,57 +702,130 @@ function TG.Equip(id, slot, manual)
     return true
 end
 
--- A used trinket's buff is still up: its aura when that reads, else the first seconds of its cooldown.
-function TG.BuffUp(id, slot)
-    local spell = TG.UseOf(id)
-    local _, s, d = TG.Left(id, slot)
-    if not s or s == 0 or d <= TG.LOCK then return false end
-    if type(spell) == "number" and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
-        local a = C_UnitAuras.GetPlayerAuraBySpellID(spell) -- raw-id: the trinket's own use spell, as the game names it
-        if Plain(a) then return a ~= nil end
-    end
-    return GetTime() - s < TG.BUFF_GUESS
-end
-
 local function Ready(left, dur, readyAt)
     return left ~= nil and (left <= readyAt or (dur or 0) <= TG.LOCK)
 end
+TG.Ready = Ready
 
 function TG.Holds(when)
     local C = NS.Conditions
     return C ~= nil and C.Read ~= nil and C.Read(when) == true
 end
 
--- Wear While: a rule whose condition holds wears its trinket in its slot; when it ends, what it took off goes back
--- (else the slot's passive). Returns true once it sent a swap, and the slots it decides this pass.
-local function WhileSwap(g)
-    local t = TG.Conf(g)
-    local held = {}
-    for _, r in ipairs(t.whileRules) do
-        local slot, other = r.slot, TG.OTHER[r.slot]
-        if TG.Holds(r.when) then
-            held[slot] = true
-            if TG.Worn(slot) ~= r.id and (TG.InBags(r.id) or TG.Worn(other) == r.id) then
-                TG.prev[slot] = TG.prev[slot] or TG.Worn(slot)
-                TG.Equip(r.id, slot, false)
-                return true, held
-            end
-        elseif TG.Worn(slot) == r.id and not held[slot] then
-            local back = TG.prev[slot] or t.fallback[slot]
-            if back and back ~= r.id and (TG.InBags(back) or TG.Worn(other) == back) then
-                held[slot] = true
-                TG.prev[slot] = nil
-                TG.Equip(back, slot, false)
-                return true, held
+-- Wakes the settle once a kept-on trinket's time is up.
+function TG.Wake(sec)
+    local at = GetTime() + sec
+    if TG.wakeAt and TG.wakeAt > GetTime() and TG.wakeAt <= at + 0.05 then return end
+    TG.wakeAt = at
+    C_Timer.After(sec + 0.1, function()
+        if TG.wakeAt == at then TG.wakeAt = nil end
+        TG.Kick()
+    end)
+end
+
+-- When each slot last changed what it wears (a trinket put on while it still cooled down was not used there).
+TG.wornAt = {}
+
+-- Whether a worn use trinket was used since it went on: a cooldown longer than the equip lock that started since.
+function TG.UsedSince(id, slot)
+    local _, s, d = TG.Left(id, slot)
+    return s ~= nil and s > 0 and (d or 0) > TG.LOCK and s >= (TG.wornAt[slot] or 0) - 0.5
+end
+
+-- Seconds a worn use trinket is still kept on after its use (counted from its cooldown start: no aura read), or nil.
+function TG.KeptLeft(e, slot)
+    if not TG.UsedSince(e.id, slot) then return nil end
+    local _, s = TG.Left(e.id, slot)
+    local left = (e.stay or 0) - (GetTime() - s)
+    return left > 0 and left or nil
+end
+
+-- Whether an entry can go on in this slot now (or, worn, stay on).
+function TG.CanGo(o, slot, e)
+    local id, cur = e.id, TG.Worn(slot)
+    if TG.Worn(TG.OTHER[slot]) == id then return false end
+    if id ~= cur and not TG.InBags(id) then return false end
+    local l, _, d = TG.Left(id, (id == cur) and slot or nil)
+    if l == nil then return false end
+    local on = e.on
+    if id == cur and TG.IsUse(id) then
+        local kept = TG.KeptLeft(e, slot)
+        if kept then
+            TG.Wake(kept)
+            return true
+        end
+        -- used and its time is up: one that only a click or its key puts on lets the slot go
+        if (on == "click" or on == "key") and TG.UsedSince(id, slot) then
+            TG.keyOn[TG.KeyId(o, id)] = nil
+            return false
+        end
+    end
+    if on == "ready" then return Ready(l, d, 0) end
+    if on == "early" then return Ready(l, d, e.n or TG.EARLY) end
+    if on == "always" then return true end
+    if on == "while" then return TG.Holds(e.w) end
+    if on == "place" then return TG.InPlace(e) end
+    if on == "key" then return TG.keyOn[TG.KeyId(o, id)] == true end
+    return id == cur
+end
+
+-- The entry that goes on next in a slot: the first one (not worn) that can go on now, else the use trinket closest
+-- to its time.
+function TG.NextOf(o, slot)
+    local cur, best, wait = TG.Worn(slot), nil, math.huge
+    for _, e in ipairs(TG.Seq(o, slot)) do
+        if e.id ~= cur and TG.InBags(e.id) and TG.Worn(TG.OTHER[slot]) ~= e.id then
+            if TG.CanGo(o, slot, e) then return e.id end
+            if TG.IsUse(e.id) and (e.on == "early" or e.on == "ready") then
+                local l = TG.Left(e.id) or math.huge
+                local w = l - ((e.on == "early") and (e.n or TG.EARLY) or 0)
+                if w < wait then best, wait = e.id, w end
             end
         end
     end
-    return false, held
+    return best
 end
 
--- Out of combat: a queued click goes on first, then the driving group's Wear While rules, then its rotation wears
--- in each slot the first ready trinket of its order, else its fallback. One swap at a time; the next waits for the
--- slot to change.
+-- One slot under its owner: a trinket the player put on stays until it leaves the slot or is used after going on;
+-- else the first entry that can go on. Returns true once it sent a swap.
+local function SlotSwap(o, slot)
+    local owner = o.group or o.smart
+    local cur = TG.Worn(slot)
+    if cur and TG.Left(cur, slot) == nil then return false end
+    local h = TG.hold[slot]
+    if h then
+        local _, s, d = TG.Left(h.id, slot)
+        if h.id ~= cur or ((d or 0) > TG.LOCK and (s or 0) > h.at) then TG.hold[slot] = nil end
+    end
+    if TG.hold[slot] then return false end
+    for _, e in ipairs(TG.Seq(owner, slot)) do
+        if TG.CanGo(owner, slot, e) then
+            if e.id == cur then return false end
+            TG.Equip(e.id, slot, false)
+            return true
+        end
+    end
+    return false
+end
+
+-- An owner's Not while dead / Not while casting (both on unless switched off).
+function TG.Guards(o)
+    if type(o.smart) == "table" then return o.smart.notDead ~= false, o.smart.notCasting ~= false end
+    return RS(o, "notDead") ~= false, RS(o, "notCasting") ~= false
+end
+
+function TG.SetGuard(o, field, on)
+    if type(o.smart) == "table" then
+        o.smart[field] = on == true
+    else
+        Store().SetOverride(o, "trinketSwap", field, on == true)
+    end
+    Changed()
+    TG.Kick()
+end
+
+-- Out of combat: a queued click goes on first, then each slot under its owner, not while dead or casting unless the
+-- owner allows it. One swap at a time; the next waits for the slot to change.
 function TG.Settle()
     if not TG.On() or InCombatLockdown() or TG.pending or CursorHasItem() then return end
     for _, slot in ipairs(TG.SLOTS) do
@@ -455,43 +838,23 @@ function TG.Settle()
             end
         end
     end
-    local g = TG.Driver()
-    if not g then return end
-    if RS(g, "notDead") and UnitIsDeadOrGhost("player") then return TG.Retry() end
-    if RS(g, "notCasting") and (UnitCastingInfo("player") or UnitChannelInfo("player")) then return TG.Retry() end
-    local sent, held = WhileSwap(g)
-    if sent then return end
-    local t, readyAt = TG.Conf(g), RS(g, "readyAt") or 30
+    local owners = TG.Owners()
+    if not (owners.slot13 or owners.slot14) then return end
+    local dead = UnitIsDeadOrGhost("player")
+    local casting = UnitCastingInfo("player") or UnitChannelInfo("player")
+    local wait = false
     for _, slot in ipairs(TG.SLOTS) do
-        local cur, other = TG.Worn(slot), TG.Worn(TG.OTHER[slot])
-        local curLeft, _, curDur = 0, 0, 0
-        if cur then curLeft, _, curDur = TG.Left(cur, slot) end
-        if curLeft ~= nil and not held[slot] then
-            local curBusy = cur ~= nil and TG.IsUse(cur) and not Ready(curLeft, curDur, readyAt)
-            if TG.hold[slot] and (TG.hold[slot] ~= cur or curBusy) then TG.hold[slot] = nil end
-            local waiting = RS(g, "waitBuff") and cur and TG.BuffUp(cur, slot)
-            if not TG.hold[slot] and not waiting then
-                local pick
-                for _, id in ipairs(TG.OrderFor(g, slot)) do
-                    if id ~= other and (id == cur or TG.InBags(id)) then
-                        local l, _, d
-                        if id == cur then l, d = curLeft, curDur else l, _, d = TG.Left(id) end
-                        if Ready(l, d, readyAt) then
-                            pick = id
-                            break
-                        end
-                    end
-                end
-                local fb = t.fallback[slot]
-                if fb and (fb == other or not (fb == cur or TG.InBags(fb))) then fb = nil end
-                local want = pick or fb
-                if want and want ~= cur and (pick or not cur or curBusy) then
-                    TG.Equip(want, slot, false)
-                    return
-                end
+        local o = owners[slot]
+        if o then
+            local nd, nc = TG.Guards(o.group or o.smart)
+            if (nd and dead) or (nc and casting) then
+                wait = true
+            elseif SlotSwap(o, slot) then
+                return
             end
         end
     end
+    if wait then TG.Retry() end
 end
 
 function TG.Retry()
@@ -514,21 +877,79 @@ function TG.Kick()
     end)
 end
 
--- What a slot or a trinket is doing, for the panel: the words and a colour key ("ready", "wait", "away").
-function TG.StateOf(g, id, slot)
-    local w = TG.Where(id)
-    local readyAt = RS(g, "readyAt") or 30
-    if w == slot or (slot == nil and (w == "slot13" or w == "slot14")) then
-        if not TG.IsUse(id) then return Tr("Worn now"), "ready" end
-        local l = TG.Left(id, w)
-        if l and l > 0 then return Tr("Worn, %s left"):format(TG.Mmss(l)), "wait" end
-        return Tr("Worn, ready"), "ready"
+-- The words a While condition shows: the conditions module's own label.
+-- Where the player is: the instance's id inside one (0 outside), and the zone's name.
+function TG.Here()
+    local _, itype, _, _, _, _, _, iid = GetInstanceInfo()
+    local inside = itype ~= nil and itype ~= "none"
+    return (inside and tonumber(iid)) or 0, GetRealZoneText and GetRealZoneText() or ""
+end
+
+-- An "In this place" entry: the same instance (by its id), or outside instances the same zone (by its name).
+function TG.InPlace(e)
+    local pid, pname = TG.Here()
+    if (e.pid or 0) > 0 then return pid == e.pid end
+    return pid == 0 and pname ~= "" and pname == e.pname
+end
+
+-- The words of a condition a trinket goes on in: a place reads as it is ("In a dungeon"), the rest after "While".
+function TG.GoWord(key)
+    for _, d in ipairs((NS.Conditions and NS.Conditions.VOCAB) or {}) do
+        if d.key == key then
+            if d.cat == "place" then return Tr(d.text) end
+            return Tr("While %s"):format(Tr(d.text))
+        end
     end
-    if w == "slot13" or w == "slot14" then return Tr("Worn in %s"):format(Tr(TG.WORD[w])), "wait" end
-    if w == "away" then return Tr("In your bank or not carried"), "away" end
-    local l = TG.Left(id)
-    if TG.IsUse(id) and l and l > readyAt then return Tr("In bags, back in %s"):format(TG.Mmss(l - readyAt)), "wait" end
-    return Tr("In bags, ready"), "ready"
+    return key
+end
+
+function TG.WhenWord(key)
+    for _, d in ipairs((NS.Conditions and NS.Conditions.VOCAB) or {}) do
+        if d.key == key then return Tr(d.text) end
+    end
+    return key
+end
+
+-- What an entry is doing for its slot, for the panel: the words and a colour key ("worn", "kept", "cool", "next",
+-- "ready", "dim", "bank"). short: the strip's few letters.
+function TG.Tag(o, slot, e, short)
+    local id = e.id
+    local w = TG.Where(id)
+    if w == slot then
+        if not TG.IsUse(id) then return Tr("Worn"), "worn" end
+        local kept = TG.KeptLeft(e, slot)
+        if kept then return Tr(short and "Kept %s" or "Kept on %s"):format(TG.Mmss(kept)), "kept" end
+        local l = TG.Left(id, slot)
+        if l and l > 0 then
+            if short then return TG.Mmss(l), "cool" end
+            return Tr("Worn, cooling %s"):format(TG.Mmss(l)), "cool"
+        end
+        return Tr(short and "Ready" or "Worn, ready"), "worn"
+    end
+    if w == "slot13" or w == "slot14" then return Tr("In %s"):format(Tr(TG.WORD[w])), "dim" end
+    if w == "away" then return Tr(short and "Bank" or "In bank"), "bank" end
+    if not short then
+        if e.on == "while" and not TG.Holds(e.w) then return Tr("Waits: %s"):format(TG.WhenWord(e.w)), "dim" end
+        if e.on == "place" and not TG.InPlace(e) then return Tr("Waits: %s"):format(Tr("In %s"):format(e.pname or "")), "dim" end
+        if e.on == "key" and not TG.keyOn[TG.KeyId(o, id)] then
+            local k = (type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("its key")
+            return Tr("Waits for %s"):format(k), "dim"
+        end
+        if e.on == "click" then return Tr("On a click"), "dim" end
+    end
+    local early = (e.on == "early") and (e.n or TG.EARLY) or 0
+    local l = TG.IsUse(id) and TG.Left(id) or 0
+    local back = (l or 0) - early
+    if TG.NextOf(o, slot) == id then
+        if back > 0 then return Tr("Next in %s"):format(TG.Mmss(back)), "next" end
+        return Tr("Next"), "next"
+    end
+    if back > 0 then
+        if short then return TG.Mmss(back), "cool" end
+        return Tr("Back in %s"):format(TG.Mmss(back)), "cool"
+    end
+    if TG.IsUse(id) then return Tr(short and "Ready" or "In bags, ready"), "ready" end
+    return Tr(short and "Passive" or "In bags"), "dim"
 end
 
 -- Clicks
@@ -595,31 +1016,35 @@ function TG.NoteFor(g, id)
     for _, s in ipairs(TG.SLOTS) do
         if TG.queue[s] == id then return Tr("Queued for %s"):format(Tr(TG.WORD[s])), TG.QUEUED end
     end
-    if RS(g, "auto") ~= true or TG.Driver() ~= g then return nil end
-    local listed = false
-    for _, s in ipairs(TG.SLOTS) do
-        for _, x in ipairs(TG.OrderFor(g, s)) do
-            if x == id then listed = true end
-        end
-    end
-    if not listed then return nil end
+    local slot, i = TG.SeqSlotOf(g, id)
+    local owner = slot and TG.Owners()[slot]
+    if not (owner and owner.group == g) then return nil end
+    local e = TG.Conf(g).seq[slot][i]
+    if not (TG.IsUse(id) and (e.on == "early" or e.on == "ready")) then return nil end
     local left, _, d = TG.Left(id)
     if left == nil or left <= 0 then return nil end
-    local readyAt = RS(g, "readyAt") or 30
-    if Ready(left, d, readyAt) then
+    local n = (e.on == "early") and (e.n or TG.EARLY) or 0
+    if Ready(left, d, n) then
         if InCombatLockdown() then return Tr("After combat"), TG.GREEN end
         return Tr("Swaps in now"), TG.GREEN
     end
-    return Tr("Back in %s"):format(TG.Mmss(left - readyAt)), nil
+    return Tr("Back in %s"):format(TG.Mmss(left - n)), nil
 end
 
--- Under a worn slot: its passive is in the bank while its use trinket waits.
+-- Under a worn slot: its use trinket cools down, nothing else can go on, and its Any time trinket is in the bank.
 function TG.SlotNote(g, slot)
-    if RS(g, "auto") ~= true or TG.Driver() ~= g then return nil end
-    local cur, fb = TG.Worn(slot), TG.Conf(g).fallback[slot]
-    if not (cur and fb and fb ~= cur and TG.IsUse(cur)) then return nil end
+    local owner = TG.Owners()[slot]
+    if not (owner and owner.group == g) then return nil end
+    local cur = TG.Worn(slot)
+    if not (cur and TG.IsUse(cur)) then return nil end
     local l = TG.Left(cur, slot)
-    if l and l > (RS(g, "readyAt") or 30) and TG.Where(fb) == "away" then return Tr("Passive not in bags"), TG.RED end
+    if not (l and l > 0) then return nil end
+    local away = false
+    for _, e in ipairs(TG.Conf(g).seq[slot]) do
+        if e.id ~= cur and TG.CanGo(g, slot, e) then return nil end
+        if e.on == "always" and TG.Where(e.id) == "away" then away = true end
+    end
+    if away then return Tr("Passive not in bags"), TG.RED end
     return nil
 end
 
@@ -682,6 +1107,17 @@ function TG.Overlay(v, f, rec)
         ov.note = ov:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         ov.note:SetWordWrap(false)
         ov.note:SetPoint("TOP", ov, "BOTTOM", 0, -2)
+        -- the bag badge: this trinket waits in the bags
+        ov.bagBadge = ov:CreateTexture(nil, "OVERLAY")
+        ov.bagBadge:SetTexture("Interface\\Buttons\\Button-Backpack-Up")
+        ov.bagBadge:Hide()
+        -- the next one's yellow edge: four strips laid on the icon's own edge
+        ov.mark = {}
+        for k = 1, 4 do
+            local t = ov:CreateTexture(nil, "OVERLAY")
+            t:SetColorTexture(TG.QUEUED[1], TG.QUEUED[2], TG.QUEUED[3], 1)
+            ov.mark[k] = t
+        end
         ov:SetScript("OnEnter", Tooltip)
         ov:SetScript("OnLeave", function() GameTooltip:Hide() end)
         ov:SetScript("OnClick", TG.ClickBag)
@@ -693,6 +1129,17 @@ function TG.Overlay(v, f, rec)
     ov:SetAllPoints(f)
     ov:SetFrameLevel(f:GetFrameLevel() + 30)
     ov.band:SetHeight(Snap(math.max(9, (f:GetHeight() or 28) * 0.28), v.group))
+    local bb = Snap(math.max(8, (f:GetWidth() or 28) * 0.42), v.group)
+    ov.bagBadge:SetSize(bb, bb)
+    ov.bagBadge:ClearAllPoints()
+    ov.bagBadge:SetPoint("TOPLEFT", ov, "TOPLEFT", Snap(1, v.group), -Snap(1, v.group))
+    local th = Snap(2, v.group)
+    local m1, m2, m3, m4 = ov.mark[1], ov.mark[2], ov.mark[3], ov.mark[4]
+    for _, t in ipairs(ov.mark) do t:ClearAllPoints() end
+    m1:SetPoint("TOPLEFT"); m1:SetPoint("TOPRIGHT"); m1:SetHeight(th)
+    m2:SetPoint("BOTTOMLEFT"); m2:SetPoint("BOTTOMRIGHT"); m2:SetHeight(th)
+    m3:SetPoint("TOPLEFT"); m3:SetPoint("BOTTOMLEFT"); m3:SetWidth(th)
+    m4:SetPoint("TOPRIGHT"); m4:SetPoint("BOTTOMRIGHT"); m4:SetWidth(th)
     ov:Show()
     return ov
 end
@@ -710,8 +1157,11 @@ local function PaintOverlay(v, ov, rec)
     local queued = not slot and (TG.queue.slot13 == id or TG.queue.slot14 == id)
     ov.band:SetShown(queued)
     ov.word:SetShown(queued)
+    ov.bagBadge:SetShown(slot == nil and R(g, "bagBadge") == true and TG.Where(id) == "bag")
+    local marked = v.marks ~= nil and v.marks[rec.id] == true
+    for _, t in ipairs(ov.mark) do t:SetShown(marked) end
     local text, col
-    if R(g, "notes") == true then
+    if R(g, "notes") == true and TG.Style(g) == "bags" then
         if slot then text, col = TG.SlotNote(g, slot) else text, col = TG.NoteFor(g, id) end
     end
     col = col or TG.NOTE
@@ -747,6 +1197,40 @@ function TG.BagSpot(v, n)
     return x + Snap(ox, g), y - Snap(oy, g), across, bsz, gap
 end
 
+-- The slot a bag trinket swaps into: the slot whose sequence holds it, else the one that would take it first.
+function TG.BagSlot(g, id)
+    return TG.SlotFor(g, id)
+end
+
+-- Over its slot: each bag trinket centred over the slot it swaps into (beside it, on the left, while the slots go
+-- down), the next one for that slot further out, a note's line kept free under each; then the X / Y offset.
+function TG.SlotSpots(v, bag, worn)
+    local g = v.group
+    local E = Engine()
+    local size, gap = Snap(R(g, "size") or 36, g), Snap(R(g, "spacing") or 4, g)
+    local bsz = Snap(R(g, "bagSize") or 28, g)
+    local down = R(g, "dir") == "down"
+    local noteH = R(g, "notes") == true and Snap(14, g) or 0
+    local ox = Snap(v.dragX or (R(g, "bagOffX") or 0), g)
+    local oy = Snap(v.dragY or (R(g, "bagOffY") or 0), g)
+    local function Mid(a, b) return (E and E.FloorPx) and E.FloorPx((a - b) / 2, g) or math.floor((a - b) / 2) end
+    local at, count, out = {}, {}, {}
+    for i, s in ipairs(worn) do at[s] = i end
+    for k, rec in ipairs(bag) do
+        local i = at[TG.BagSlot(g, rec.driver.itemID)] or 1
+        count[i] = (count[i] or 0) + 1
+        local n, base = count[i], (i - 1) * (size + gap)
+        local x, y
+        if down then
+            x, y = -n * (bsz + gap), base + Mid(size, bsz)
+        else
+            x, y = base + Mid(size, bsz), -n * (bsz + gap + noteH)
+        end
+        out[k] = { x = x + ox, y = y - oy }
+    end
+    return out
+end
+
 -- Places a group's icons where they belong when what shows changed; repaints the overlays every time. Returns
 -- whether a note counts down.
 function TG.Draw(v)
@@ -757,11 +1241,22 @@ function TG.Draw(v)
     local size, gap = Snap(R(g, "size") or 36, g), Snap(R(g, "spacing") or 4, g)
     local down = R(g, "dir") == "down"
     local worn = TG.WornList(g)
-    local bag = TG.BagList(g, v.edit)
+    local style = TG.Style(g)
+    local places = style ~= "bags" and TG.StylePlaces(v, worn, size, gap) or nil
+    local bag = places and {} or TG.BagList(g, v.edit)
     local bx, by, across, bsz, bgap = TG.BagSpot(v, #bag)
-    local parts = { tostring(v.edit), size, gap, tostring(down), bx, by, tostring(across) }
+    local spots = R(g, "bagPlace") == "slot" and TG.SlotSpots(v, bag, worn) or nil
+    local parts = { tostring(v.edit), size, gap, tostring(down), bx, by, tostring(across), style }
     for _, s in ipairs(worn) do parts[#parts + 1] = s end
-    for _, rec in ipairs(bag) do parts[#parts + 1] = rec.id end
+    for i, rec in ipairs(bag) do
+        parts[#parts + 1] = rec.id
+        if spots then parts[#parts + 1] = spots[i].x .. ":" .. spots[i].y end
+    end
+    v.marks = {}
+    for _, p in ipairs(places or {}) do
+        parts[#parts + 1] = p.rec.id .. "@" .. p.x .. ":" .. p.y .. ":" .. p.z
+        if p.next then v.marks[p.rec.id] = true end
+    end
     local sig = table.concat(parts, ",")
     if sig ~= v.sig then
         v.sig = sig
@@ -777,9 +1272,19 @@ function TG.Draw(v)
         end
         for i, rec in ipairs(bag) do
             local step = (i - 1) * (bsz + bgap)
-            local f = E.PlaceKindIcon(rec, gf, across and (bx + step) or bx, across and by or (by + step), bsz, bsz)
+            local x, y = across and (bx + step) or bx, across and by or (by + step)
+            if spots then x, y = spots[i].x, spots[i].y end
+            local f = E.PlaceKindIcon(rec, gf, x, y, bsz, bsz)
             v.frames[rec.id] = f
             on[rec.id] = true
+        end
+        for _, p in ipairs(places or {}) do
+            local f = E.PlaceKindIcon(p.rec, gf, p.x, p.y, p.z, p.z)
+            -- a corner icon sits over its slot's icon
+            local slotF = v.frames[m.slot13 and m.slot13.id or 0] or v.frames[m.slot14 and m.slot14.id or 0]
+            if f and slotF and style == "corner" then f:SetFrameLevel(slotF:GetFrameLevel() + 8) end
+            v.frames[p.rec.id] = f
+            on[p.rec.id] = true
         end
         for _, rec in ipairs(Store().IconsOf(g)) do
             if not on[rec.id] then
@@ -790,7 +1295,13 @@ function TG.Draw(v)
         for id, ov in pairs(v.ov) do
             if not v.frames[id] then ov:Hide() end
         end
-        TG.Grip(v, bx, by, across, bsz, #bag)
+        if places then
+            TG.Grip(v, 0, 0, true, bsz, 0)
+        elseif spots and spots[1] then
+            TG.Grip(v, spots[1].x, spots[1].y, true, bsz, #bag)
+        else
+            TG.Grip(v, bx, by, across, bsz, #bag)
+        end
     end
     local ticking = false
     for _, rec in ipairs(Store().IconsOf(g)) do
@@ -801,6 +1312,77 @@ function TG.Draw(v)
         end
     end
     return ticking
+end
+
+-- How each slot's sequence shows: "bags" (the slots and the bag row), "corner" (the next one small in a corner of its
+-- slot) or "row" (the rest of the sequence in a line from its slot).
+function TG.Style(g)
+    local s = R(g, "style")
+    return (s == "corner" or s == "row") and s or "bags"
+end
+
+-- The way a slot's row grows: away from the other slot (one slot alone: right, or down when the slots go down), or
+-- down / up (right / left when the slots go down). A pick for the other direction reads as away.
+function TG.RowStep(g, i, n)
+    local d, down = R(g, "rowDir") or "out", R(g, "dir") == "down"
+    if not down then
+        if d == "down" then return 0, 1 end
+        if d == "up" then return 0, -1 end
+        if n == 1 then return 1, 0 end
+        return (i == 1) and -1 or 1, 0
+    end
+    if d == "right" then return 1, 0 end
+    if d == "left" then return -1, 0 end
+    if n == 1 then return 0, 1 end
+    return 0, (i == 1) and -1 or 1
+end
+
+-- The corner and row styles' icons, from the worn box's top-left (y down): { rec, x, y, z, next } each, on whole units.
+function TG.StylePlaces(v, worn, size, gap)
+    local g = v.group
+    local style = TG.Style(g)
+    local m = TG.Members(g)
+    local down = R(g, "dir") == "down"
+    local out = {}
+    for i, slot in ipairs(worn) do
+        local step = (i - 1) * (size + gap)
+        local sx, sy = down and 0 or step, down and step or 0
+        local nxt = TG.NextOf(g, slot)
+        if style == "corner" then
+            local rec = nxt and m.items[nxt]
+            if rec then
+                local z = Snap(size * (R(g, "cornerSize") or 40) / 100, g)
+                local o = Snap(z * 0.2, g)
+                local at = R(g, "cornerAt") or "tr"
+                local right, bottom = at == "tr" or at == "br", at == "br" or at == "bl"
+                out[#out + 1] = { rec = rec, x = right and (sx + size - z + o) or (sx - o),
+                    y = bottom and (sy + size - z + o) or (sy - o), z = z, next = false }
+            end
+        else
+            local cur, other = TG.Worn(slot), TG.Worn(TG.OTHER[slot])
+            local list = {}
+            local most = ({ next1 = 1, next2 = 2 })[R(g, "rowShow") or "all"] or TG.SEQ_MAX
+            for _, e in ipairs(TG.Seq(g, slot)) do
+                local rec = m.items[e.id]
+                if rec and e.id ~= cur and e.id ~= other and TG.InBags(e.id) and #list < most
+                    and (R(g, "rowPassive") ~= false or TG.UseOf(e.id) ~= false) then
+                    list[#list + 1] = rec
+                end
+            end
+            local r = Snap(size * (R(g, "rowSize") or 70) / 100, g)
+            local mid = Snap((size - r) / 2, g)
+            local dx, dy = TG.RowStep(g, i, #worn)
+            for k, rec in ipairs(list) do
+                local x, y
+                if dx == 1 then x, y = sx + size + gap + (k - 1) * (r + gap), sy + mid
+                elseif dx == -1 then x, y = sx - k * (r + gap), sy + mid
+                elseif dy == 1 then x, y = sx + mid, sy + size + gap + (k - 1) * (r + gap)
+                else x, y = sx + mid, sy - k * (r + gap) end
+                out[#out + 1] = { rec = rec, x = x, y = y, z = r, next = R(g, "rowMark") ~= false and rec.driver.itemID == nxt }
+            end
+        end
+    end
+    return out
 end
 
 -- With the window open, a grip at the bag row's start drags the whole row; it lets go on whole units.
@@ -893,6 +1475,7 @@ function TG.Repaint()
         for _, v in pairs(TG.views) do
             if TG.Draw(v) then ticking = true end
         end
+        for _, rec in pairs(TG.smart) do TG.SmartFace(rec) end
         TG.Tick(ticking)
         TG.SyncCatchers()
     end)
@@ -938,6 +1521,7 @@ function TG.SyncCatchers()
         return
     end
     TG.catchersStale = nil
+    TG.SyncSmartCatchers()
     for gid, v in pairs(TG.views) do
         if not v.edit then
             for _, slot in ipairs(TG.WornList(v.group)) do TG.Catcher(gid, slot) end
@@ -967,11 +1551,260 @@ function TG.SyncCatchers()
     end
 end
 
--- Events, only while a group is drawn
+-- Smart Trinket: one item icon of a slot's first use trinket that swaps that slot for you
+
+-- Its face: the first use trinket of its sequence, else its first trinket, else what it showed.
+function TG.SmartMain(rec)
+    local sm = rec.smart
+    if not sm then return rec.driver and rec.driver.itemID end
+    local seq = TG.SmartSeq(rec)
+    for _, e in ipairs(seq) do
+        if TG.UseOf(e.id) ~= false then return e.id end
+    end
+    return (seq[1] and seq[1].id) or (rec.driver and rec.driver.itemID)
+end
+
+-- Every Smart Trinket the factory draws now (asked after each rebuild); events run while one or a group is drawn.
+function TG.ScanSmart()
+    local F, S = NS.Factory, Store()
+    local found = {}
+    if F and F.frames and S then
+        for id in pairs(F.frames) do
+            local rec = S.Get(id)
+            if rec and rec.kind == "item" and type(rec.smart) == "table" then found[id] = rec end
+        end
+    end
+    TG.smart = found
+    local E = Engine()
+    TG.smartEdit = (E and E.IsEditMode and E.IsEditMode()) == true
+    local any = next(TG.views) ~= nil or next(found) ~= nil
+    if any and TG.On() then
+        if not TG.scanned then TG.ScanBags() end
+        TG.Arm(true)
+        TG.WatchWhile()
+        TG.SyncKeys()
+        TG.Repaint()
+        TG.Kick()
+    elseif not next(TG.views) then
+        TG.Arm(false)
+        for id, face in pairs(TG.face) do
+            if not found[id] then face:Hide() end
+        end
+        TG.SyncCatchers()
+    end
+end
+
+-- Face A: the icon is always the slot's use trinket; while another trinket is worn its picture sits in the corner,
+-- and when the use trinket goes back on the face flips once.
+function TG.SmartFace(rec)
+    local f = NS.Factory and NS.Factory.frames[rec.id]
+    if not f then return end
+    local face = TG.face[rec.id]
+    if not face then
+        face = CreateFrame("Frame", nil, f)
+        face.edge = face:CreateTexture(nil, "OVERLAY", nil, 1)
+        face.edge:SetColorTexture(0.05, 0.07, 0.12, 1)
+        face.corner = face:CreateTexture(nil, "OVERLAY", nil, 2)
+        face.corner:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        face.band = face:CreateTexture(nil, "OVERLAY", nil, 3)
+        face.band:SetColorTexture(TG.QUEUED[1], TG.QUEUED[2], TG.QUEUED[3], 0.9)
+        face.band:SetPoint("TOPLEFT")
+        face.band:SetPoint("TOPRIGHT")
+        face.word = face:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        face.word:SetFont(STANDARD_TEXT_FONT, 8, "")
+        face.word:SetTextColor(0.1, 0.08, 0.02)
+        face.word:SetPoint("CENTER", face.band, "CENTER", 0, 0)
+        face.word:SetText(Tr("QUEUED"))
+        face.note = face:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        face.note:SetWordWrap(false)
+        face.note:SetPoint("TOP", face, "BOTTOM", 0, -2)
+        -- a small bag in the corner while the use trinket waits in the bags
+        face.bag = face:CreateTexture(nil, "OVERLAY", nil, 2)
+        face.bag:SetTexture("Interface\\Buttons\\Button-Backpack-Up")
+        face.flip = face:CreateTexture(nil, "OVERLAY", nil, 4)
+        face.flip:SetAllPoints(face)
+        face.flip:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        face.flip:Hide()
+        face.anim = face.flip:CreateAnimationGroup()
+        local sc = face.anim:CreateAnimation("Scale")
+        sc:SetScaleFrom(0.05, 1)
+        sc:SetScaleTo(1, 1)
+        sc:SetDuration(0.3)
+        face.anim:SetScript("OnFinished", function() face.flip:Hide() end)
+        TG.face[rec.id] = face
+    end
+    if face:GetParent() ~= f then face:SetParent(f) end
+    face:ClearAllPoints()
+    face:SetAllPoints(f)
+    face:SetFrameLevel(f:GetFrameLevel() + 30)
+    local sm = rec.smart
+    local slot, main = sm.slot, TG.SmartMain(rec)
+    local worn = TG.Worn(slot)
+    local size = f:GetWidth() or 36
+    local px = (Engine() and Engine().UIPx and Engine().UIPx(rec)) or 1
+    local cs = Snap(math.max(10, size * 0.42), rec)
+    local showCorner = sm.corner ~= false and worn ~= nil and worn ~= main
+    face.edge:ClearAllPoints()
+    face.edge:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", 0, 0)
+    face.edge:SetSize(cs + px, cs + px)
+    face.corner:ClearAllPoints()
+    face.corner:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", 0, 0)
+    face.corner:SetSize(cs, cs)
+    face.edge:SetShown(showCorner)
+    face.corner:SetShown(showCorner)
+    local bs = Snap(math.max(8, size * 0.34), rec)
+    face.bag:ClearAllPoints()
+    face.bag:SetPoint("TOPLEFT", face, "TOPLEFT", px, -px)
+    face.bag:SetSize(bs, bs)
+    face.bag:SetShown(main ~= nil and worn ~= main and TG.Where(main) == "bag")
+    if showCorner then face.corner:SetTexture(GetInventoryItemTexture("player", TG.INV[slot])) end
+    local queued = main ~= nil and TG.queue[slot] == main
+    face.band:SetHeight(Snap(math.max(9, size * 0.26), rec))
+    face.band:SetShown(queued)
+    face.word:SetShown(queued)
+    local text, col
+    if queued then
+        text, col = Tr("Goes on after combat"), TG.QUEUED
+    elseif sm.auto ~= false and worn == main and TG.IsUse(main) then
+        local l = TG.Left(main, slot)
+        if l and l > 0 then
+            local away, other = false, false
+            for _, e in ipairs(TG.SmartSeq(rec)) do
+                if e.id ~= main and TG.CanGo(rec, slot, e) then other = true end
+                if e.on == "always" and TG.Where(e.id) == "away" then away = true end
+            end
+            if away and not other then text, col = Tr("Passive not in bags"), TG.RED end
+        end
+    end
+    col = col or TG.NOTE
+    face.note:SetText(text or "")
+    face.note:SetTextColor(col[1], col[2], col[3])
+    face.note:SetShown(text ~= nil)
+    -- the use trinket just went back on: the face turns over once
+    local was = face._worn
+    face._worn = worn
+    if sm.anim ~= "none" and was ~= nil and was ~= main and worn == main and main then
+        face.flip:SetTexture(TG.Art(main))
+        face.flip:Show()
+        face.anim:Stop()
+        face.anim:Play()
+    end
+    face:Show()
+end
+
+-- A click on a Smart Trinket: its secure button uses what the slot wears; then, when the use trinket is not on, it
+-- goes on (queued in combat).
+function TG.SmartClick(rec)
+    if not (rec and rec.smart) or TG.smartEdit or not TG.On() then return end
+    local slot, main = rec.smart.slot, TG.SmartMain(rec)
+    if not main or TG.Worn(slot) == main then return end
+    if TG.queue[slot] == main then
+        TG.queue[slot] = nil
+    elseif InCombatLockdown() then
+        TG.queue[slot] = main
+    elseif TG.InBags(main) or TG.Worn(TG.OTHER[slot]) == main then
+        TG.Equip(main, slot, true)
+    end
+    TG.Repaint()
+end
+
+function TG.SmartCatcher(id)
+    local c = TG.smartCatch[id]
+    if c then return c end
+    c = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    c:RegisterForClicks("AnyUp", "AnyDown")
+    c:SetAttribute("type", "item")
+    c._tgId = id
+    c:HookScript("PostClick", function(self, _, down)
+        if down then return end
+        TG.SmartClick(TG.smart[self._tgId])
+    end)
+    c:SetScript("OnEnter", function(self)
+        local rec = TG.smart[self._tgId]
+        local main = rec and TG.SmartMain(rec)
+        if not main then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(main)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    c:Hide()
+    TG.smartCatch[id] = c
+    return c
+end
+
+-- Lays each Smart Trinket's secure button over its icon (out of combat only), using its slot.
+function TG.SyncSmartCatchers()
+    for id in pairs(TG.smart) do TG.SmartCatcher(id) end
+    for id, c in pairs(TG.smartCatch) do
+        local rec = TG.smart[id]
+        local f = rec and NS.Factory and NS.Factory.frames[id]
+        local live = f ~= nil and not TG.smartEdit and TG.On() and f:IsShown()
+            and not (NS.Conditions and NS.Conditions.IsInert(rec))
+        local l, bt = live and f:GetLeft(), live and f:GetBottom()
+        if l and bt then
+            local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            c:SetAttribute("item", tostring(TG.INV[rec.smart.slot]))
+            c:SetFrameStrata(f:GetFrameStrata())
+            c:SetFrameLevel(f:GetFrameLevel() + 40)
+            c:ClearAllPoints()
+            c:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l * k, bt * k)
+            c:SetSize(f:GetWidth() * k, f:GetHeight() * k)
+            c:Show()
+        else
+            c:Hide()
+        end
+    end
+end
+
+-- A new Smart Trinket starts with an empty sequence: the player picks its trinkets on its Swapping tab. Until then
+-- it shows what Slot 1 wears.
+function TG.NewSmart(dest, layoutId)
+    if not TG.scanned then TG.ScanBags() end
+    local w = TG.Worn("slot13")
+    local rec = Store().NewIcon("item", { itemID = w }, dest, layoutId, Tr("Smart Trinket"))
+    if not rec then return nil end
+    rec.smart = { slot = "slot13", seq = {}, auto = true, corner = true, anim = "flip" }
+    Changed()
+    return rec
+end
+
+-- The icon follows its sequence's first use trinket.
+function TG.SmartChanged(rec)
+    local main = TG.SmartMain(rec)
+    if main and rec.driver.itemID ~= main then
+        rec.driver.itemID = main
+        rec.driver.itemIDs = nil
+        rec.name = TG.Name(main)
+        Store().Dirty("tree")
+    end
+    Changed()
+end
+
+function TG.SmartSet(rec, field, value)
+    rec.smart[field] = value
+    TG.SmartChanged(rec)
+    TG.Kick()
+end
+
+-- A typed item ID joins the sequence. Returns "added", "already", "full", "notTrinket" or "bad".
+function TG.SmartAdd(rec, text)
+    local id = tonumber(text and tostring(text):match("^%s*(%d+)%s*$"))
+    if not id or id <= 0 then return "bad" end
+    local _, _, _, loc = C_Item.GetItemInfoInstant(id)
+    if loc == nil then
+        TG.Ask(id)
+        return "bad", id
+    end
+    if loc ~= "INVTYPE_TRINKET" then return "notTrinket", id end
+    return TG.SeqAdd(rec, rec.smart.slot, id), id
+end
+
+-- Events, only while a group or a Smart Trinket is drawn
 
 TG.frame = CreateFrame("Frame")
 TG.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_REGEN_DISABLED",
-    "PLAYER_REGEN_ENABLED" }
+    "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
 
 function TG.Arm(on)
     if on == TG.armed then return end
@@ -982,16 +1815,26 @@ function TG.Arm(on)
     if not on then
         TG.Tick(false)
         if NS.Conditions and NS.Conditions.Watch then NS.Conditions.Watch("TrinketGroup", nil) end
+        TG.SyncKeys()
     end
 end
 
--- The conditions the drawn groups' Wear While rules name, watched through the conditions module.
+-- The conditions the drawn sequences' While entries name, watched through the conditions module.
 function TG.WatchWhile()
     local C = NS.Conditions
     if not (C and C.Watch) then return end
     local keys = {}
     for _, v in pairs(TG.views) do
-        for _, r in ipairs(TG.Conf(v.group).whileRules) do keys[r.when] = true end
+        for _, slot in ipairs(TG.SLOTS) do
+            for _, e in ipairs(TG.Conf(v.group).seq[slot]) do
+                if e.on == "while" and e.w then keys[e.w] = true end
+            end
+        end
+    end
+    for _, rec in pairs(TG.smart) do
+        for _, e in ipairs(TG.SmartSeq(rec)) do
+            if e.on == "while" and e.w then keys[e.w] = true end
+        end
     end
     C.Watch("TrinketGroup", next(keys) and keys or nil, TG.Kick)
 end
@@ -999,21 +1842,27 @@ end
 TG.frame:SetScript("OnEvent", function(_, event, a1)
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         if a1 ~= 13 and a1 ~= 14 then return end
+        TG.wornAt[a1 == 13 and "slot13" or "slot14"] = GetTime()
         TG.pending = nil
         TG.ScanBags()
+        TG.Kick()
+    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
+        -- an "In this place" entry may hold now
         TG.Kick()
     elseif event == "BAG_UPDATE_DELAYED" then
         TG.ScanBags()
         TG.Kick()
     elseif event == "BAG_UPDATE_COOLDOWN" then
-        TG.Repaint()
+        -- a trinket was just used: its Stays time starts now
+        TG.Kick()
     elseif event == "PLAYER_REGEN_DISABLED" then
         TG.SyncCatchers()
         TG.Repaint()
     elseif event == "PLAYER_REGEN_ENABLED" then
         for _, s in ipairs(TG.SLOTS) do
-            if TG.hold[s] and not TG.IsUse(TG.hold[s]) then TG.hold[s] = nil end
+            if TG.hold[s] and not TG.IsUse(TG.hold[s].id) then TG.hold[s] = nil end
         end
+        if TG.keysPending then TG.SyncKeys() end
         TG.Kick()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         TG.spellOf[a1] = nil
@@ -1042,6 +1891,7 @@ function TG.Place(group, gf, editMode)
     gf:SetSize(TG.FrameSize(group))
     TG.Arm(true)
     TG.WatchWhile()
+    TG.SyncKeys()
     TG.Draw(v)
     TG.Repaint()
     TG.Kick()
@@ -1056,8 +1906,15 @@ function TG.Release(group)
         TG.views[group.id] = nil
     end
     TG.SyncCatchers()
-    if next(TG.views) == nil then TG.Arm(false) else TG.WatchWhile() end
+    if next(TG.views) == nil and next(TG.smart) == nil then
+        TG.Arm(false)
+    else
+        TG.WatchWhile()
+        TG.SyncKeys()
+    end
 end
+
+if NS.Events and NS.Events.OnMessage then NS.Events.OnMessage("AD_VISIBILITY", "TrinketGroup", TG.ScanSmart) end
 
 if NS.LayoutEngine and NS.LayoutEngine.RegisterGroupKind then
     NS.LayoutEngine.RegisterGroupKind("trinket", { place = TG.Place, release = TG.Release })

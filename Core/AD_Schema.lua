@@ -3243,9 +3243,10 @@ Schema.iconGroup = {
         bagShow = { d = "always", t = "enum", values = { "always", "cd", "ready", "never" },
             labels = { always = "Always", cd = "While on cooldown", ready = "While ready", never = "Never" },
             label = "Bag trinkets", desc = "When the trinkets you track show while they are in your bags." },
-        bagPlace = { d = "above", t = "enum", values = { "above", "below", "left", "right" },
-            labels = { above = "Above the slots", below = "Below the slots", left = "Left of the slots",
-                right = "Right of the slots" }, label = "Bag trinkets sit" },
+        bagPlace = { d = "above", t = "enum", values = { "slot", "above", "below", "left", "right" },
+            labels = { slot = "Over its slot", above = "Above the slots", below = "Below the slots",
+                left = "Left of the slots", right = "Right of the slots" }, label = "Bag trinkets sit",
+            desc = "Over its slot: each one over the slot it swaps into (beside it while the slots go down)." },
         dir = { d = "across", t = "enum", values = { "across", "down" },
             labels = { across = "Across", down = "Down" }, label = "Direction" },
         bagOffX = { d = 0, t = "int", min = -200, max = 200, label = "Bag trinkets offset X" },
@@ -3256,19 +3257,35 @@ Schema.iconGroup = {
         slotBadge = { d = true, t = "bool", label = "Slot numbers", desc = "A small 1 or 2 on the worn slots." },
         notes = { d = true, t = "bool", label = "Notes under the icons",
             desc = "What happens next: Queued for Slot 1, Back in 5:30, Swaps in now." },
+        -- how each slot's sequence shows on screen (the Display tab)
+        style = { d = "bags", t = "enum", values = { "bags", "corner", "row" },
+            labels = { bags = "Slots and bag row", corner = "Next in the corner", row = "Sequence row" }, label = "Style" },
+        cornerAt = { d = "tr", t = "enum", values = { "tr", "tl", "br", "bl" },
+            labels = { tr = "Top right", tl = "Top left", br = "Bottom right", bl = "Bottom left" }, label = "Corner" },
+        cornerSize = { d = 40, t = "enum", values = { 30, 40, 50 }, labels = { [30] = "30 %", [40] = "40 %", [50] = "50 %" },
+            label = "Size", desc = "Of the slot's icon." },
+        rowDir = { d = "out", t = "enum", values = { "out", "down", "up", "right", "left" },
+            labels = { out = "Outward", down = "Down", up = "Up", right = "To the right", left = "To the left" }, label = "Grows" },
+        rowShow = { d = "all", t = "enum", values = { "all", "next2", "next1" },
+            labels = { all = "The whole sequence", next2 = "The next two", next1 = "The next one" }, label = "Shows" },
+        rowSize = { d = 70, t = "enum", values = { 60, 70, 80 }, labels = { [60] = "60 %", [70] = "70 %", [80] = "80 %" },
+            label = "Size of the rest", desc = "Of the slot's icon." },
+        rowPassive = { d = true, t = "bool", label = "Passive ones", desc = "The sequence's passive trinkets show in the row too." },
+        rowMark = { d = true, t = "bool", label = "Mark the next one", desc = "A yellow edge on the trinket that goes on next." },
+        bagBadge = { d = false, t = "bool", label = "Bag badge", desc = "A small bag on each trinket waiting in your bags." },
     } },
     trinketSwap = { kinds = { trinket = true }, fields = {
-        auto = { d = false, t = "bool", label = "Swap trinkets on their own",
+        auto = { d = false, t = "bool", label = "Swap trinkets on their own", hidden = true,
             desc = "Out of combat only: the game allows no trinket swap in combat." },
         readyAt = { d = 30, t = "enum", values = { 0, 15, 30, 60 },
             labels = { [0] = "No time left", [15] = "15 s or less left", [30] = "30 s or less left",
                 [60] = "60 s or less left" },
-            label = "Counts as ready with", dep = { field = "auto" },
+            label = "Counts as ready with", dep = { field = "auto" }, hidden = true,
             desc = "Putting a use trinket on locks it for 30 s, so one that is nearly ready loses nothing." },
-        waitBuff = { d = true, t = "bool", label = "Wait for its buff to end", dep = { field = "auto" },
+        waitBuff = { d = true, t = "bool", label = "Wait for its buff to end", dep = { field = "auto" }, hidden = true,
             desc = "A trinket you just used stays on until its buff is gone." },
-        notDead = { d = true, t = "bool", label = "Not while dead", dep = { field = "auto" } },
-        notCasting = { d = true, t = "bool", label = "Not while casting", dep = { field = "auto" } },
+        notDead = { d = true, t = "bool", label = "Not while dead", dep = { field = "auto" }, hidden = true },
+        notCasting = { d = true, t = "bool", label = "Not while casting", dep = { field = "auto" }, hidden = true },
     } },
     look = { push = true, inherit = true, kinds = { cooldown = true, aura = true, reminder = true, bar = true, trinket = true }, fields = {
         showBorder = { d = false, t = "bool", label = "Container border" },
@@ -4275,9 +4292,14 @@ Schema.bar = {
     -- An aura stack bar: one bar or segments, each segment its own fill the game
     -- lights from its stack window (Bars.AuraSegmented), never a count read.
     stacklook = { push = true, inherit = true, kinds = { timer = true, aura = true }, modes = { stack = true }, fields = {
-        style = { inherit = false, d = "bar", t = "enum", values = { "bar", "pips", "icons", "segmented" },
-            labels = { bar = "Bar", pips = "Pips (one per stack)", icons = "Icons (one per stack)",
-                segmented = "Segmented bar" }, label = "Style" },
+        -- Banded (aura bars): one bar, each stack's stretch keeps its stack colour.
+        -- Bar on an aura bar stores scPosition false, so an inherited "keep" never wins.
+        style = { inherit = false, d = "bar", t = "enum", values = { "bar", "banded", "pips", "icons", "segmented" },
+            labels = { bar = "Bar", banded = "Banded bar", pips = "Pips (one per stack)", icons = "Icons (one per stack)",
+                segmented = "Segmented bar" }, label = "Style",
+            onSet = function(rec, v)
+                if rec.barKind == "aura" and v == "bar" then NS.Store.SetOverride(rec, "stackcolors", "scPosition", false) end
+            end },
         cellShape = { d = "square", t = "enum", values = { "square", "circle", "diamond" }, label = "Shape",
             dep = { field = "style", anyOf = { pips = true, icons = true } } },
         cellWidth = { d = 28, t = "int", min = 4, max = 128, label = "Cell width",
@@ -4692,7 +4714,8 @@ Schema.bar = {
     stackcolors = { push = true, kinds = { aura = true, resource = true, timer = true, totembar = true }, modes = { stack = true }, fields = {
         -- On: each cell keeps its band's colour by position. Off (default): the
         -- whole fill takes a band's colour once the count reaches it.
-        scPosition = { d = false, t = "bool", kinds = { aura = true }, appWindow = true,
+        -- Style > Banded bar since 3.4.3 (Store.FoldBanded); still read, no row
+        scPosition = { hidden = true, d = false, t = "bool", kinds = { aura = true }, appWindow = true,
             label = "Keep each stack's own color (segmented)" },
         scEnabled = { d = false, t = "bool", label = "Color by stack count" },
         -- Colour 1 is the fill colour; each extra colour takes over from a
@@ -5635,13 +5658,15 @@ function Schema.NumberBarGlows()
 end
 Schema.NumberBarGlows()
 
--- An aura stack bar takes Bar or Segmented: pips and icons need a count it
--- cannot read, and segments need the stack window (not on 12.1.0).
+-- An aura stack bar takes Bar, Banded or Segmented: pips and icons need a count
+-- it cannot read; banded and segments need the stack window (not on 12.1.0,
+-- where every stack bar is banded already). Banded is an aura bar's only.
 do
     local st = Schema.bar.stacklook.fields.style
     st.valueIf = {
         pips = function(r) return r == nil or r.barKind ~= "aura" end,
         icons = function(r) return r == nil or r.barKind ~= "aura" end,
+        banded = function(r) return r == nil or (r.barKind == "aura" and NS.AuraAppWindow == true) end,
         segmented = function(r) return r == nil or r.barKind ~= "aura" or NS.AuraAppWindow == true end,
     }
 end

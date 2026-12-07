@@ -4123,8 +4123,9 @@ Schema.bar = {
             kindModes = { cooldown = { duration = true } }, label = "Empty fill when idle",
             dep = { field = "fillMode", notValue = "solid" } },
         -- Main-hand swing bars: the off-hand's swing as a second track on the
-        -- same bar (Bars\AD_SwingOffhand.lua). Hidden: Tracking draws its switch.
-        swingOffhand      = { d = false, t = "bool", inherit = false, hidden = true, kinds = { swing = true },
+        -- same bar (Bars\AD_SwingOffhand.lua). Hidden: Tracking draws its switch,
+        -- each bar's own (noDefault), so the Defaults page shows the off-hand's look.
+        swingOffhand      = { d = false, t = "bool", inherit = false, hidden = true, noDefault = true, kinds = { swing = true },
             label = "Show the off-hand on this bar" },
         swingOffhandStyle = { d = "thin", t = "enum", values = { "thin", "thick", "half", "mark" },
             labels = { thin = "Thin line", thick = "Thick line", half = "Half of the bar", mark = "Moving mark" },
@@ -4157,7 +4158,7 @@ Schema.bar = {
         -- fills only while the player stands still (Bars\AD_SwingWindup.lua).
         -- Hidden: Tracking draws its switch beside Swing type. On by default:
         -- a ranged bar without it shows a shot that is not coming yet.
-        swingWindup = { d = true, t = "bool", inherit = false, hidden = true, kinds = { swing = true },
+        swingWindup = { d = true, t = "bool", inherit = false, hidden = true, noDefault = true, kinds = { swing = true },
             label = "Show the Auto Shot windup" },
         swingWindupColor = { d = { 0.95, 0.79, 0.3, 1 }, t = "color", alpha = true, kinds = { swing = true },
             dep = { field = "swingWindup" }, label = "Windup color",
@@ -5189,8 +5190,9 @@ Schema.bar = {
             labels = { BLEND = "Normal", ADD = "Glow (no black background)" }, label = "Picture blend",
             desc = "Glow adds the picture's light to what is behind it: black turns see-through. Picking art made for it sets it." },
         desat = { d = false, t = "bool", label = "Grey out the picture" },
-        -- drawn on Tracking, How it shows, with what a fill follows
-        mode = { d = "show", t = "enum", values = { "show", "fill", "ring" },
+        -- drawn on Tracking, How it shows, with what a fill follows: each
+        -- texture's own (noDefault), so the Defaults page shows every way's look
+        mode = { noDefault = true, d = "show", t = "enum", values = { "show", "fill", "ring" },
             labels = { show = "The whole picture", fill = "A fill, like a bar", ring = "A ring, like a cooldown" },
             label = "Shows as" },
         -- what a fill or a ring runs by: the time (every timed source) or an

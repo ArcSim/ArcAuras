@@ -222,9 +222,10 @@ local function Build(pg, m)
             return IsOn() and CurTab() == name and ((not extra) or extra() == true)
         end
     end
-    -- the search finds a row on any tab: its jump opens that tab first
+    -- the search finds a row on any tab: its jump opens that tab first. A row
+    -- that waits on another setting here is found too (base is not its search gate)
     local function Stamp(row, field, t, tab, base)
-        MOD.Stamp(row, m, field, t, base)
+        MOD.Stamp(row, m, field, t)
         row._adMeta.reveal = function() UI.tab = tab end
         return row
     end

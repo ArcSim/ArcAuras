@@ -1,5 +1,22 @@
 # Arc Auras
 
+## 3.4.4
+
+Trinkets that go on by place, a faster settings search that finds everything and new group pictures in the Add window.
+
+### New Features
+
+- **Trinket places** - A trinket can go on only in a raid, dungeon, battleground, arena or boss fight, or only in the dungeons, raids and places you pick.
+- **Trinket copies** - Copy a trinket's card to give the same trinket other rules and another spot in its slot's list.
+- **Swapping tab on slot icons** - A Smart Trinket Group's slot and bag trinket icons have a Swapping tab with their slot's list.
+
+### Improvements
+
+- **Settings search** - Typing no longer drops your frame rate, and it finds every option, even for things you have not made yet.
+- **Add window** - Group cards show what each group holds, such as rows of bars for Bar Groups and trinkets for the Smart Trinket Group.
+- **Smart Trinket names** - Trinket Group is now Smart Trinket Group, and Smart Trinket is now Smart Trinket Icon.
+- **Defaults page** - Shows the looks only some items have, such as rune recharge, the swing bar's off-hand and texture fills.
+
 ## 3.4.3
 
 Smart Trinket, trinket sequences, Banded stack bars and group pets on aura icons.

@@ -57,7 +57,7 @@ function AW.Kinds(sec)
         K("item", Tr("Item"), nil, Tr("Potions, food, gear"), Tr("An item's cooldown and count, by item ID."))
         K("trinket", Tr("Trinket"), nil, Tr("Whatever is in the slot"), Tr("The cooldown of the trinket you wear in a slot."))
         if NS.TrinketGroup and NS.TrinketGroup.On() then
-            K("smarttrinket", Tr("Smart Trinket"), nil, Tr("Swaps for you"), Tr("One icon for a trinket slot: your use trinket, and the passive it wears while that cools down."))
+            K("smarttrinket", Tr("Smart Trinket Icon"), nil, Tr("Swaps for you"), Tr("One icon for a trinket slot: your use trinket, and the passive it wears while that cools down."))
         end
         K("totem", Tr("Totem / Guardian Duration"), Tr("Totem / Guardian"), Tr("Time left on what you drop"), Tr("A totem or guardian in its slot, or one of them by the spell that puts it down."))
         if NS.IsForever == true then K("ammo", Tr("Ammo"), nil, Tr("How much is left"), Tr("Your equipped ammo and its count.")) end
@@ -89,7 +89,7 @@ function AW.Kinds(sec)
         K("aura", Tr("Aura Group"), nil, Tr("Aura icons that pack"), Tr("Aura icons only: they pack together as auras come and go."))
         if NS.BarGroups then K("bar", Tr("Bar Group"), nil, Tr("Bars that pack"), Tr("Your bars in a line: cooldown, timer and swing bars close the gaps as they come and go.")) end
         if NS.AuraBarRows and NS.AuraBarRows.Available() then K("aurabar", Tr("Aura Bar Group"), nil, Tr("Aura bars that pack"), Tr("Aura bars only: they pack together as auras come and go.")) end
-        if NS.TrinketGroup and NS.TrinketGroup.On() then K("trinket", Tr("Trinket Group"), nil, Tr("Swap trinkets in a click"), Tr("Your two trinket slots, plus the bag trinkets you pick with their cooldowns: click one to wear it.")) end
+        if NS.TrinketGroup and NS.TrinketGroup.On() then K("trinket", Tr("Smart Trinket Group"), nil, Tr("Swap trinkets in a click"), Tr("Your two trinket slots, plus the bag trinkets you pick with their cooldowns: click one to wear it.")) end
         if NS.Reminders then K("reminder", Tr("Reminder Group"), nil, Tr("Pulses mid-screen"), Tr("A spot mid-screen where your cooldowns pulse as they come back.")) end
         if Options.MissingBuffsAddRows then K("missing", Tr("Missing Buffs"), nil, Tr("Shows what you forgot"), Tr("Each icon shows only while its buff is missing, in combat too.")) end
         if Options.BarImport then K("frombars", Tr("From my action bars"), Tr("My Action Bars"), Tr("Pick from your bars"), Tr("A new Icon Group: pick its spells and items from your action bars. Out of combat only.")) end
@@ -377,7 +377,7 @@ end
 -- to be known; every one is in both games' files.
 AW.ART = { storm = 132314, shield = 136051, fort = 135987, totem = 136023, stance = 132349, glow = 449490,
     flame = 135813, flask = 134842, medal = 133434, arrow = 132382, sword = 135349, oil = 134727, watch = 134376,
-    question = 134400 }
+    question = 134400, eye = 135440, scarab = 135442 }
 AW.RING = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Rings\\AD_Ring_thin"
 
 -- What a preview draws: pictures, boxes, words, in the frame's own units.
@@ -428,15 +428,50 @@ function AW.PreviewParts(sec, id)
         local PCT = { cooldown = 0.6, aura = 0.35, cdmbar = 0.7, totembar = 0.5, resource = 0.8, enchant = 0.3, timer = 0.45 }
         return Bar(PCT[id] or 0.5)
     elseif sec == "Group" then
+        -- a group of bars: three rows, each its icon then its bar
+        local function BarRows(a, b, d)
+            local out = {}
+            for i, pic in ipairs({ a, b, d }) do
+                local y = 3 + (i - 1) * 9
+                out[#out + 1] = Pic(pic, 3, y, 7, 7)
+                out[#out + 1] = Rect(11, y, 25, 7, track, COL.steel)
+                out[#out + 1] = Rect(12, y + 1, ({ 20, 14, 8 })[i], 5, c)
+            end
+            return out
+        end
+        -- an action bar's buttons sit on its frame: they go on the top layer
+        local function Button(a, x, y)
+            local p = Pic(a, x, y, 10, 10)
+            p.over = true
+            return p
+        end
         if id == "cooldown" then return { Pic("storm", 7, 2, 12, 12), Pic("flame", 20, 2, 12, 12), Pic("totem", 7, 15, 12, 12), Pic("fort", 20, 15, 12, 12) } end
-        if id == "aura" then return { Pic("shield", 3, 10, 10, 10), Pic("fort", 14, 10, 10, 10), Pic("flame", 25, 10, 10, 10) } end
+        if id == "aura" then
+            local out = {}
+            for i, a in ipairs({ "shield", "fort", "flame" }) do
+                local x = 3 + (i - 1) * 11
+                out[#out + 1] = Pic(a, x, 10, 10, 10)
+                out[#out + 1] = Rect(x, 10, 10, 10, nil, c)
+            end
+            return out
+        end
+        if id == "bar" then return BarRows("storm", "flame", "totem") end
+        if id == "aurabar" then return BarRows("shield", "fort", "flame") end
+        if id == "trinket" then return { Pic("eye", 3, 6, 16, 16), Rect(3, 6, 16, 16, nil, c), Pic("scarab", 20, 6, 16, 16), Rect(20, 6, 16, 16, nil, c) } end
         if id == "reminder" then
             return { Pic("watch", 11, 7, 15, 15),
                 { ring = true, x = 4, y = 0, w = 29, h = 29, col = { c[1], c[2], c[3], 0.4 } },
                 { ring = true, x = 8, y = 3, w = 22, h = 22, col = c } }
         end
         if id == "missing" then return { Pic("shield", 3, 10, 10, 10, true), Pic("fort", 14, 10, 10, 10, true), Rect(25, 10, 10, 10, nil, COL.faint) } end
-        if id == "frombars" then return { Pic("storm", 3, 4, 10, 10), Pic("flame", 14, 4, 10, 10), Pic("totem", 25, 4, 10, 10), Rect(3, 19, 33, 6, track, COL.steel) } end
+        if id == "frombars" then
+            return { Rect(2, 3, 35, 24, COL.well, COL.steel), Button("storm", 4, 5), Button("flame", 15, 5), Button("totem", 26, 5),
+                Button("shield", 4, 15), Button("fort", 15, 15), Button("watch", 26, 15) }
+        end
+        if id == "fromcdm" then
+            return { Pic("storm", 3, 3, 10, 10), Pic("flame", 14, 3, 10, 10), Pic("totem", 25, 3, 10, 10),
+                Pic("shield", 3, 17, 8, 8), Rect(12, 17, 24, 8, track, COL.steel), Rect(13, 18, 14, 6, c) }
+        end
         return { Pic("storm", 3, 3, 10, 10), Pic("flame", 14, 3, 10, 10), Pic("shield", 25, 3, 10, 10), Rect(3, 17, 33, 8, track, COL.steel), Rect(4, 18, 19, 6, c) }
     end
     if id == "text" then return { Num("Aa", 8, 5, 18, c) } end

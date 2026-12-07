@@ -164,11 +164,16 @@ function LT.Keys(r, list)
     local C = NS.Conditions
     local out = {}
     if not (r and C and C.VOCAB) then return out end
+    -- the search walk asks once per slot row: one answer per record and list
+    local S = Options.Search
+    local memo = S and S.walkMemo and S.WalkMemo(r, list)
+    if memo and memo.ltKeys then return memo.ltKeys end
     for _, d in ipairs(C.VOCAB) do
         if C.Has(r, list, d.key) then
             out[#out + 1] = { key = d.key, d = d, foreign = d.avail ~= nil and not d.avail() }
         end
     end
+    if memo then memo.ltKeys = out end
     return out
 end
 
@@ -596,7 +601,11 @@ function LT.Rows(pg, ctx, tabVisible, isLayout)
         if #cls.specs > 0 then anySpecs = true break end
     end
     local loadVisible = tabVisible
-    local open = function(key) return LT.open[pg] == key end
+    -- the settings search walks every rule's editor as open
+    local open = function(key)
+        local S = Options.Search
+        return LT.open[pg] == key or (S ~= nil and S.indexing == true)
+    end
 
     AT.Section(pg, nil)
     LT.OffRow(pg, ctx, loadVisible)
@@ -1072,7 +1081,10 @@ function LT.CodeRows(pg, ctx, vis, use)
         editWord = "Edit", name = function() return Tr("Custom Code") end,
         detail = function(r) return LT.CodeDetail(r) end,
         remove = function(r) CC.Remove(r) end })
-    local edVis = function() return ruleVis() and LT.open[pg] == "code" end
+    local edVis = function()
+        local S = Options.Search
+        return ruleVis() and (LT.open[pg] == "code" or (S ~= nil and S.indexing == true))
+    end
 
     -- the status line, wrapped, in the colour of its news
     local st = AT.AddRow(pg, 24, edVis)

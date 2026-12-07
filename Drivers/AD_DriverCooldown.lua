@@ -2234,6 +2234,8 @@ end
 -- fed): the options offer the Recharging look only there.
 function Driver.IsCharge(rec)
     if not (rec and rec.kind == "spell") then return false end
+    -- the settings search's charge-spell stand-in (never a saved record)
+    if rec.standInCharge == true then return true end
     local a = attached[rec.id]
     if a and a.chargeSid then return a.isCharge == true end
     local sid = Store.RecordSpellID(rec.driver)

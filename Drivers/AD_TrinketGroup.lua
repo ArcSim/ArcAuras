@@ -19,6 +19,8 @@ TG.LOCK = 30
 -- the conditions a trinket may be worn while (the conditions module's keys)
 TG.WHILE = { "mounted", "flying", "swimming", "resting", "instance", "openWorld", "raidInstance", "dungeon", "battleground",
     "arena", "encounter" }
+-- the While conditions that may name one instance: any dungeon, or only this one (true: raids)
+TG.WHICH = { dungeon = false, raidInstance = true }
 TG.QUEUED = { 0.95, 0.76, 0.31 }
 TG.GREEN = { 0.44, 0.80, 0.50 }
 TG.RED = { 0.94, 0.54, 0.59 }
@@ -265,8 +267,13 @@ function TG.SetTracked(g, id, on)
         Store().NewTrinketMember(g.id, "item", { itemID = id }, TG.Name(id))
     elseif not on and rec then
         Store().Delete(rec.id)
-        local slot, i = TG.SeqSlotOf(g, id)
-        if slot then table.remove(TG.Conf(g).seq[slot], i) end
+        -- every copy of it goes
+        for _, s in ipairs(TG.SLOTS) do
+            local L = TG.Conf(g).seq[s]
+            for k = #L, 1, -1 do
+                if L[k].id == id then table.remove(L, k) end
+            end
+        end
     end
     Changed()
 end
@@ -517,6 +524,10 @@ function TG.SeqGo(o, slot, i, value)
     local e = L[i]
     if not e or type(value) ~= "string" then return end
     local w = value:match("^while:(.+)$")
+    -- the same choice again keeps what it names
+    if value == ((e.on == "while") and ("while:" .. (e.w or "")) or e.on) then return end
+    if value ~= "place:here" then e.pid, e.pname = nil, nil end
+    e.pids, e.pnames = nil, nil
     if w then
         e.on, e.w = "while", w
     elseif value == "place:here" then
@@ -740,6 +751,18 @@ function TG.KeptLeft(e, slot)
     return left > 0 and left or nil
 end
 
+-- A While entry's condition; a dungeon or raid that names instances holds only inside one of them.
+function TG.WhileHolds(e)
+    if TG.WHICH[e.w] ~= nil and type(e.pids) == "table" and #e.pids > 0 then
+        local here = TG.Here()
+        for _, pid in ipairs(e.pids) do
+            if pid == here then return true end
+        end
+        return false
+    end
+    return TG.Holds(e.w)
+end
+
 -- Whether an entry can go on in this slot now (or, worn, stay on).
 function TG.CanGo(o, slot, e)
     local id, cur = e.id, TG.Worn(slot)
@@ -763,7 +786,7 @@ function TG.CanGo(o, slot, e)
     if on == "ready" then return Ready(l, d, 0) end
     if on == "early" then return Ready(l, d, e.n or TG.EARLY) end
     if on == "always" then return true end
-    if on == "while" then return TG.Holds(e.w) end
+    if on == "while" then return TG.WhileHolds(e) end
     if on == "place" then return TG.InPlace(e) end
     if on == "key" then return TG.keyOn[TG.KeyId(o, id)] == true end
     return id == cur
@@ -885,11 +908,149 @@ function TG.Here()
     return (inside and tonumber(iid)) or 0, GetRealZoneText and GetRealZoneText() or ""
 end
 
--- An "In this place" entry: the same instance (by its id), or outside instances the same zone (by its name).
+-- An "In a place" entry: the same instance (by its id), else a name the player typed or took with Here, matched
+-- against every name the game gives where the player stands (zone, area, minimap, instance), case ignored.
 function TG.InPlace(e)
-    local pid, pname = TG.Here()
+    local pid = TG.Here()
     if (e.pid or 0) > 0 then return pid == e.pid end
-    return pid == 0 and pname ~= "" and pname == e.pname
+    local want = type(e.pname) == "string" and e.pname:lower() or ""
+    if want == "" then return false end
+    local inst = GetInstanceInfo and GetInstanceInfo()
+    for _, n in ipairs({ GetRealZoneText and GetRealZoneText(), GetZoneText and GetZoneText(),
+        GetSubZoneText and GetSubZoneText(), GetMinimapZoneText and GetMinimapZoneText(), inst }) do
+        if type(n) == "string" and n ~= "" and n:lower() == want then return true end
+    end
+    return false
+end
+
+-- A typed place name: trimmed, at most 60 letters; empty takes where the player stands.
+function TG.SeqPlaceName(o, slot, i, text)
+    local e = TG.Seq(o, slot)[i]
+    if not e then return end
+    text = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    if text == "" then return TG.SeqPlace(o, slot, i, nil) end
+    e.on, e.pid, e.pname = "place", nil, text:sub(1, 60)
+    SeqChanged(o)
+end
+
+-- In a dungeon / In a raid instance: any one (pid nil clears the picks), or ticks one instance on or off.
+TG.WHICH_MAX = 40
+function TG.SeqWhich(o, slot, i, pid, pname)
+    local e = TG.Seq(o, slot)[i]
+    if not e or e.on ~= "while" or TG.WHICH[e.w] == nil then return end
+    if not pid then
+        e.pids, e.pnames = nil, nil
+    else
+        local ids, names = e.pids or {}, e.pnames or {}
+        local at
+        for k, v in ipairs(ids) do
+            if v == pid then at = k end
+        end
+        if at then
+            table.remove(ids, at)
+            table.remove(names, at)
+        elseif #ids < TG.WHICH_MAX then
+            names[#ids + 1] = pname or tostring(pid)
+            ids[#ids + 1] = pid
+        end
+        e.pids, e.pnames = (#ids > 0) and ids or nil, (#ids > 0) and names or nil
+    end
+    SeqChanged(o)
+end
+
+-- The instances a While entry names, for words: the first, and "+n" for the rest.
+function TG.WhichWords(e)
+    local names = type(e.pnames) == "table" and e.pnames or {}
+    if #names == 0 then return nil end
+    return (#names > 1) and (names[1] .. " +" .. (#names - 1)) or names[1]
+end
+
+-- The dungeons and raids a place entry can name: { pid, pname, raid } each. Retail reads the current expansion from
+-- the journal; Forever (classic dungeons) keeps its own list, named in the client's language. Built once, when asked.
+TG.CLASSIC_PLACES = {
+    { 409, "Molten Core", true }, { 249, "Onyxia's Lair", true }, { 469, "Blackwing Lair", true }, { 309, "Zul'Gurub", true },
+    { 509, "Ruins of Ahn'Qiraj", true }, { 531, "Temple of Ahn'Qiraj", true }, { 533, "Naxxramas", true },
+    { 389, "Ragefire Chasm" }, { 43, "Wailing Caverns" }, { 36, "The Deadmines" }, { 33, "Shadowfang Keep" },
+    { 48, "Blackfathom Deeps" }, { 34, "The Stockade" }, { 90, "Gnomeregan" }, { 47, "Razorfen Kraul" },
+    { 189, "Scarlet Monastery" }, { 129, "Razorfen Downs" }, { 70, "Uldaman" }, { 209, "Zul'Farrak" }, { 349, "Maraudon" },
+    { 109, "Sunken Temple" }, { 230, "Blackrock Depths" }, { 229, "Blackrock Spire" }, { 429, "Dire Maul" },
+    { 329, "Stratholme" }, { 289, "Scholomance" },
+}
+
+function TG.PlaceList()
+    if TG.places then return TG.places end
+    local out = {}
+    local EJ = EJ_GetNumTiers and EJ_SelectTier and EJ_GetInstanceByIndex and EJ_GetInstanceInfo
+    if not NS.IsForever and EJ then
+        local tiers = EJ_GetNumTiers() or 0
+        local was = EJ_GetCurrentTier and EJ_GetCurrentTier()
+        if tiers > 0 then
+            EJ_SelectTier(tiers)
+            for _, raid in ipairs({ true, false }) do
+                local i = 1
+                while true do
+                    local jid, name = EJ_GetInstanceByIndex(i, raid)
+                    if not jid then break end
+                    local mapID = select(10, EJ_GetInstanceInfo(jid))
+                    if name and tonumber(mapID) then out[#out + 1] = { pid = tonumber(mapID), pname = name, raid = raid } end
+                    i = i + 1
+                end
+            end
+            if was then EJ_SelectTier(was) end
+        end
+    end
+    if #out == 0 then
+        for _, p in ipairs(TG.CLASSIC_PLACES) do
+            local name = GetRealZoneText and GetRealZoneText(p[1])
+            out[#out + 1] = { pid = p[1], pname = (type(name) == "string" and name ~= "") and name or p[2], raid = p[3] == true }
+        end
+    end
+    TG.places = out
+    return out
+end
+
+-- Gives a place entry one of the list's places, or where the player stands now (pid nil: "here").
+function TG.SeqPlace(o, slot, i, pid, pname)
+    local e = TG.Seq(o, slot)[i]
+    if not e then return end
+    if pid == nil then
+        local hid, hname = TG.Here()
+        pid, pname = (hid > 0) and hid or nil, hname
+    end
+    e.on, e.pid, e.pname = "place", pid, pname
+    SeqChanged(o)
+end
+
+-- A copy of an entry right under it: the same trinket with its own rules and place in the order.
+function TG.SeqCopy(o, slot, i)
+    local L = TG.Seq(o, slot)
+    local e = L[i]
+    if not e or #L >= TG.SEQ_MAX then return false end
+    local c = {}
+    for k, v in pairs(e) do
+        if type(v) == "table" then
+            local t = {}
+            for j, x in ipairs(v) do t[j] = x end
+            v = t
+        end
+        c[k] = v
+    end
+    table.insert(L, i + 1, c)
+    SeqChanged(o)
+    return true
+end
+
+-- The entry a slot wears now on behalf of: the first that can go on of the worn trinket's entries, else its first.
+function TG.ActiveOf(o, slot)
+    local cur = TG.Worn(slot)
+    local first
+    for i, e in ipairs(TG.Seq(o, slot)) do
+        if e.id == cur then
+            first = first or i
+            if TG.CanGo(o, slot, e) then return i end
+        end
+    end
+    return first
 end
 
 -- The words of a condition a trinket goes on in: a place reads as it is ("In a dungeon"), the rest after "While".
@@ -929,7 +1090,11 @@ function TG.Tag(o, slot, e, short)
     if w == "slot13" or w == "slot14" then return Tr("In %s"):format(Tr(TG.WORD[w])), "dim" end
     if w == "away" then return Tr(short and "Bank" or "In bank"), "bank" end
     if not short then
-        if e.on == "while" and not TG.Holds(e.w) then return Tr("Waits: %s"):format(TG.WhenWord(e.w)), "dim" end
+        if e.on == "while" and not TG.WhileHolds(e) then
+            local some = TG.WHICH[e.w] ~= nil and TG.WhichWords(e)
+            local what = some and Tr("In %s"):format(some) or TG.WhenWord(e.w)
+            return Tr("Waits: %s"):format(what), "dim"
+        end
         if e.on == "place" and not TG.InPlace(e) then return Tr("Waits: %s"):format(Tr("In %s"):format(e.pname or "")), "dim" end
         if e.on == "key" and not TG.keyOn[TG.KeyId(o, id)] then
             local k = (type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("its key")
@@ -1762,7 +1927,7 @@ end
 function TG.NewSmart(dest, layoutId)
     if not TG.scanned then TG.ScanBags() end
     local w = TG.Worn("slot13")
-    local rec = Store().NewIcon("item", { itemID = w }, dest, layoutId, Tr("Smart Trinket"))
+    local rec = Store().NewIcon("item", { itemID = w }, dest, layoutId, Tr("Smart Trinket Icon"))
     if not rec then return nil end
     rec.smart = { slot = "slot13", seq = {}, auto = true, corner = true, anim = "flip" }
     Changed()
@@ -1804,7 +1969,7 @@ end
 
 TG.frame = CreateFrame("Frame")
 TG.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_REGEN_DISABLED",
-    "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
+    "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_ENTERING_WORLD" }
 
 function TG.Arm(on)
     if on == TG.armed then return end
@@ -1846,8 +2011,9 @@ TG.frame:SetScript("OnEvent", function(_, event, a1)
         TG.pending = nil
         TG.ScanBags()
         TG.Kick()
-    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
-        -- an "In this place" entry may hold now
+    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS"
+        or event == "PLAYER_ENTERING_WORLD" then
+        -- a place entry may hold now (an area inside a zone too)
         TG.Kick()
     elseif event == "BAG_UPDATE_DELAYED" then
         TG.ScanBags()

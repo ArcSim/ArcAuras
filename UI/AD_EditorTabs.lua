@@ -142,7 +142,12 @@ end
 function Fold:Add(base, vis, changed)
     self.items[#self.items + 1] = { base = base, vis = vis, changed = changed }
     local f = self
-    return function() return vis() and f:IsOpen() end
+    -- the settings search walks a shut fold's rows too
+    return function()
+        if not vis() then return false end
+        local S = Options.Search
+        return f:IsOpen() or (S ~= nil and S.indexing == true)
+    end
 end
 
 -- The rows it holds that show when it is open.

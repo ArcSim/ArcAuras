@@ -13,6 +13,34 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.4",
+        intro = "Trinkets that go on by place, a faster settings search that finds everything, new group pictures in the Add window and a cleaner autocast glow.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Trinket places",
+                    desc = "A trinket can go on only in a raid, dungeon, battleground, arena or boss fight, or only in the dungeons, raids and places you pick." },
+                { title = "Trinket copies",
+                    desc = "Copy a trinket's card to give the same trinket other rules and another spot in its slot's list." },
+                { title = "Swapping tab on slot icons",
+                    desc = "A Smart Trinket Group's slot and bag trinket icons have a Swapping tab with their slot's list." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Settings search",
+                    desc = "Typing no longer drops your frame rate, and it finds every option, even for things you have not made yet." },
+                { title = "Add window",
+                    desc = "Group cards show what each group holds, such as rows of bars for Bar Groups and trinkets for the Smart Trinket Group." },
+                { title = "Smart Trinket names",
+                    desc = "Trinket Group is now Smart Trinket Group, and Smart Trinket is now Smart Trinket Icon." },
+                { title = "Defaults page",
+                    desc = "Shows the looks only some items have, such as rune recharge, the swing bar's off-hand and texture fills." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Autocast glow",
+                    desc = "Autocast on aura icons such as Well Fed is now the same size and brightness as on the other icons." },
+            } },
+        },
+    },
+    {
         version = "3.4.3",
         intro = "Smart Trinket, trinket sequences, Banded stack bars and group pets on aura icons.",
         sections = {
@@ -2046,6 +2074,30 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.4",
+        intro = "Trinkets that go on by place, a faster settings search that finds everything and new group pictures in the Add window.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Trinket places",
+                    desc = "A trinket can go on only in a raid, dungeon, battleground, arena or boss fight, or only in the dungeons, raids and places you pick." },
+                { title = "Trinket copies",
+                    desc = "Copy a trinket's card to give the same trinket other rules and another spot in its slot's list." },
+                { title = "Swapping tab on slot icons",
+                    desc = "A Smart Trinket Group's slot and bag trinket icons have a Swapping tab with their slot's list." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Settings search",
+                    desc = "Typing no longer drops your frame rate, and it finds every option, even for things you have not made yet." },
+                { title = "Add window",
+                    desc = "Group cards show what each group holds, such as rows of bars for Bar Groups and trinkets for the Smart Trinket Group." },
+                { title = "Smart Trinket names",
+                    desc = "Trinket Group is now Smart Trinket Group, and Smart Trinket is now Smart Trinket Icon." },
+                { title = "Defaults page",
+                    desc = "Shows the looks only some items have, such as rune recharge, the swing bar's off-hand and texture fills." },
+            } },
+        },
+    },
     {
         version = "3.4.3",
         intro = "Smart Trinket, trinket sequences, Banded stack bars and group pets on aura icons.",

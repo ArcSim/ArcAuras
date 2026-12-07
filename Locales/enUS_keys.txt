@@ -295,8 +295,6 @@
 %s s before it runs out
 %s searched: %d upgrade
 %s searched: %d upgrades
-%s sequence: swaps only when you click an icon
-%s sequence: the first one that can go on is worn
 %s shadow X
 %s shadow Y
 %s shadow color
@@ -582,6 +580,7 @@ A window that lists your group's pings as they come in.
 A word on the icon in this type's color. Size and position are under All.
 A yellow edge on the trinket that goes on next.
 A zone or subzone name, or a map ID. Press Enter to add it.
+A zone, city, area or instance, typed as the game names it.
 ADD A SKIN
 ADDON
 AN AURA
@@ -710,7 +709,7 @@ Adds a filter button and panel to the Looking For Group window.
 Adds a spell that is not on your bars, by its ID. Give it its own key below to ping it.
 Adds how much better or worse than the piece you wear, in percent, beside each change on item tooltips.
 Adds spell, item, icon and Cooldown Manager IDs to game tooltips.
-Adds the Trinket Group to Add > Group. Off, no Trinket Group draws or swaps.
+Adds the Smart Trinket Group to Add > Group. Off, none draws or swaps.
 Adds the finder's window: search every Forever item, see where it drops on your map, star favorites and get pop-ups for new finds.
 Adds the spell to your ping spells, or switches it off and keeps its settings.
 Adds this scale's line to gear tooltips for the talent group picked above.
@@ -903,6 +902,7 @@ Any class, bar
 Any class, group
 Any class, icon
 Any count
+Any dungeon
 Any enchant
 Any icons together; it can close the gaps when some are hidden.
 Any icons, in a grid
@@ -917,7 +917,9 @@ Any of its spells
 Any of the icon's spells, or only one of them (its ranks together). Works in combat.
 Any one of them
 Any one of them: %s
+Any one, or tick the ones it goes on in.
 Any party member
+Any raid
 Any raid member
 Any rank
 Any rank: whichever rank you queue. Highest rank: only your best one. A rank: only that one, like a cheaper rank queued to save mana.
@@ -2184,6 +2186,7 @@ Extras
 FREE ICONS  (%d)
 FROM YOUR SPELLBOOK - click one, then Create Reminder
 FROM YOUR SPELLBOOK - click to fill
+Face
 Fade
 Fade Curve
 Fade Curve (override)
@@ -2620,6 +2623,7 @@ Hear this trigger's text once, in the group's voice.
 Height
 Height (0 = 36)
 Height (0 = the group's size)
+Here
 Here no procs used means: %s; all used: %s.
 Hero Talents
 Hero tree 
@@ -2842,7 +2846,6 @@ Imported: the new ProcTracker layout is in the sidebar.
 Importing
 Importing "%s"
 In %s
-In %s (here)
 In %s sequence
 In %s: %d piece for you
 In %s: %d pieces for you
@@ -2852,6 +2855,7 @@ In a delve
 In a dungeon
 In a group the group's size applies until Use group scale is off.
 In a party
+In a place
 In a raid group
 In a raid instance
 In a scenario
@@ -3220,7 +3224,7 @@ Main Hand
 Main Hand Enchant
 Main hand
 Make a layout first.
-Make one from Add > Group > Trinket Group, inside any layout.
+Make one from Add > Group > Smart Trinket Group, inside any layout.
 Make them follow
 Makes a copy of each selected item right beside it (a group with its icons) and selects the copies.
 Makes a copy of this reminder, every trigger included, in the same group.
@@ -3589,6 +3593,7 @@ Not events the game hands an addon, left out: %s.
 Not in a Close gaps group: turn off Close gaps in Group Settings
 Not in a dungeon
 Not in a group
+Not in a sequence: give it a slot on the group's Trinkets tab.
 Not in a stance.
 Not in bags
 Not in combat
@@ -3670,7 +3675,6 @@ Nothing ticked yet.
 Nothing to add
 Nothing to set here.
 Nothing to undo.
-Nothing worn here
 Nothing would change; importing again brings in a second copy.
 Now
 Nowhere
@@ -4912,7 +4916,9 @@ Slots and Bag Row
 Slots and bag row
 Slots in use
 Slots in use: First is the lowest totem slot, and the one left moves up. Order out: each keeps its icon until it ends.
-Smart Trinket
+Smart Trinket Group
+Smart Trinket Icon
+Smart trinket groups
 Smooth fill
 Snap back
 Soft light
@@ -5109,6 +5115,7 @@ Static
 Status
 Status: %s
 Stay until cast
+Stays
 Stays dark while the Aura Bar Group packs; only glows on this bar's aura or a cooldown follow it.
 Stays unloaded while the code answers yes.
 Stays where it came back
@@ -5155,6 +5162,7 @@ Swaps for you
 Swaps in now
 Swaps on its own
 Swaps on its own key
+Swaps only when you click an icon
 Swaps wait until you are alive again.
 Swaps wait until your cast ends, so it is never broken.
 Swimming
@@ -5211,6 +5219,7 @@ Takes it off this trigger.
 Takes it out of this sequence.
 Takes its spot back
 Takes the spell off your ping spells, with its settings.
+Takes the zone or instance you stand in now.
 Takes this anchor off the list.
 Takes this layout off this page. It stays as it is, in the sidebar and on screen.
 Takes this look off the icon.
@@ -5306,9 +5315,9 @@ The Light's Potential potion: 30 seconds from the drink, each drink restarts it;
 The Not active look, with no timer running.
 The On cooldown look: the timer idle and its cooldown spell cooling down.
 The Ready look: the timer idle and its cooldown spell ready.
+The Smart Trinket Group module is off: switch it on in Modules to draw this group.
 The Timer running look, its timer frozen with its swipe and duration text. Drag any text on the icon to place it.
 The Tracked Bars entry this bar copies. Keep the Cooldown Manager's own bar on, and hide it with opacity 0 in Edit Mode.
-The Trinket Group module is off: switch it on in Modules to draw this group.
 The action bar's yellow check on the icon while it waits for your next swing.
 The amount to reach; hit counts your talents too. This scale counts the stat fully until then, nothing after.
 The art's spell
@@ -5368,6 +5377,7 @@ The end of your cast that your connection's delay covers: start the next cast on
 The fill behind this group while the options window is open; opacity 0 means none.
 The fill shows how many of this deck's procs are used: none, some or all. Off: the Fill color.
 The filter button sits beside Refresh in the Looking For Group window.
+The first one that can go on is worn
 The first one up
 The first time you log in after Arc Auras updates, a window opens once with what changed in the new version.
 The full look starts out of combat, or after a /reload.
@@ -5473,6 +5483,7 @@ The row holds for any spell left in it.
 The rule fires only while this spell is off its cooldown (the GCD never counts). Empty = no such condition.
 The same enchant counting down, as it looks in play.
 The same totem counting down, as it looks in play.
+The same trinket again, right under it, with its own Goes on and place in the order.
 The scale to look at and change. What tooltips show is ticked above.
 The sequence is full.
 The sequence's passive trinkets show in the row too.
@@ -5796,9 +5807,7 @@ Trinket
 Trinket %d
 Trinket 1 (top)
 Trinket 2 (bottom)
-Trinket Group
 Trinket Icon
-Trinket groups
 Trinket icon
 Trinket icons
 Trinket slot
@@ -6205,6 +6214,7 @@ When your pet parries
 When your pet takes a critical hit
 When your target changes
 When your target dies
+Where
 Where Position X and Y count from. Either way it moves and scales with its layout.
 Where a bar goes when it shows again.
 Where a group, icon or bar shared without its layout lands. It starts on a layout that loads on this character.
@@ -6564,6 +6574,7 @@ at least
 at least %d of %s
 at most
 aura %s
+aura bar groups
 aura on target
 aura on you
 auras %s +%d
@@ -6739,6 +6750,7 @@ none for this hand: type a spell
 none is left
 none picked
 none picked, any build
+none yet: opens Add
 not %s
 not an Arc Auras export string
 not an Arc Auras skin string
@@ -6813,6 +6825,8 @@ shows when %s is not set
 shows when %s is off
 shows when %s is on
 shows when %s is set
+smart trinket group
+smart trinket groups
 sound
 sound registered
 sound waiting for a quiet moment

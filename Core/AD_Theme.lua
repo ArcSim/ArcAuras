@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 42
+AT.VERSION = 43
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -1043,6 +1043,13 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
             ib.t:SetFont(AT.FONT, 11, "")
             ib.t:SetPoint("LEFT", 8, 0); ib.t:SetPoint("RIGHT", -6, 0); ib.t:SetJustifyH("LEFT")
             ib.t:SetWordWrap(false)
+            -- a tick box for items that carry check (a list of several picks)
+            ib.box = CreateFrame("Frame", nil, ib, "BackdropTemplate")
+            ib.box:SetSize(12, 12); ib.box:SetPoint("LEFT", 7, 0); Skin(ib.box, COL.well, COL.line2)
+            ib.tick = ib.box:CreateTexture(nil, "OVERLAY")
+            ib.tick:SetAtlas("checkmark-minimal"); ib.tick:SetDesaturated(true)
+            ib.tick:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
+            ib.tick:SetSize(14, 14); ib.tick:SetPoint("CENTER")
             rows[i] = ib
         end
         local function draw()
@@ -1050,10 +1057,21 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
                 local it, ib = items[i + off], rows[i]
                 if it then
                     ib.t:SetText(ItemText(it))
-                    if it.value == get() then ib.t:SetTextColor(COL.arc[1], COL.arc[2], COL.arc[3])
+                    local multi = it.check ~= nil
+                    ib.box:SetShown(multi)
+                    ib.tick:SetShown(it.check == true)
+                    ib.t:SetPoint("LEFT", multi and 25 or 8, 0)
+                    if (multi and it.check) or (not multi and it.value == get()) then ib.t:SetTextColor(COL.arc[1], COL.arc[2], COL.arc[3])
                     else ib.t:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3]) end
                     ib:SetScript("OnClick", function()
-                        set(it.value); b.Refresh(); AT.CloseDropdown()
+                        set(it.value); b.Refresh()
+                        -- a tick list stays open: each click ticks or unticks one
+                        if multi and AT.openDropdown == list then
+                            items = itemsFn() or {}
+                            draw()
+                        else
+                            AT.CloseDropdown()
+                        end
                         if onSelect then onSelect(it.value) end
                     end)
                     ib:Show()
@@ -1064,6 +1082,7 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
             off = math.min(maxOff, math.max(0, off - d * 3)); draw()
         end)
         draw()
+        list._rows = rows
         AT.openDropdown = list
     end)
     return b

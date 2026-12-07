@@ -36,7 +36,9 @@ function Options.BarTriggerRows(pg, ctx, win, c)
                 local function Open(fx)
                     return function()
                         local r = ctx()
-                        return vis() and r ~= nil and BX.FxOpen(r, sub) == fx
+                        -- the settings search walks every effect's rows
+                        local S = Options.Search
+                        return vis() and r ~= nil and (BX.FxOpen(r, sub) == fx or (S ~= nil and S.indexing == true))
                     end
                 end
                 AT.RowSlider(pg, "Opacity",

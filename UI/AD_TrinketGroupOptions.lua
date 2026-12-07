@@ -42,6 +42,14 @@ TGO.CARD_H = 100
 TGO.CARD_H2 = 76
 TGO.LINE_X = 58
 TGO.GO_W = 140
+TGO.PLACE_W = 180
+TGO.HERE_W = 50
+TGO.WHICH_W = 200
+TGO.LINE_H = 24
+TGO.LINE_Y = 42
+TGO.TOP_R = 108
+TGO.KEY_MAXW = 120
+TGO.CARD_MIN = 340
 TGO.PICK_W = 220
 TGO.SECS_W = 34
 TGO.PICK_CARD = 128
@@ -187,13 +195,13 @@ local function TrinketRows(pg, G, vis, kit)
     local AT = NS.AT
     local Tr = AT.Tr
     AT.Section(pg, "Trinkets To Track", { visibleFn = vis })
-    AT.RowDesc(pg, "The Trinket Group module is off: switch it on in Modules to draw this group.", 20, function()
+    AT.RowDesc(pg, "The Smart Trinket Group module is off: switch it on in Modules to draw this group.", 20, function()
         return vis() and not (TG() and TG().On())
     end)
     local any = function() return vis() and #TGO.List(G()) > 0 end
     local head = AT.AddRow(pg, 20, any)
     -- one-word titles go through Tr here so the key list reads them
-    local cols = { { Tr("Show"), 10 }, { Tr("Trinket"), 40 }, { Tr("Use"), 290 }, { Tr("Now"), 360 }, { Tr("Sequence"), 450 } }
+    local cols = { { Tr("Show"), 10 }, { Tr("Trinket"), 40 }, { Tr("Use"), 250 }, { Tr("Now"), 320 }, { Tr("Sequence"), 450 } }
     for _, c in ipairs(cols) do
         local fs = Text(head, c[2], nil, 11)
         fs:SetText(c[1])
@@ -205,9 +213,9 @@ local function TrinketRows(pg, G, vis, kit)
         local box = AT.MakeCheckbox(row)
         box:SetPoint("LEFT", 10, 0)
         row._art = Art(row, 40)
-        row._name = Text(row, 64, 220)
-        row._use = Text(row, 290, 66)
-        row._now = Text(row, 360, 86)
+        row._name = Text(row, 64, 180)
+        row._use = Text(row, 250, 66)
+        row._now = Text(row, 320, 126)
         row._dd = AT.MakeDropdown(kit.win, row, 110, function()
             return {
                 { value = "slot13", text = Tr("Slot 1") },
@@ -286,7 +294,7 @@ local function GuardRows(pg, o, vis)
         local x = o()
         local k = x and TG().AutoKey(x)
         if not kb:IsKeyboardEnabled() then
-            kb.fs:SetText(k and (GetBindingText and GetBindingText(k) or k) or AT.Tr("Set key"))
+            TGO.FitKey(kb, k and (GetBindingText and GetBindingText(k) or k) or AT.Tr("Set key"), 110, 160)
         end
     end
 end
@@ -464,15 +472,37 @@ function TGO.GoItems(id, e)
         out[#out + 1] = { value = "always", text = Tr("Any time") }
     end
     for _, k in ipairs(t.WHILE) do out[#out + 1] = { value = "while:" .. k, text = t.GoWord(k) } end
-    -- a place: the one it keeps, and where the player stands now
-    local pid, pname = t.Here()
-    if e and e.on == "place" and e.pname then out[#out + 1] = { value = "place", text = Tr("In %s"):format(e.pname) } end
-    if pname ~= "" and not (e and e.on == "place" and (e.pid or 0) == pid and e.pname == pname) then
-        out[#out + 1] = { value = "place:here", text = Tr("In %s (here)"):format(pname) }
-    end
+    -- a place typed by name on the Where line; picked, it starts as where you stand
+    out[#out + 1] = { value = (e and e.on == "place") and "place" or "place:here", text = Tr("In a place") }
     out[#out + 1] = { value = "key", text = Tr("On its key") }
     out[#out + 1] = { value = "click", text = Tr("Only on a click") }
     return out
+end
+
+-- The Where menu of In a dungeon / In a raid instance, a tick list: Any (no picks), then each one the game lists
+-- (its own words) and any picked one it no longer lists.
+function TGO.WhichItems(e)
+    local Tr = NS.AT.Tr
+    local t = TG()
+    local raid = t.WHICH[e.w]
+    local on = {}
+    for k, pid in ipairs(type(e.pids) == "table" and e.pids or {}) do on[pid] = (e.pnames and e.pnames[k]) or tostring(pid) end
+    local out = { { value = "any", text = Tr(raid and "Any raid" or "Any dungeon"), check = next(on) == nil } }
+    for _, p in ipairs(t.PlaceList()) do
+        if p.raid == raid then
+            out[#out + 1] = { value = "pid:" .. p.pid, text = p.pname, raw = true, check = on[p.pid] ~= nil }
+            on[p.pid] = nil
+        end
+    end
+    for pid, name in pairs(on) do out[#out + 1] = { value = "pid:" .. pid, text = name, raw = true, check = true } end
+    return out
+end
+
+-- A key button as wide as its words (at least minW), never past maxW.
+function TGO.FitKey(b, text, minW, maxW)
+    b.fs:SetText(text or "")
+    local tw = b.fs:GetStringWidth() or 0
+    b:SetWidth(math.min(maxW, math.max(minW, math.ceil(tw) + 16)))
 end
 
 -- Waits for the next key press (with its modifiers) and gives it to done; Escape clears it.
@@ -496,7 +526,7 @@ local function Card(pg, win, vis, A, i)
     local Tr = AT.Tr
     local function E() return A.list()[i] end
     local function Redo() AT.LayoutPage(pg) end
-    local row = AT.AddRow(pg, TGO.CARD_H, function() return vis() and A.on() and E() ~= nil end)
+    local row = AT.AddRow(pg, TGO.CARD_H + TGO.LINE_H, function() return vis() and A.on() and E() ~= nil end)
     -- the card's own height, set at each sync: a passive card is shorter than the row it was built in
     local card = CreateFrame("Frame", nil, row, "BackdropTemplate")
     card:SetPoint("TOPLEFT", 8, -4)
@@ -542,10 +572,19 @@ local function Card(pg, win, vis, A, i)
     down:SetPoint("TOPRIGHT", -6, -8)
     local up = Arrow("up")
     up:SetPoint("RIGHT", down, "LEFT", -4, 0)
+    -- a copy of this card right under it: the same trinket with its own rules
+    local copy = AT.MakeSmallButton(card, "Copy", 46)
+    copy:SetHeight(20)
+    copy:SetPoint("RIGHT", up, "LEFT", -6, 0)
+    copy:SetScript("OnClick", function()
+        A.copy(i)
+        Redo()
+    end)
+    AT.Tooltip(copy, "Copy", "The same trinket again, right under it, with its own Goes on and place in the order.")
     local name = card:CreateFontString(nil, "OVERLAY")
     name:SetFont(AT.FONT, 12, "")
     name:SetPoint("TOPLEFT", 84, -7)
-    name:SetPoint("TOPRIGHT", up, "TOPLEFT", -8, 1)
+    name:SetPoint("TOPRIGHT", copy, "TOPLEFT", -8, 1)
     name:SetJustifyH("LEFT")
     name:SetWordWrap(false)
     row._name = name
@@ -554,7 +593,10 @@ local function Card(pg, win, vis, A, i)
     state:SetPoint("LEFT", role, "RIGHT", 4, 0)
     -- the bottom line: Goes on [pick] [seconds | key] ... Stays [seconds] s after use
     local goes = Words(card, "Goes on")
-    goes:SetPoint("TOPLEFT", 10, -46)
+    -- each line is 20 high, label and fields centred on it
+    goes:SetHeight(20)
+    goes:SetJustifyV("MIDDLE")
+    goes:SetPoint("TOPLEFT", 10, -TGO.LINE_Y)
     goes:SetTextColor(TGO.TAG.worn[1][1], TGO.TAG.worn[1][2], TGO.TAG.worn[1][3])
     local dd = AT.MakeDropdown(win, card, TGO.GO_W, function()
         local e = E()
@@ -572,6 +614,67 @@ local function Card(pg, win, vis, A, i)
     local early = Secs(card, function() local e = E() return e and e.n end, function(n) A.set(i, "n", n) Redo() end,
         "Before it is ready", "Seconds left on its cooldown when it goes on. Putting one on locks it for 30 s, so 30 loses nothing.")
     early:SetPoint("LEFT", dd, "RIGHT", 4, 0)
+    -- the Where line: which dungeon or raid (any, or one from the list), or a place typed by name
+    local where = Words(card, "Where")
+    where:SetHeight(20)
+    where:SetJustifyV("MIDDLE")
+    where:SetPoint("TOPLEFT", 10, -TGO.LINE_Y - TGO.LINE_H)
+    where:SetTextColor(TGO.TAG.worn[1][1], TGO.TAG.worn[1][2], TGO.TAG.worn[1][3])
+    local which = AT.MakeDropdown(win, card, TGO.WHICH_W, function()
+        local e = E()
+        return e and TGO.WhichItems(e) or {}
+    end, function()
+        -- the field reads the picks: "Stratholme", "Stratholme +2", or Any
+        local e = E()
+        if not e then return "" end
+        return TG().WhichWords(e) or Tr(TG().WHICH[e.w] and "Any raid" or "Any dungeon")
+    end, function(v)
+        local e = E()
+        local pid = type(v) == "string" and tonumber(v:match("^pid:(%d+)$"))
+        local pname
+        for _, p in ipairs(pid and TG().PlaceList() or {}) do
+            if p.pid == pid then pname = p.pname end
+        end
+        for k, x in ipairs((pid and e and e.pids) or {}) do
+            if x == pid then pname = pname or e.pnames[k] end
+        end
+        A.which(i, pid, pname)
+        Redo()
+    end)
+    which:SetPoint("LEFT", where, "LEFT", TGO.LINE_X, 0)
+    AT.Tooltip(which, "Where", "Any one, or tick the ones it goes on in.")
+    local pbox = CreateFrame("EditBox", nil, card, "BackdropTemplate")
+    pbox:SetSize(TGO.PLACE_W, 20)
+    AT.Skin(pbox, AT.COL.well, TGO.CARD.edge)
+    pbox:SetFont(AT.FONT, 11, "")
+    pbox:SetTextInsets(5, 5, 0, 0)
+    pbox:SetMaxLetters(60)
+    pbox:SetAutoFocus(false)
+    pbox:SetTextColor(AT.COL.ink[1], AT.COL.ink[2], AT.COL.ink[3])
+    pbox:SetPoint("LEFT", where, "LEFT", TGO.LINE_X, 0)
+    pbox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    pbox:SetScript("OnEscapePressed", function(self)
+        local e = E()
+        AT.BoxText(self, e and e.pname or "")
+        self._cancel = true
+        self:ClearFocus()
+    end)
+    pbox:SetScript("OnEditFocusGained", function(self) self:SetBackdropBorderColor(AT.COL.focus[1], AT.COL.focus[2], AT.COL.focus[3], 1) end)
+    pbox:SetScript("OnEditFocusLost", function(self)
+        self:SetBackdropBorderColor(TGO.CARD.edge[1], TGO.CARD.edge[2], TGO.CARD.edge[3], 1)
+        if self._cancel then self._cancel = nil return end
+        A.placeName(i, self:GetText() or "")
+        Redo()
+    end)
+    AT.Tooltip(pbox, "Where", "A zone, city, area or instance, typed as the game names it.")
+    local here = AT.MakeSmallButton(card, "Here", TGO.HERE_W)
+    here:SetHeight(20)
+    here:SetPoint("LEFT", pbox, "RIGHT", 4, 0)
+    here:SetScript("OnClick", function()
+        A.place(i, nil)
+        Redo()
+    end)
+    AT.Tooltip(here, "Here", "Takes the zone or instance you stand in now.")
     local earlyS = Words(card, "s")
     earlyS:SetPoint("LEFT", early, "RIGHT", 3, 0)
     earlyS:SetTextColor(AT.COL.dim[1], AT.COL.dim[2], AT.COL.dim[3])
@@ -587,7 +690,9 @@ local function Card(pg, win, vis, A, i)
     end)
     AT.Tooltip(key, "On its key", "Press its key to put it on, again to take it off. In combat it waits for combat to end.")
     local stays = Words(card, "Stays")
-    stays:SetPoint("BOTTOMLEFT", 10, 12)
+    stays:SetHeight(20)
+    stays:SetJustifyV("MIDDLE")
+    stays:SetPoint("BOTTOMLEFT", 10, 8)
     stays:SetTextColor(TGO.TAG.next[1][1], TGO.TAG.next[1][2], TGO.TAG.next[1][3])
     local stay = Secs(card, function() local e = E() return e and e.stay end, function(n) A.set(i, "stay", n) Redo() end,
         "Stays", "Seconds it stays on after you use it, counted from the use. 0: off right away.")
@@ -595,6 +700,8 @@ local function Card(pg, win, vis, A, i)
     local after = Words(card, "s after use")
     after:SetPoint("LEFT", stay, "RIGHT", 4, 0)
     after:SetTextColor(AT.COL.dim[1], AT.COL.dim[2], AT.COL.dim[3])
+    row._parts = { rm = rm, pic = pic, copy = copy, up = up, down = down, role = role, state = state, dd = dd, early = early,
+        key = key, which = which, pbox = pbox, here = here, stay = stay }
     row._sync = function()
         local e = E()
         if not e then return end
@@ -606,8 +713,13 @@ local function Card(pg, win, vis, A, i)
         role:Set(use and Tr("Use") or Tr("Passive"), use and "use" or "passive")
         local o, slot = A.owner(), A.slot()
         local words, k = t.Tag(o, slot, e)
-        state:Set(words, k)
-        local worn = t.Worn(slot) == e.id
+        -- the state tag stops short of Copy and the arrows, whatever its words (the narrowest card before a layout)
+        local cw = card:GetWidth() or 0
+        if cw <= 0 then cw = (row:GetWidth() or 0) - 16 end
+        if cw <= 0 then cw = TGO.CARD_MIN end
+        state:Set(words, k, math.max(30, cw - TGO.TOP_R - 84 - (role:GetWidth() or 0) - 4))
+        -- of copies of the worn trinket, only the one in charge lights up
+        local worn = t.Worn(slot) == e.id and t.ActiveOf(o, slot) == i
         local nextUp = not worn and t.NextOf(o, slot) == e.id
         local fill = worn and TGO.CARD.wornFill or TGO.CARD.fill
         local edge = (worn and TGO.CARD.worn) or (nextUp and TGO.CARD.next) or TGO.CARD.edge
@@ -616,18 +728,27 @@ local function Card(pg, win, vis, A, i)
         card.accent:SetShown(worn or nextUp)
         card.accent:SetVertexColor(edge[1], edge[2], edge[3], 1)
         dd.Refresh()
+        local isWhich = e.on == "while" and TG().WHICH[e.w] ~= nil
+        local isPlace = e.on == "place"
+        where:SetShown(isWhich or isPlace)
+        which:SetShown(isWhich)
+        if isWhich then which.Refresh() end
+        pbox:SetShown(isPlace)
+        here:SetShown(isPlace)
+        if isPlace and not pbox:HasFocus() then AT.BoxText(pbox, e.pname or "") end
         early:SetShown(e.on == "early")
         earlyS:SetShown(e.on == "early")
         early.Fill()
         key:SetShown(e.on == "key")
         if not key:IsKeyboardEnabled() then
-            key.fs:SetText((type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("Set key"))
+            TGO.FitKey(key, (type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("Set key"),
+                76, TGO.KEY_MAXW)
         end
         stays:SetShown(use)
         stay:SetShown(use)
         after:SetShown(use)
-        -- a use trinket's card has a third line for Stays
-        row._h = use and TGO.CARD_H or TGO.CARD_H2
+        -- a use trinket's card has a line for Stays, a dungeon, raid or place one a line for Where
+        row._h = TGO.CARD_H2 + (use and TGO.LINE_H or 0) + ((isWhich or isPlace) and TGO.LINE_H or 0)
         row:SetHeight(row._h)
         card:SetHeight(row._h - 8)
         stay.Fill()
@@ -694,17 +815,19 @@ local function Sequence(pg, win, vis, A, side)
         box:SetOn(A.auto())
         wear:SetShown(on)
         local cur = TG().Worn(A.slot())
-        wear:SetText(cur and Tr("Wearing %s"):format(TG().Name(cur)) or Tr("Nothing worn here"))
-        local what = A.auto() and Tr("%s sequence: the first one that can go on is worn")
-            or Tr("%s sequence: swaps only when you click an icon")
-        capFs:SetText(TGO.Caps(what:format(Tr(A.title()))))
+        -- "Wearing X" while it fits, else the name alone
+        wear:SetText(cur and Tr("Wearing %s"):format(TG().Name(cur)) or Tr("Empty"))
+        local room = wear:GetWidth() or 0
+        local tw = (wear.GetUnboundedStringWidth and wear:GetUnboundedStringWidth()) or wear:GetStringWidth() or 0
+        if cur and room > 0 and tw > room then wear:SetText(TG().Name(cur)) end
+        capFs:SetText(TGO.Caps(A.auto() and Tr("The first one that can go on is worn") or Tr("Swaps only when you click an icon")))
     end
     for i = 1, TGO.CARDS do Card(pg, win, vis, A, i) end
     AT.RowDesc(pg, "No trinkets yet: pick what this slot swaps below.", 30, function()
         return vis() and A.on() and #A.list() == 0
     end)
 
-    local add = AT.AddRow(pg, 34, function() return vis() and A.on() end)
+    local add = AT.AddRow(pg, 28, function() return vis() and A.on() end)
     local key = A.key
     local function Pick()
         local cur = TGO.addPick[key]
@@ -728,8 +851,8 @@ local function Sequence(pg, win, vis, A, side)
         Group(pas, "Passive trinkets")
         local other = A.others()
         if #other > 0 then
-            out[#out + 1] = { value = "head:other", text = "|cff7b8ca5" .. TGO.Caps(Tr("In %s sequence"):format(Tr(A.otherTitle()))) .. "|r" }
-            for _, id in ipairs(other) do out[#out + 1] = { value = "other:" .. id, text = "|cff7b8ca5" .. TG().Name(id) .. "|r" } end
+            out[#out + 1] = { value = "head:other", text = "|cff7b8ca5" .. TGO.Caps(Tr("In %s sequence"):format(Tr(A.otherTitle()))) .. "|r", raw = true }
+            for _, id in ipairs(other) do out[#out + 1] = { value = "other:" .. id, text = "|cff7b8ca5" .. TG().Name(id) .. "|r", raw = true } end
         end
         if #out == 0 then out[1] = { value = 0, text = Tr("Nothing to add") } end
         return out
@@ -739,7 +862,8 @@ local function Sequence(pg, win, vis, A, side)
     end, function(v)
         if type(v) == "number" and v > 0 then TGO.addPick[key] = v end
     end)
-    local go = AT.MakeGoButton(add, "+ Add", 60)
+    local addB = AT.AddRow(pg, 30, function() return vis() and A.on() end)
+    local go = AT.MakeGoButton(addB, "+ Add", 60)
     go:SetScript("OnClick", function()
         local id = Pick()
         if id then
@@ -749,11 +873,11 @@ local function Sequence(pg, win, vis, A, side)
         Redo()
     end)
     AT.Tooltip(go, "+ Add", "A use trinket goes above the first Any time one; a passive one at the end.")
-    local gw = AT.MakeGoButton(add, "+ Add a While", 104)
+    local gw = AT.MakeGoButton(addB, "+ Add a While", 104)
     gw:SetPoint("RIGHT", -10, 0)
     go:SetPoint("RIGHT", gw, "LEFT", -6, 0)
     pick:SetPoint("LEFT", 10, 0)
-    pick:SetPoint("RIGHT", go, "LEFT", -8, 0)
+    pick:SetPoint("RIGHT", -10, 0)
     gw:SetScript("OnClick", function()
         local id = Pick()
         if id then
@@ -763,8 +887,8 @@ local function Sequence(pg, win, vis, A, side)
         Redo()
     end)
     AT.Tooltip(gw, "+ Add a While", "At the top: worn while a condition holds, like Carrot on a Stick while mounted.")
-    add._sync = function()
-        pick.Refresh()
+    add._sync = function() pick.Refresh() end
+    addB._sync = function()
         local full = #A.list() >= TG().SEQ_MAX
         go:SetEnabled(Pick() ~= nil and not full)
         gw:SetEnabled(Pick() ~= nil and not full)
@@ -788,23 +912,30 @@ function TGO.Live(pg)
 end
 
 -- A Trinket Group slot's reads and writes for its sequence.
-local function GroupSlot(G, slot)
-    local A = { key = slot }
-    function A.title() return TGO.WORD[slot] end
-    function A.otherTitle() return TGO.WORD[TG().OTHER[slot]] end
-    function A.slot() return slot end
+-- slot: "slot13" / "slot14", or a function giving the slot now (an icon of the group: its slot, or the slot whose
+-- sequence holds its trinket); member: drawn on that icon's own page (no x to drop the slot there).
+local function GroupSlot(G, slot, member)
+    local A = { key = member and "member" or slot }
+    local function S() if type(slot) == "function" then return slot() end return slot end
+    function A.title() return TGO.WORD[S() or "slot13"] end
+    function A.otherTitle() return TGO.WORD[TG().OTHER[S() or "slot13"]] end
+    function A.slot() return S() or "slot13" end
     function A.owner() return G() end
-    function A.list() local g = G() return g and TG().Seq(g, slot) or {} end
-    function A.on() local g = G() return g ~= nil and TG().SlotOn(g, slot) end
-    function A.canDrop() local g = G() return g ~= nil and TG().SlotOn(g, TG().OTHER[slot]) end
-    function A.setOn(v) local g = G() if g then TG().SetSlotOn(g, slot, v) end end
-    function A.auto() local g = G() return g ~= nil and TG().SlotAuto(g, slot) end
-    function A.setAuto(v) local g = G() if g then TG().SetSlotAuto(g, slot, v) end end
-    function A.remove(i) local g = G() if g then TG().SeqRemove(g, slot, i) end end
-    function A.move(i, d) local g = G() if g then TG().SeqMove(g, slot, i, d) end end
-    function A.set(i, f, v) local g = G() if g then TG().SeqSet(g, slot, i, f, v) end end
-    function A.go(i, v) local g = G() if g then TG().SeqGo(g, slot, i, v) end end
-    function A.add(id, asWhile) local g = G() if g then TG().SeqAdd(g, slot, id, asWhile) end end
+    function A.list() local g, s = G(), S() return (g and s) and TG().Seq(g, s) or {} end
+    function A.on() local g, s = G(), S() return g ~= nil and s ~= nil and TG().SlotOn(g, s) end
+    function A.canDrop() local g, s = G(), S() return not member and g ~= nil and s ~= nil and TG().SlotOn(g, TG().OTHER[s]) end
+    function A.setOn(v) local g, s = G(), S() if g and s then TG().SetSlotOn(g, s, v) end end
+    function A.auto() local g, s = G(), S() return g ~= nil and s ~= nil and TG().SlotAuto(g, s) end
+    function A.setAuto(v) local g, s = G(), S() if g and s then TG().SetSlotAuto(g, s, v) end end
+    function A.remove(i) local g, s = G(), S() if g and s then TG().SeqRemove(g, s, i) end end
+    function A.move(i, d) local g, s = G(), S() if g and s then TG().SeqMove(g, s, i, d) end end
+    function A.set(i, f, v) local g, s = G(), S() if g and s then TG().SeqSet(g, s, i, f, v) end end
+    function A.go(i, v) local g, s = G(), S() if g and s then TG().SeqGo(g, s, i, v) end end
+    function A.place(i, pid, pname) local g, s = G(), S() if g and s then TG().SeqPlace(g, s, i, pid, pname) end end
+    function A.placeName(i, v) local g, s = G(), S() if g and s then TG().SeqPlaceName(g, s, i, v) end end
+    function A.which(i, pid, pname) local g, s = G(), S() if g and s then TG().SeqWhich(g, s, i, pid, pname) end end
+    function A.copy(i) local g, s = G(), S() if g and s then TG().SeqCopy(g, s, i) end end
+    function A.add(id, asWhile) local g, s = G(), S() if g and s then TG().SeqAdd(g, s, id, asWhile) end end
     -- what the player carries, not in this slot's sequence nor the other's
     function A.cands()
         local g = G()
@@ -822,9 +953,9 @@ local function GroupSlot(G, slot)
         return TGO.UseFirst(out)
     end
     function A.others()
-        local g = G()
+        local g, s = G(), S()
         local out = {}
-        for _, e in ipairs(g and TG().Seq(g, TG().OTHER[slot]) or {}) do out[#out + 1] = e.id end
+        for _, e in ipairs((g and s) and TG().Seq(g, TG().OTHER[s]) or {}) do out[#out + 1] = e.id end
         return out
     end
     return A
@@ -848,6 +979,10 @@ local function SmartSlot(R)
     function A.move(i, d) local r = R() if r then TG().SeqMove(r, A.slot(), i, d) end end
     function A.set(i, f, v) local r = R() if r then TG().SeqSet(r, A.slot(), i, f, v) end end
     function A.go(i, v) local r = R() if r then TG().SeqGo(r, A.slot(), i, v) end end
+    function A.place(i, pid, pname) local r = R() if r then TG().SeqPlace(r, A.slot(), i, pid, pname) end end
+    function A.placeName(i, s) local r = R() if r then TG().SeqPlaceName(r, A.slot(), i, s) end end
+    function A.which(i, pid, pname) local r = R() if r then TG().SeqWhich(r, A.slot(), i, pid, pname) end end
+    function A.copy(i) local r = R() if r then TG().SeqCopy(r, A.slot(), i) end end
     function A.add(id, asWhile) local r = R() if r then TG().SeqAdd(r, A.slot(), id, asWhile) end end
     function A.cands()
         local skip, out = {}, {}
@@ -864,6 +999,25 @@ local function SmartSlot(R)
     return A
 end
 TGO.GroupSlot, TGO.SmartSlot = GroupSlot, SmartSlot
+
+-- An icon of a Smart Trinket Group: its Swapping tab draws the sequence it belongs to (a worn slot's icon: that slot;
+-- a bag trinket: the slot whose sequence holds it), the same cards as the group's Swapping tab.
+function TGO.MemberOf(r)
+    local g = r and r.type == "icon" and r.groupId and NS.Store.Get(r.groupId)
+    if not (g and g.groupKind == "trinket" and (r.kind == "trinket" or r.kind == "item")) then return nil end
+    return g
+end
+
+function TGO.MemberSlot(r)
+    local g = TGO.MemberOf(r)
+    if not (g and TG()) then return nil end
+    local d = r.driver or {}
+    if r.kind == "trinket" then
+        local s = tonumber(d.slotID or d.slot)
+        return (s == 13 and "slot13") or (s == 14 and "slot14") or nil
+    end
+    return d.itemID and (TG().SeqSlotOf(g, d.itemID)) or nil
+end
 
 -- Passive trinkets hidden on screen: each slot icon's own "Only on-use trinkets" (a hidden one keeps its spot); the
 -- bag row leaves passive ones out. They stay tracked, so they still swap in.
@@ -1056,6 +1210,16 @@ end
 
 -- A Smart Trinket's Swapping tab: its sequence on the left, its slot, an item ID to add and its face on the right.
 -- The rest of its editor is the item icon's own.
+function Options.TrinketMemberRows(pg, ctx, vis, win)
+    local function G() return TGO.MemberOf(ctx()) end
+    local function V() return vis() and G() ~= nil end
+    Sequence(pg, win, function() return V() and TGO.MemberSlot(ctx()) ~= nil end,
+        GroupSlot(G, function() return TGO.MemberSlot(ctx()) end, true), "L")
+    NS.AT.RowDesc(pg, "Not in a sequence: give it a slot on the group's Trinkets tab.", 30, function()
+        return V() and TGO.MemberSlot(ctx()) == nil
+    end)
+end
+
 function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
     local AT = NS.AT
     local Tr = AT.Tr
@@ -1067,7 +1231,7 @@ function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
     local function Redo() AT.LayoutPage(pg) end
     if trackVis then GuardRows(pg, R, function() return trackVis() and R() ~= nil end) end
     Sequence(pg, win, V, SmartSlot(R), "L")
-    AT.Section(pg, "Smart Trinket", { visibleFn = V, side = "R" })
+    AT.Section(pg, "Smart Trinket Icon", { visibleFn = V, side = "R" })
     AT.RowDropdown(pg, win, "Trinket slot", function() local r = R() return r and r.smart.slot or "slot13" end,
         function(v) local r = R() if r then TG().SmartSet(r, "slot", v) end Redo() end,
         function() return { { value = "slot13", text = Tr("Slot 1") }, { value = "slot14", text = Tr("Slot 2") } } end, V)
@@ -1114,7 +1278,7 @@ if MOD then
     MOD.Register({
         key = "trinketGroup",
         switch = "trinketGroup",
-        name = "Trinket Group",
+        name = "Smart Trinket Group",
         desc = "A group of your two trinket slots and the bag trinkets you pick: click one to wear it.",
         -- two worn slots, a smaller bag trinket over them
         glyph = {
@@ -1130,10 +1294,10 @@ if MOD then
         build = function(pg, m)
             local AT = NS.AT
             AT.Section(pg, m.name)
-            local row = AT.RowToggle(pg, "Trinket Group", m.isOn, m.setOn, MOD.Always,
-                "Adds the Trinket Group to Add > Group. Off, no Trinket Group draws or swaps.")
+            local row = AT.RowToggle(pg, "Smart Trinket Group", m.isOn, m.setOn, MOD.Always,
+                "Adds the Smart Trinket Group to Add > Group. Off, none draws or swaps.")
             MOD.Stamp(row, m, m.switch, "bool", MOD.Always, true)
-            AT.RowDesc(pg, "Make one from Add > Group > Trinket Group, inside any layout.", 20, m.isOn)
+            AT.RowDesc(pg, "Make one from Add > Group > Smart Trinket Group, inside any layout.", 20, m.isOn)
         end,
     })
 end

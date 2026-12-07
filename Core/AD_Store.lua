@@ -5048,8 +5048,10 @@ function Store.CleanKeep(src)
     return out
 end
 
--- A slot's sequence (Drivers\AD_TrinketGroup.lua): up to 8 entries { id, on, n, w, stay, key }, each trinket once
--- (seen: the trinkets the other slot already holds).
+-- A slot's sequence (Drivers\AD_TrinketGroup.lua): up to 8 entries { id, on, n, w, stay, key, pid, pname, pids,
+-- pnames } (pid / pname: a place; pids / pnames: the dungeons or raids a While names, side by side). A
+-- trinket may sit in one slot's list more than once (copies with their own rules), never in both slots' (seen: the
+-- trinkets the other slot already holds).
 Store.SEQ_ON = { ready = true, early = true, always = true, ["while"] = true, key = true, click = true, place = true }
 function Store.CleanSeq(src, seen)
     local out = {}
@@ -5058,17 +5060,36 @@ function Store.CleanSeq(src, seen)
         v = tonumber(v)
         return (v and v >= 0 and v <= 600) and math.floor(v) or d
     end
+    local mine = {}
     for _, e in ipairs(type(src) == "table" and src or {}) do
         local id = type(e) == "table" and tonumber(e.id)
         if id and id > 0 and id == math.floor(id) and not seen[id] and Store.SEQ_ON[e.on] and #out < 8 then
-            seen[id] = true
+            mine[id] = true
             out[#out + 1] = { id = id, on = e.on, n = Secs(e.n, 30), stay = Secs(e.stay, 20),
                 w = (type(e.w) == "string" and #e.w <= 32) and e.w or "mounted",
                 key = (type(e.key) == "string" and #e.key <= 32 and e.key ~= "") and e.key or nil,
                 pid = (tonumber(e.pid) and tonumber(e.pid) > 0) and math.floor(tonumber(e.pid)) or nil,
                 pname = (type(e.pname) == "string" and #e.pname <= 64 and e.pname ~= "") and e.pname or nil }
+            local x = out[#out]
+            -- the dungeons or raids a While names; a single pick saved before the list became one
+            local ids, names = {}, {}
+            if e.on == "while" and type(e.pids) == "table" then
+                for k, v in ipairs(e.pids) do
+                    v = tonumber(v)
+                    local nm = type(e.pnames) == "table" and e.pnames[k]
+                    if v and v > 0 and #ids < 40 then
+                        ids[#ids + 1] = math.floor(v)
+                        names[#ids] = (type(nm) == "string" and #nm <= 64 and nm ~= "") and nm or tostring(math.floor(v))
+                    end
+                end
+            elseif e.on == "while" and x.pid then
+                ids[1], names[1] = x.pid, x.pname or tostring(x.pid)
+            end
+            if e.on == "while" then x.pid, x.pname = nil, nil end
+            if #ids > 0 then x.pids, x.pnames = ids, names end
         end
     end
+    for id in pairs(mine) do seen[id] = true end
     return out
 end
 
@@ -7322,12 +7343,53 @@ function Store.EachRecord(fn)
     end
 end
 
+-- The scratch store: the settings search's stand-ins (one record of every kind,
+-- UI\AD_Options.lua Options.Search) live in a table of their own, never in the
+-- save. Between ScratchEnter and ScratchLeave every record read and write goes
+-- there and Dirty is silent, so nothing draws, saves or refreshes a stand-in;
+-- the save's other parts (settings, defaults) read through as they are.
+-- settings: a table read in place of the save's settings while in (the search
+-- reads every module switched on), nil to read the save's. SC.real: the save
+-- while in, SC.db: the scratch table.
+local SC = {}
+Store.scratch = SC
+function Store.ScratchEnter(settings)
+    if SC.real or not DB then return end
+    SC.real = DB
+    if not SC.db then
+        -- ids far past the save's, so no cache keyed by id mixes the two
+        SC.db = setmetatable({ nextId = 2000000000, records = {} }, {
+            __index = function(_, k) return SC.real and SC.real[k] end })
+    end
+    rawset(SC.db, "settings", settings)
+    DB = SC.db
+    barGroupOf = nil
+end
+function Store.ScratchLeave()
+    if not SC.real then return end
+    DB = SC.real
+    SC.real = nil
+    barGroupOf = nil
+end
+function Store.InScratch() return SC.real ~= nil end
+-- the save's settings table, to copy from (never to write through)
+function Store.Settings()
+    local db = SC.real or DB
+    return db and db.settings
+end
+-- the stand-ins made again (a new save, a new client language)
+function Store.ScratchReset()
+    if not SC.real then SC.db = nil end
+end
+
 -- Change notification
 
 -- what: "tree" (records added/removed/moved), "style" (option values),
 -- "load" (conditions). One coalesced rebuild per frame.
 function Store.Dirty(what, id)
     if what == "tree" then barGroupOf = nil end
+    -- a stand-in changes nothing anyone draws
+    if SC.real then return end
     Events.Fire("AD_DIRTY", what, id)
 end
 

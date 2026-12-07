@@ -277,6 +277,9 @@ function CS.Rows(pg, ctx, tabVisible)
     end
     CS.TreeRow(pg, ctx, function()
         local tag = CS.open[pg]
+        -- the settings search walks the tree of your own class as open
+        local S = Options.Search
+        if tag == nil and S ~= nil and S.indexing == true then tag = NS.Store.ClassTag() end
         return tabVisible() and tag ~= nil and CS.Picked(ctx(), tag)
     end)
 end

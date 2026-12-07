@@ -1045,6 +1045,12 @@ function MOD.SearchWalk(fn)
         local pg = MOD.pages[m.key]
         if pg then
             walk(pg, function(row, sec) fn(row, sec, m.name, nil, m.key) end)
+            -- pages a module lays inside its own (Gear Value's columns)
+            for _, sp in ipairs(m.searchPages or {}) do
+                walk(sp, function(row, sec) fn(row, sec, m.name, nil, m.key) end)
+            end
+            -- a page done: the index may pause here
+            fn(nil, nil, nil, nil, m.key, true)
         end
     end
 end
@@ -1107,7 +1113,8 @@ function MOD.PressRows(pg, m)
         function(v) Store.SetSetting("pressTint", v and true or nil) end,
         function() return phOn() and looked() end,
         "Colors the button-frame looks with the highlight color instead of their own gold and white.")
-    MOD.Stamp(row, m, "pressTint", "bool", looked)
+    -- found while the look is a fill too (the search lists what Look unlocks)
+    MOD.Stamp(row, m, "pressTint", "bool")
 end
 
 -- Core\AD_TooltipIDs.lua reads these as each tooltip builds.

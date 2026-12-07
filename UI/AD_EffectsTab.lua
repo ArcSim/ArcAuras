@@ -3540,9 +3540,45 @@ function EF.Build(pg, ctx, vis, owner, under)
         return out
     end
     EF.Labels = Labels
+    -- every label's answer for a record in one pass, in Find's order
+    local function FindAll(r)
+        local best, listed, any = {}, {}, {}
+        for _, c in ipairs(AllCards(r)) do
+            local on
+            for _, l in ipairs(Labels(r, c)) do
+                local k = l.label
+                if not best[k] then
+                    if on == nil then on = Listed(r, c) and true or false end
+                    if on and (not l.fx or EF.Has(r, c, l.fx)) then
+                        best[k] = { c, l }
+                    elseif on and not listed[k] then
+                        listed[k] = { c, l }
+                    end
+                    if not any[k] then any[k] = { c, l } end
+                end
+            end
+        end
+        for k, v in pairs(any) do
+            if not best[k] then best[k] = listed[k] or v end
+        end
+        return best
+    end
+    EF.FindAll = FindAll
     -- a setting on several triggers (Keep bright on every look): a listed one
-    -- that already has its tab first, then a listed one, then any
-    local function Find(r, label)
+    -- that already has its tab first, then a listed one, then any. memo: the
+    -- index build's table, so each record's cards are read once per build
+    -- (a pass per label made the build quadratic)
+    local function Find(r, label, memo)
+        if memo then
+            local all = memo[r]
+            if not all then
+                all = FindAll(r)
+                memo[r] = all
+            end
+            local hit = all[label]
+            if hit then return hit[1], hit[2] end
+            return nil
+        end
         local listed, any = nil, nil
         for _, c in ipairs(AllCards(r)) do
             for _, l in ipairs(Labels(r, c)) do
@@ -3583,28 +3619,28 @@ function EF.Build(pg, ctx, vis, owner, under)
     end
     -- a hit's note when a switch or a choice hides the setting (rec: a
     -- record the hit was found on)
-    row._adDepNoteFor = function(label, rec)
+    row._adDepNoteFor = function(label, rec, memo)
         local r = rec or Rec()
         local S = Options.Search
         if not (r and S and S.DepNote) then return nil end
-        local _, l = Find(r, label)
+        local _, l = Find(r, label, memo)
         if l and l.fdef then
             return S.DepNote({ _adMeta = { family = "icon", section = l.def.section, def = l.fdef } })
         end
     end
     -- the state a hit sits under, for the search's own words
-    row._adStateFor = function(label, rec)
+    row._adStateFor = function(label, rec, memo)
         local r = rec or Rec()
         if not r then return nil end
-        local c = Find(r, label)
+        local c = Find(r, label, memo)
         return c and c.st and c.st.key or nil
     end
     -- what else finds a hit: its card's name and line, and a pick's choices
     -- ("equipped" finds a trinket's Show, which reads While equipped)
-    row._adWordsFor = function(label, rec)
+    row._adWordsFor = function(label, rec, memo)
         local r = rec or Rec()
         if not r then return nil end
-        local c, l = Find(r, label)
+        local c, l = Find(r, label, memo)
         if not c then return nil end
         local w, picks = {}, {}
         local st = c.count or c.st

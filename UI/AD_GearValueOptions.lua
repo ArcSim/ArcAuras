@@ -1741,6 +1741,8 @@ function P.Build(pg, m)
     end
     P.BuildScale(P.subs[1])
     P.BuildPreview(P.subs[2])
+    -- the settings search walks the columns with the page
+    m.searchPages = P.subs
     host._sync = function() P.LayHost() end
     -- opening the page shows the active group and reads the bags afresh
     pg:HookScript("OnShow", function()

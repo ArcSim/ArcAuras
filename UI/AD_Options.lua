@@ -142,12 +142,31 @@ local function IconTabsFor(rec)
     if rec._adMulti and Options.MultiSelect then return Options.MultiSelect.IconTabs(rec) end
     local tabs = (rec.kind == "item" and type(rec.smart) == "table" and KIND_TABS.smarttrinket)
         or KIND_TABS[rec.kind] or KIND_TABS.spell
+    -- an icon of a Smart Trinket Group: the sequence it belongs to on Swapping
+    local TGO = Options.TrinketGroupOptions
+    if TGO and TGO.MemberOf and TGO.MemberOf(rec) then
+        local key = "member_" .. rec.kind
+        if not KIND_TABS[key] then
+            local t = {}
+            for _, n in ipairs(tabs) do
+                t[#t + 1] = n
+                if n == "Tracking" then t[#t + 1] = "Swapping" end
+            end
+            KIND_TABS[key] = t
+        end
+        tabs = KIND_TABS[key]
+    end
     local empty = Options.iconTabEmpty
     if not empty then return tabs end
+    -- every row of the search walk asks: one answer per record there
+    local S = Options.Search
+    local memo = S and S.walkMemo and S.WalkMemo(rec, "icon tabs")
+    if memo and memo.tabs then return memo.tabs end
     local out = {}
     for _, t in ipairs(tabs) do
         if not empty(rec, t) then out[#out + 1] = t end
     end
+    if memo then memo.tabs = out end
     return out
 end
 Options._iconTabsFor = IconTabsFor   -- test harness handle
@@ -345,7 +364,7 @@ local function GroupPill(pill, groupKind)
     elseif groupKind == "reminder" then pill:Set("Reminder Group", Options.GROUP_COLORS.reminder)
     elseif groupKind == "bar" then pill:Set("Bar Group", YELLOW)
     elseif groupKind == "aurabar" then pill:Set("Aura Bar Group", PURPLE)
-    elseif groupKind == "trinket" then pill:Set("Trinket Group", YELLOW)
+    elseif groupKind == "trinket" then pill:Set("Smart Trinket Group", YELLOW)
     else pill:Set("Icon Group", YELLOW) end
 end
 
@@ -424,7 +443,7 @@ Options.ICON_TILE_WORDS = { spell = "CD icon", aura = "Aura icon", timer = "Cust
     enchant = "Enchant icon", special = "Arc Proc icon", groupbuff = "Group Buff icon", stance = "Stance icon" }
 function Options.IconPillText(kind, rec)
     -- a Smart Trinket is an item icon that swaps its slot
-    if kind == "smarttrinket" or (rec and rec.smart) then return "Smart Trinket", Options.ICON_PILL_COLORS.trinket or COL.arc end
+    if kind == "smarttrinket" or (rec and rec.smart) then return "Smart Trinket Icon", Options.ICON_PILL_COLORS.trinket or COL.arc end
     local text = Options.ICON_PILL_WORDS[kind]
     if not text then return "Icon", COL.dim end
     if kind == "spell" then return text, YELLOW end
@@ -441,7 +460,7 @@ function Options.RecPillText(rec)
         if rec.groupKind == "reminder" then return "Reminder Group", Options.GROUP_COLORS.reminder end
         if rec.groupKind == "bar" then return "Bar Group", YELLOW end
         if rec.groupKind == "aurabar" then return "Aura Bar Group", PURPLE end
-        if rec.groupKind == "trinket" then return "Trinket Group", YELLOW end
+        if rec.groupKind == "trinket" then return "Smart Trinket Group", YELLOW end
         return "Icon Group", YELLOW
     end
     if rec.type == "bar" then return BarPillText(rec.barKind, rec.barMode) end
@@ -8772,6 +8791,9 @@ local function BuildIconEditor(parent)
         rec = rec or SelIcon()
         local out, seen = {}, {}
         if not rec then return out end
+        -- the search walk asks once per row: one answer per tab and record
+        local memo = Options.Search.WalkMemo(rec, tabName)
+        if memo and memo.subs then return memo.subs end
         for _, def in ipairs(SEC_LISTS[tabName] or {}) do
             local s = def.sub
             if s and not seen[s] and BlockApplies(rec, def) then
@@ -8779,6 +8801,7 @@ local function BuildIconEditor(parent)
                 out[#out + 1] = s
             end
         end
+        if memo then memo.subs = out end
         return out
     end
     -- the tab lists leave out a tab none of whose blocks apply (no tab is on
@@ -9731,6 +9754,8 @@ local function BuildIconEditor(parent)
     if Options.SpecialIconRows then Options.SpecialIconRows(pg, SelIcon, IconTabVisible("Tracking"), win) end
     -- a Smart Trinket's slot, use trinkets, passive and swap rules (UI\AD_TrinketGroupOptions.lua)
     if Options.SmartTrinketRows then Options.SmartTrinketRows(pg, SelIcon, IconTabVisible("Swapping"), win, IconTabVisible("Tracking")) end
+    -- a Smart Trinket Group's own icons: the sequence each belongs to
+    if Options.TrinketMemberRows then Options.TrinketMemberRows(pg, SelIcon, IconTabVisible("Swapping"), win) end
 
     Options.BuildYield()
     ConditionRows(pg, SelIcon, IconTabVisible("Load Conditions"))
@@ -12771,6 +12796,9 @@ local function BuildBarPane()
         local rec = SelBar()
         local out, seen = {}, {}
         if not rec then return out end
+        -- the search walk asks once per row: one answer per tab and record
+        local memo = Options.Search.WalkMemo(rec, tabName)
+        if memo and memo.subs then return memo.subs end
         for _, def in ipairs(SEC_LISTS[tabName] or {}) do
             local s = def.sub
             if s and not seen[s] and BlockApplies(rec, def) then
@@ -12778,6 +12806,7 @@ local function BuildBarPane()
                 out[#out + 1] = s
             end
         end
+        if memo then memo.subs = out end
         return out
     end
     -- The settings search walks every tab and applicable sub-panel.
@@ -13327,12 +13356,13 @@ local function BuildBarPane()
     Options.LookBlock("bar", "Appearance", "Gradient", "fill", {}, FC, { when = NotPips })
     -- Runes and essence, either style: how a point that is coming back fills
     -- and its shade. Charged combo points and the fold each have their own.
+    -- The Defaults page has no power to ask: it shows them for the bars that have one.
     BarBlock("Recharge", "resource", "Appearance", {
         "rechargeFill", "rechargeDir", "rechargeColorEnabled", "rechargeColor",
-    }, function(r) return Schema.Recharges(r) end, FC)
+    }, function(r) return r._adDefaults ~= nil or Schema.Recharges(r) end, FC)
     BarBlock("Charged Points", "resource", "Appearance", {
         "chargedShow", "chargedColor",
-    }, function(r) return Schema.ResPower(r) == 4 and NS.IsForever ~= true end, FC)
+    }, function(r) return (r._adDefaults ~= nil or Schema.ResPower(r) == 4) and NS.IsForever ~= true end, FC)
     BarBlock("Fold", "resource", "Appearance", {
         "foldOn", "foldColor",
     }, function(r) return Schema.Foldable(r) end, FC)
@@ -13457,6 +13487,8 @@ local function BuildBarPane()
     local offVis = BarBlock("Off-hand", "fill", "Appearance", {
         "swingOffhandStyle", "swingOffhandColor",
     }, function(r)
+        -- the Defaults page: the look of every bar that turns its off-hand on
+        if r._adDefaults ~= nil then return r.barKind == "swing" end
         return r.barKind == "swing" and ((r.driver and r.driver.swingType) or 0) == 0
             and Store.Resolve(r, "fill", "swingOffhand") == true
     end, SW)
@@ -13472,6 +13504,7 @@ local function BuildBarPane()
     Options.BuildYield()
     -- a ranged bar's windup colours, while its switch on Tracking is on
     BarBlock("Windup", "fill", "Effects", { "swingWindupColor", "swingWaitColor" }, function(r)
+        if r._adDefaults ~= nil then return r.barKind == "swing" end
         return r.barKind == "swing" and ((r.driver and r.driver.swingType) or 0) == 2
             and Store.Resolve(r, "fill", "swingWindup") == true
     end, "Windup")
@@ -13694,6 +13727,10 @@ local function BuildBarPane()
         -- the Defaults page's totem bar has no spell to ask: it shows them
         if r.barKind == "totembar" then return r._adDefaults ~= nil or Schema.TotemBarCounts(r) end
         if r.barKind ~= "cooldown" then return true end
+        -- the Defaults page: the stack text of every bar on a charge spell
+        if r._adDefaults ~= nil then return true end
+        -- the settings search's charge-spell stand-in (never a saved record)
+        if r.standInCharge == true then return true end
         -- the spell the bar reads (its rank, its override)
         local sid = Store.RecordSpellID(r.driver)
         local info = sid and C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
@@ -13731,7 +13768,7 @@ local function BuildBarPane()
         -- runes and essence: each recharging point's own countdown
         local rcVis = BarBlock("Recharge", "text", "Text", {
             "rcShow", "rcSize", "rcOutline", "rcShadow", "rcColor", "rcAnchor", "rcOffsetX", "rcOffsetY", "rcStrata",
-        }, function(r) return Schema.Recharges(r) end)
+        }, function(r) return r._adDefaults ~= nil or Schema.Recharges(r) end)
         BarSub(rcVis, "Recharge format", "text", { "rcDecimalsEnabled", "rcDecimalThreshold" })
         AT.Section(pg, nil, { visibleFn = rcVis })   -- push bar below the sub (BarSub)
         PushBar(pg, SelBar, "text", rcVis)
@@ -18255,9 +18292,22 @@ Options.Search = {
     MAX_EL = 30, MAX_OPT = 60,
     FAMS = { "layout", "group", "icon", "bar" },
     FAM_WORD = { layout = "Layout", group = "Group", icon = "Icon", bar = "Bar",
-        settings = "Settings", modules = "Modules", template = "Template", addwin = "Add window" },
+        settings = "Settings", modules = "Modules", template = "Template", addwin = "Add window",
+        addcard = "Add", page = "Page" },
     -- result order among equal matches: the open editor's family first
-    FAM_RANK = { icon = 1, group = 2, bar = 3, layout = 4, settings = 5, modules = 6, template = 7, addwin = 8 },
+    FAM_RANK = { page = 1, icon = 2, group = 3, bar = 4, layout = 5, settings = 6, modules = 7, addcard = 8,
+        template = 9, addwin = 10 },
+    -- the rail's pages: pane, name, the words that find it besides
+    -- (search words as single words: they are no panel text to translate)
+    PAGES = {
+        { "home", "Home", { "start", "layout", "packs", "updates" } },
+        { "newlayout", "New Layout", { "make", "start", "layout", "pack" } },
+        { "ie", "Import / Export", { "import", "export", "share", "string", "paste", "copy", "Arc", "UI", "Proc", "Tracker" } },
+        { "skins", "Skins", { "bar", "skins", "textures", "look" } },
+        { "defaults", "Defaults", { "every", "item", "defaults", "new", "items", "start" } },
+        { "settings", "Settings", { "panel", "options", "addon" } },
+        { "modules", "Modules", { "extras", "features" } },
+    },
     KIND_WORD = {
         icon = { spell = "spell icons", aura = "aura icons", trinket = "trinket icons",
             item = "item icons", timer = "custom icons", totem = "totem icons",
@@ -18268,7 +18318,8 @@ Options.Search = {
             health = "health bars", enchant = "enchant bars", range = "range bars",
             text = "text elements", texture = "textures", wheel = "wheels", special = "Arc Proc bars", sound = "sounds",
             cdmbar = "Cooldown Manager bars", totembar = "totem bars" },
-        group = { aura = "aura groups", cooldown = "icon groups", reminder = "reminder groups" },
+        group = { aura = "aura groups", cooldown = "icon groups", reminder = "reminder groups",
+            bar = "bar groups", aurabar = "aura bar groups", trinket = "smart trinket groups" },
     },
     -- the ui fields a sample walk moves (put back by RestoreUI)
     UI_KEYS = { "selType", "selId", "selIconId", "grpMode", "layoutTab",
@@ -18303,14 +18354,30 @@ end
 function Options.Search.Shown(s)
     local f = AT.Tr or AT.L
     if type(s) ~= "string" or s == "" or not f then return s end
+    -- an index build asks the same words thousands of times
+    local memo = Options.Search.trMemo
+    local hit = memo and memo[s]
+    if hit then return hit end
     local r = f(s)
-    return (type(r) == "string" and r ~= "") and r or s
+    r = (type(r) == "string" and r ~= "") and r or s
+    if memo then memo[s] = r end
+    return r
 end
 
 -- The English behind drawn words a translation gave, else the words.
 function Options.Search.EnglishOf(s)
     local S = Options.Search
     if type(s) ~= "string" or s == "" then return s end
+    local memo = S.engMemo
+    local hit = memo and memo[s]
+    if hit then return hit end
+    local en = S.EnglishOfRaw(s)
+    if memo then memo[s] = en end
+    return en
+end
+
+function Options.Search.EnglishOfRaw(s)
+    local S = Options.Search
     if not S.rev then
         S.rev = {}
         for k, v in pairs(NS.LocaleStrings or {}) do
@@ -18354,7 +18421,13 @@ end
 -- nil = no match
 function Options.Search.Score(text, q, words)
     if type(text) ~= "string" or text == "" then return nil end
-    local t = Options.Search.Fold(text)
+    return Options.Search.ScoreF(Options.Search.Fold(text), q, words)
+end
+
+-- Score on text already folded (the index folds its words once per build, so
+-- a keystroke makes no strings)
+function Options.Search.ScoreF(t, q, words)
+    if t == "" then return nil end
     if t == q then return 0 end
     local a = t:find(q, 1, true)
     if a == 1 then return 1 end
@@ -18447,10 +18520,7 @@ function Options.Search.FamOf(r)
 end
 
 function Options.Search.KindOf(r)
-    if r.type == "group" then
-        if r.groupKind == "aura" or r.groupKind == "reminder" then return r.groupKind end
-        return "cooldown"
-    end
+    if r.type == "group" then return r.groupKind or "cooldown" end
     if r.type == "icon" then return r.kind or "spell" end
     if r.type == "bar" then return r.barKind or "cooldown" end
     return "layout"
@@ -18460,6 +18530,14 @@ end
 -- group member, aura-group member, or one its aura group packs), a bar's kind
 -- and mode.
 function Options.Search.KeyOf(r)
+    local k = Options.Search.BaseKeyOf(r)
+    -- a stand-in made for rows that hang on one setting: walked on its own,
+    -- matched to your records by the key before the tag
+    if r.standInShape then k = k .. "#" .. r.standInShape end
+    return k
+end
+
+function Options.Search.BaseKeyOf(r)
     if r.type == "icon" then
         local ag, packed = InAuraGroup(r)
         local home = r.groupId and (ag and (packed and ":agp" or ":ag") or ":g") or ":f"
@@ -18472,12 +18550,23 @@ function Options.Search.KeyOf(r)
         end
         local DC = NS.DriverCooldown
         if r.kind == "spell" and DC and DC.IsCharge and DC.IsCharge(r) then shape = shape .. "+ch" end
+        -- a Smart Trinket: an item icon with a Swapping tab
+        if type(r.smart) == "table" then shape = shape .. "+smart" end
         return (r.kind or "spell") .. home .. shape
     end
     if r.type == "bar" then return (r.barKind or "cooldown") .. ":" .. (r.barMode or "") end
-    -- a group showing a party or raid unit's auras has the Members tab
-    if r.type == "group" and Options.UnitAuraOptions and Options.UnitAuraOptions.Members and Options.UnitAuraOptions.Members(r) then
-        return Options.Search.KindOf(r) .. "+members"
+    if r.type == "group" then
+        local k = Options.Search.KindOf(r)
+        -- every aura on a unit draws its own Tracking rows; a party or raid
+        -- unit adds the Members tab
+        if Store.ShowsAll and Store.ShowsAll(r) then k = k .. "+all" end
+        if Options.UnitAuraOptions and Options.UnitAuraOptions.Members and Options.UnitAuraOptions.Members(r) then
+            k = k .. "+members"
+        end
+        -- a Smart Trinket Group's Display tab draws the picked style's rows
+        local TG = NS.TrinketGroup
+        if r.groupKind == "trinket" and TG and TG.Style then k = k .. ":" .. tostring(TG.Style(r)) end
+        return k
     end
     return Options.Search.KindOf(r)
 end
@@ -18506,31 +18595,489 @@ function Options.Search.CurFam()
     return t
 end
 
--- One sample record per key, the open records first.
-function Options.Search.Samples()
+-- The stand-ins' drivers by kind: what each needs to draw its editor.
+Options.Search.STAND_ICON = {
+    aura = { spellID = 100, auraType = "buff" }, trinket = { slot = 13 }, totem = { slot = 1 },
+    enchant = { hand = "main" }, item = { itemID = 6948 }, timer = { spellID = 100, duration = 10 },
+    special = { tracker = "dw" }, ammo = {}, stance = {}, groupbuff = { spellID = 100 },
+}
+Options.Search.STAND_BAR = {
+    resource = { powerType = 0 }, swing = { swingType = 0 }, health = { unit = "player" },
+    cast = { unit = "player" }, enchant = { hand = "main" }, range = {}, text = {}, texture = {},
+    wheel = {}, special = { tracker = "dw" }, sound = {}, cdmbar = { cooldownID = 1, spellID = 100 },
+    totembar = { slot = 1 },
+}
+-- bar kinds with a stacks mode of their own
+Options.Search.STAND_STACKS = { cooldown = true, aura = true, timer = true }
+-- Stand-ins for rows that hang on one setting of the record: each makes its
+-- records (fn(L, G, add): the stand-in layout, the groups by kind, add(rec))
+-- and is walked under its own key (rec.standInShape).
+Options.Search.SHAPES = {
+    -- an aura icon on two spells with its glow on: Glow for, When several are up
+    { "twoSpells", function(L, G, add)
+        local r = add(Store.NewIcon("aura", { spellID = 100, spellIDs = { 100, 101 }, auraType = "debuff" }, nil, L.id, "two"))
+        if r then Store.SetOverride(r, "auraActive", "activeGlow", true) end
+    end },
+    -- every Load Conditions rule added, on one of each family
+    { "who", function(L, G, add)
+        local cls = Store.ClassTag() or "MAGE"
+        local CS, CC = Options.ClassSpec, NS.CustomCode
+        for _, r in ipairs({ add(Store.NewIcon("spell", { spellID = 100 }, nil, L.id, "who")),
+            add(Store.NewBar(L.id, "cooldown", { spellID = 100 }, "who", "duration")),
+            add(Store.NewGroup(L.id, "who", "cooldown")), add(Store.NewLayout("who")) }) do
+            r.c = r.c or {}
+            r.c.levelMin, r.c.zoneMode = 10, "in"
+            r.c.knownMode, r.c.knownSpell = "known", 100
+            if NS.IsForever ~= true then r.c.setID, r.c.setPieces = 1, 2 end
+            r.c.loadWhen = { inCombat = true, mounted = true }
+            if r.type == "group" then r.c.showWhen = { inCombat = true, mounted = true } end
+            -- your class picked (a new record may have it already: a click toggles)
+            if CS and CS.ClickClass and not CS.Picked(r, cls) then CS.ClickClass(r, cls) end
+            if CC and CC.New then CC.New(r, "load") end
+        end
+    end },
+    -- switched off (Never load), on one of each family
+    { "off", function(L, G, add)
+        for _, r in ipairs({ add(Store.NewIcon("spell", { spellID = 100 }, nil, L.id, "off")),
+            add(Store.NewBar(L.id, "cooldown", { spellID = 100 }, "off", "duration")),
+            add(Store.NewGroup(L.id, "off", "cooldown")), add(Store.NewLayout("off")) }) do
+            Store.SetNever(r, true)
+        end
+    end },
+    -- a group and a layout whose icon loads for another class: Their own class checks
+    { "strays", function(L, G, add)
+        local CS = Options.ClassSpec
+        if not (CS and CS.ClickClass) then return end
+        local g = add(Store.NewGroup(L.id, "strays", "cooldown"))
+        local l = add(Store.NewLayout("strays"))
+        local gi = g and Store.NewIcon("spell", { spellID = 100 }, g.id, nil, "s")
+        local li = l and Store.NewIcon("spell", { spellID = 100 }, nil, l.id, "s")
+        for _, p in ipairs({ { g, gi }, { l, li } }) do
+            if p[1] and p[2] then
+                CS.ClickClass(p[1], "MAGE")
+                CS.ClickClass(p[2], "WARRIOR")
+            end
+        end
+    end },
+    -- anchored to a frame (Another anchor, Match the anchor target); a bar on a spell (Anchor spell)
+    { "anchored", function(L, G, add)
+        for _, r in ipairs({ add(Store.NewIcon("spell", { spellID = 100 }, nil, L.id, "anch")),
+            add(Store.NewBar(L.id, "cooldown", { spellID = 100 }, "anch", "duration")),
+            add(Store.NewGroup(L.id, "anch", "cooldown")) }) do
+            Store.SetOverride(r, "anchor", "anchorEnabled", true)
+            Store.SetOverride(r, "anchor", "anchorTargetKind", "frame")
+            Store.SetOverride(r, "anchor", "anchorTargetFrame", "UIParent")
+        end
+    end },
+    { "anchorSpell", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "cooldown", { spellID = 100 }, "anch", "duration"))
+        if not r then return end
+        Store.SetOverride(r, "anchor", "anchorEnabled", true)
+        Store.SetOverride(r, "anchor", "anchorTargetKind", "action")
+        Store.SetOverride(r, "anchor", "anchorTargetFrame", "100")
+    end },
+    -- a free spell icon with its texts pinned, a second and third text, a keybind, a crop
+    { "pins", function(L, G, add)
+        local r = add(Store.NewIcon("spell", { spellID = 100 }, nil, L.id, "pins"))
+        if not r then return end
+        local S = Store.SetOverride
+        S(r, "text", "ammoText", true)
+        S(r, "text", "ammoPinTo", "frame")
+        S(r, "text", "durationPinTo", "cdm")
+        S(r, "label", "labelText", "x")
+        S(r, "label", "labelText2", "x")
+        S(r, "keybind", "keybindEnabled", true)
+        S(r, "appearance", "aspectRatio", 1.5)
+    end },
+    -- On this icon: an aura and a totem, then a cast's own time
+    { "overlayBoth", function(L, G, add)
+        add(Store.NewIcon("spell", { spellID = 100, overlay = { on = true, spellID = 100, auraType = "buff", unit = "player",
+            totem = true } }, nil, L.id, "both"))
+    end },
+    { "overlayCast", function(L, G, add)
+        add(Store.NewIcon("spell", { spellID = 100, overlay = { on = true, source = "cast", seconds = 10 } }, nil, L.id, "cast"))
+    end },
+    -- a Custom Icon with an aura on it
+    { "customAura", function(L, G, add)
+        add(Store.NewIcon("timer", { spellID = 100, duration = 10,
+            overlay = { on = true, spellID = 100, auraType = "buff", unit = "target" } }, nil, L.id, "custom aura"))
+    end },
+    -- an Arc Proc's own texts; a counter tracker's (retail trackers)
+    { "specialTexts", function(L, G, add)
+        local r = add(Store.NewIcon("special", { tracker = "dw" }, nil, L.id, "texts"))
+        if not r then return end
+        Store.SetOverride(r, "label", "labelText4", "{procsLeft}")
+        Store.SetOverride(r, "label", "labelText5", "{chance}")
+        Store.SetOverride(r, "label", "labelText6", "{viol}")
+    end },
+    { "counter", function(L, G, add)
+        local r = add(Store.NewIcon("special", { tracker = "restodre" }, nil, L.id, "counter"))
+        if r then Store.SetOverride(r, "label", "labelText4", "x") end
+    end },
+    -- Tracking shapes: several units, a totem by its spell, an aura counted by totem, a totem from the bar
+    { "auraUnits", function(L, G, add)
+        add(Store.NewIcon("aura", { spellID = 100, auraType = "buff", unit = "player", units = { "player", "target" } },
+            nil, L.id, "units"))
+    end },
+    { "totemSpell", function(L, G, add) add(Store.NewIcon("totem", { spellID = 100 }, nil, L.id, "totem")) end },
+    { "auraTotem", function(L, G, add)
+        add(Store.NewIcon("aura", { spellID = 100, auraType = "buff", unit = "player", totem = true, which = 1 },
+            nil, L.id, "aura totem"))
+    end },
+    { "totemBarPick", function(L, G, add) add(Store.NewIcon("totem", { bar = true, slot = 1 }, nil, L.id, "totem")) end },
+    { "spellOpts", function(L, G, add)
+        local r = add(Store.NewIcon("spell", { spellID = 100 }, nil, L.id, "learned"))
+        if r and Store.SetSpellOpt then Store.SetSpellOpt(r.driver, 100, "learned", true) end
+    end },
+    -- resource bars: each power type with rows of its own, pips, states, the five-second rule
+    { "res4", function(L, G, add) add(Store.NewBar(L.id, "resource", { powerType = 4 }, "combo")) end },
+    { "res5", function(L, G, add) add(Store.NewBar(L.id, "resource", { powerType = 5 }, "runes")) end },
+    { "res7", function(L, G, add) add(Store.NewBar(L.id, "resource", { powerType = 7 }, "shards")) end },
+    { "resPips", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "resource", { powerType = 0 }, "pips"))
+        if r then Store.SetOverride(r, "resource", "style", "pips") end
+    end },
+    { "resStates", function(L, G, add)
+        -- rows already in today's shape (statesV), so nothing converts them
+        local r = add(Store.NewBar(L.id, "resource", { powerType = -1, statesV = Store.RES_STATES_V, resColors = {
+            { when = "below", value = 20, fill = { 1, 0, 0, 1 }, glow = {} },
+            { when = "enough", rowSpells = { 100 }, mark = true } } }, "states"))
+    end },
+    -- a look per talent (its own rows replace the bar's states)
+    { "resLooks", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "resource", { powerType = -1 }, "looks"))
+        if r then r.looks = { by = "talent" } end
+    end },
+    { "resStatesAutocast", function(L, G, add)
+        add(Store.NewBar(L.id, "resource", { powerType = -1, statesV = Store.RES_STATES_V, resColors = {
+            { when = "below", value = 20, fill = { 1, 0, 0, 1 }, glow = { style = "autocast" } } } }, "autocast"))
+    end },
+    { "resFsr", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "resource", { powerType = 0 }, "fsr"))
+        if not r then return end
+        Store.SetOverride(r, "regen", "fsrOn", true)
+        Store.SetOverride(r, "regen", "fsrText", true)
+        Store.SetOverride(r, "regen", "fsrTextPinTo", "cdm")
+    end },
+    -- the old power bar kind (Divider color, Power type)
+    { "legacyStack", function(L, G, add) add(Store.NewBar(L.id, "stack", { powerType = 0 }, "legacy")) end },
+    -- other bars: an off-hand, a ranged swing, cast stages, two glows and a trigger, a deck's place,
+    -- a custom range, charges, a learned spell, totem bars, a sound's rule, a custom bar's rules
+    { "swingOh", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "swing", { swingType = 0 }, "oh"))
+        if r then Store.SetOverride(r, "fill", "swingOffhand", true) end
+    end },
+    { "swingRanged", function(L, G, add) add(Store.NewBar(L.id, "swing", { swingType = 2 }, "ranged")) end },
+    { "castStages", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "cast", { unit = "player" }, "stages"))
+        if r then Store.SetOverride(r, "fill", "castStageColors", true) end
+    end },
+    { "glowsTrigger", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "cooldown", { spellID = 100 }, "glows", "duration"))
+        if not r then return end
+        Store.SetOverride(r, "glows", "barGlowCount", 2)
+        if NS.ExtTriggers and NS.ExtTriggers.Add then NS.ExtTriggers.Add(r, "spell") end
+    end },
+    { "deckPos", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "special", { tracker = "dw" }, "deck"))
+        if not r then return end
+        Store.SetOverride(r, "deck", "posShow", true)
+        Store.SetOverride(r, "deck", "posPinTo", "frame")
+    end },
+    { "deckPosCdm", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "special", { tracker = "dw" }, "deck"))
+        if not r then return end
+        Store.SetOverride(r, "deck", "posShow", true)
+        Store.SetOverride(r, "deck", "posPinTo", "cdm")
+    end },
+    { "rangeCustom", function(L, G, add) add(Store.NewBar(L.id, "range", { preset = "custom", bands = {} }, "range")) end },
+    { "cdCharges", function(L, G, add)
+        for _, mode in ipairs({ "duration", "stack" }) do
+            local r = add(Store.NewBar(L.id, "cooldown", { spellID = 100 }, "charges", mode))
+            if r then r.standInCharge = true end
+        end
+    end },
+    { "cdKnown", function(L, G, add)
+        add(Store.NewBar(L.id, "cooldown", { spellID = 100, onlyKnown = true }, "known", "duration"))
+    end },
+    { "totembarSpell", function(L, G, add) add(Store.NewBar(L.id, "totembar", { slot = 1, spellID = 100 }, "totem")) end },
+    { "totembarWhich", function(L, G, add)
+        add(Store.NewBar(L.id, "totembar", { slot = 1, spellID = 100, which = 1 }, "totem"))
+    end },
+    { "soundRule", function(L, G, add)
+        add(Store.NewBar(L.id, "sound", { rules = { { when = "cast", spellID = 100, act = "sound" } } }, "sound"))
+    end },
+    { "rules", function(L, G, add)
+        add(Store.NewBar(L.id, "timer", { rules = {
+            { when = "cast", spellID = 100, act = "start", secs = 5, combat = "in", talent = 1, spellReady = 100,
+                stacksMin = 1, stacksMax = 3, withinRule = 2, withinSecs = 1, timer = "running" },
+            { when = "chain", act = "add", count = 1, restartToo = true } } }, "rules", "duration"))
+    end },
+    -- text elements: every source, the rules one showing both, an aura's time by % and by seconds
+    { "textSources", function(L, G, add)
+        for _, src in ipairs(Schema.TEXT_SOURCES or {}) do
+            add(Store.NewBar(L.id, "text", { source = src, spellID = 100, unit = "player" }, src))
+        end
+    end },
+    { "textRules", function(L, G, add) add(Store.NewBar(L.id, "text", { source = "rules", show = "both" }, "rules")) end },
+    { "textSpell", function(L, G, add) add(Store.NewBar(L.id, "text", { source = "spellCd", spellID = 100 }, "spell")) end },
+    { "textAura", function(L, G, add)
+        add(Store.NewBar(L.id, "text", { source = "auraText", spellID = 100, auraType = "buff", unit = "player",
+            when = "time", timeUnit = "sec" }, "aura"))
+    end },
+    { "textAuraPct", function(L, G, add)
+        add(Store.NewBar(L.id, "text", { source = "auraText", spellID = 100, auraType = "buff", unit = "player",
+            when = "time" }, "aura"))
+    end },
+    { "textItem", function(L, G, add) add(Store.NewBar(L.id, "text", { source = "custom" }, "item")) end },
+    -- textures: rules, a fill, a picture by stacks, by value, a spell's cooldown
+    { "texRules", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "texture", { source = "rules" }, "rules"))
+        if not r then return end
+        Store.SetOverride(r, "texlook", "mode", "fill")
+        Store.SetOverride(r, "texlook", "fillBy", "stacks")
+    end },
+    { "texFill", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "texture", {}, "fill"))
+        if r then Store.SetOverride(r, "texlook", "mode", "fill") end
+    end },
+    { "texShow", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "texture", {}, "show"))
+        if not r then return end
+        Store.SetOverride(r, "texstate", "stackBands", 1)
+        Store.SetOverride(r, "pictext", "ptStkShow", true)
+        Store.SetOverride(r, "texlook", "motion", "flash")
+    end },
+    { "texValue", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "texture", { source = "health", unit = "player" }, "value"))
+        if r then Store.SetOverride(r, "texstate", "valShow", "above") end
+    end },
+    { "texValuePts", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "texture", { source = "power" }, "points"))
+        if not r then return end
+        Store.SetOverride(r, "texstate", "valShow", "above")
+        Store.SetOverride(r, "texstate", "valUnit", "points")
+    end },
+    { "texCd", function(L, G, add) add(Store.NewBar(L.id, "texture", { source = "spellCd", spellID = 100 }, "cd")) end },
+    -- groups: a Reminder group with an aura reminder, a group with a pinned frame and cropped pictures
+    { "reminderAura", function(L, G, add)
+        local g = add(Store.NewGroup(L.id, "reminders", "reminder"))
+        if g and Store.NewAuraReminder then
+            Store.NewAuraReminder(g.id, { spellID = 100, auraType = "buff", unit = "player" }, "aura")
+        end
+    end },
+    { "pinsGrp", function(L, G, add)
+        local g = add(Store.NewGroup(L.id, "pins", "cooldown"))
+        if not g then return end
+        local P = NS.Pins
+        local pin = P and P.Add and P.Add(g)
+        -- a pair none of the named sides is (Points shows for it)
+        if pin then pin.src, pin.dst = "TOPLEFT", "BOTTOMRIGHT" end
+        Store.SetOverride(g, "arrangement", "cropIcons", true)
+        Store.SetOverride(g, "arrangement", "iconWidth", 48)
+    end },
+}
+
+-- One record of every kind, home and shape the editors draw, made once in the
+-- scratch store (Store.ScratchEnter: never in the save, never drawn). Call
+-- inside the scratch store.
+function Options.Search.StandIns(pause)
+    local S = Options.Search
+    local have = S.stand
+    if have and have[1] and Store.Get(have[1].id) == have[1] then return have end
+    pause = pause or function() end
+    local out = {}
+    local function add(r)
+        if r then out[#out + 1] = r end
+        return r
+    end
+    local function copy(t)
+        local c = {}
+        for k, v in pairs(t or {}) do c[k] = v end
+        return c
+    end
+    local L = add(Store.NewLayout("Stand-in"))
+    if not L then return out end
+    local G = {}
+    for _, k in ipairs(Schema.GROUP_KINDS or {}) do G[k] = add(Store.NewGroup(L.id, k, k)) end
+    -- an aura group that packs (its icons lose Load When / Fade When), one
+    -- showing every aura on you, one on a party member
+    local packed = add(Store.NewGroup(L.id, "packed", "aura"))
+    -- its own sample (Pack direction); its icons are their own key already
+    if packed then
+        Store.SetOverride(packed, "arrangement", "dynamicLayout", true)
+        packed.standInShape = "packed"
+    end
+    local all = add(Store.NewGroup(L.id, "all", "aura"))
+    if all then Store.SetOverride(all, "unitAuras", "shows", "unit") end
+    local party = add(Store.NewGroup(L.id, "party", "aura"))
+    if party then
+        Store.SetOverride(party, "unitAuras", "shows", "unit")
+        Store.SetOverride(party, "unitAuras", "unit", "party")
+    end
+    -- a Smart Trinket Group per Display style past the first
+    for _, st in ipairs({ "corner", "row" }) do
+        local g = add(Store.NewGroup(L.id, st, "trinket"))
+        if g then Store.SetOverride(g, "trinketGroup", "style", st) end
+    end
+    -- every icon kind free, and in each group that takes it
+    for _, k in ipairs(Schema.ICON_KINDS or {}) do
+        pause()
+        local d = S.STAND_ICON[k] or { spellID = 100 }
+        add(Store.NewIcon(k, copy(d), nil, L.id, k))
+        for _, g in ipairs({ G.cooldown or false, G.aura or false, packed or false }) do
+            if g and Store.GroupTakes(g, k) then add(Store.NewIcon(k, copy(d), g.id, nil, k)) end
+        end
+    end
+    -- a spell icon's shapes: an aura on it, only its glows, charges
+    local ov = add(Store.NewIcon("spell", { spellID = 100, overlay = { on = true, spellID = 100, auraType = "buff", unit = "player" } },
+        nil, L.id, "aura on"))
+    local go = add(Store.NewIcon("spell", { spellID = 100, overlay = { on = true, spellID = 100, auraType = "buff", unit = "player" } },
+        nil, L.id, "glows only"))
+    if go then Store.SetOverride(go, "auraActive", "overlayCover", false) end
+    local ch = add(Store.NewIcon("spell", { spellID = 100 }, nil, L.id, "charges"))
+    if ch then ch.standInCharge = true end
+    if ov and G.cooldown then
+        add(Store.NewIcon("spell", { spellID = 100, overlay = { on = true, spellID = 100, auraType = "buff", unit = "player" } },
+            G.cooldown.id, nil, "aura on"))
+    end
+    -- a Smart Trinket icon
+    local TG = NS.TrinketGroup
+    if TG and TG.NewSmart then add(TG.NewSmart(nil, L.id)) end
+    -- the shapes: each record they make is walked under its own key
+    for _, sh in ipairs(S.SHAPES) do
+        pause()
+        local n0 = #out
+        sh[2](L, G, add)
+        -- one tag per record, so two of one kind are both walked
+        for i = n0 + 1, #out do
+            out[i].standInShape = (#out - n0 > 1) and (sh[1] .. (i - n0)) or sh[1]
+        end
+    end
+    -- every bar kind, in each of its modes
+    local kinds = {}
+    for _, k in ipairs(Schema.BAR_KINDS or {}) do kinds[#kinds + 1] = k end
+    kinds[#kinds + 1] = "timer"
+    for _, k in ipairs(kinds) do
+        pause()
+        local d = S.STAND_BAR[k] or { spellID = 100 }
+        add(Store.NewBar(L.id, k, copy(d), k, "duration"))
+        if S.STAND_STACKS[k] then add(Store.NewBar(L.id, k, copy(d), k, "stack")) end
+    end
+    S.stand = out
+    return out
+end
+
+-- One sample per key, from the stand-ins: the index never reads your own items,
+-- so it finds every kind's rows whatever the save holds, and an edit to an item
+-- leaves it standing.
+function Options.Search.Samples(yield)
     local S = Options.Search
     local out = { layout = {}, group = {}, icon = {}, bar = {} }
     local seen = {}
-    local function add(r)
-        local fam = S.FamOf(r)
-        if not fam then return end
-        local key = S.KeyOf(r)
-        if seen[fam .. "|" .. key] then return end
-        seen[fam .. "|" .. key] = true
-        local list = out[fam]
-        list[#list + 1] = { rec = r, key = key, kind = S.KindOf(r) }
+    -- the record open in each editor first, from the save: what you made on it
+    -- (an own look's name) is found too, and its rows say where they sit on it
+    for _, fam in ipairs(S.FAMS) do
+        local r = S.OpenFor(fam)
+        if r and not r._adMulti then
+            local list = out[fam]
+            list[#list + 1] = { rec = r, key = S.KeyOf(r), base = S.BaseKeyOf(r), kind = S.KindOf(r), own = true }
+        end
     end
-    for _, fam in ipairs(S.FAMS) do add(S.OpenFor(fam)) end
-    for _, layout in ipairs(Store.Layouts()) do
-        add(layout)
-        for _, m in ipairs(Store.MembersOf(layout)) do
-            add(m)
-            if m.type == "group" then
-                for _, ic in ipairs(Store.IconsOf(m)) do add(ic) end
+    Store.ScratchEnter()
+    -- making them takes a while once a session: a pause between kinds
+    local pause = yield and function()
+        Store.ScratchLeave()
+        yield()
+        Store.ScratchEnter()
+    end
+    for _, r in ipairs(S.StandIns(pause)) do
+        local fam = S.FamOf(r)
+        if fam then
+            local key = S.KeyOf(r)
+            if not seen[fam .. "|" .. key] then
+                seen[fam .. "|" .. key] = true
+                local list = out[fam]
+                list[#list + 1] = { rec = r, key = key, base = S.BaseKeyOf(r), kind = S.KindOf(r) }
             end
         end
     end
+    Store.ScratchLeave()
     return out
+end
+
+-- Your own records in the panel's order: every layout, its members, a group's icons.
+function Options.Search.EachOwn(fn)
+    for _, layout in ipairs(Store.Layouts()) do
+        if fn(layout) then return layout end
+        for _, m in ipairs(Store.MembersOf(layout)) do
+            if fn(m) then return m end
+            if m.type == "group" then
+                for _, ic in ipairs(Store.IconsOf(m)) do
+                    if fn(ic) then return ic end
+                end
+            end
+        end
+    end
+end
+
+-- The record a jump opens: the one open now when it draws the row, else the
+-- first of yours that does; nil when you have none of that kind yet.
+function Options.Search.TargetFor(e)
+    local S = Options.Search
+    local base = e.base or {}
+    local open = S.OpenFor(e.fam)
+    if open and base[S.KeyOf(open)] then return open end
+    return S.EachOwn(function(r) return S.FamOf(r) == e.fam and base[S.KeyOf(r)] == true end)
+end
+
+-- Where the row sits for this record (a row's tab or sub-tab can follow the
+-- record: the ammo colours sit under Stacks while the count reads ammo); nil
+-- when this record draws it nowhere. One walk, on a click.
+function Options.Search.Locate(e, rec)
+    local S = Options.Search
+    if not (e.row and rec and S.SEARCH_SRC_OK(e.fam)) then return nil end
+    local saved = S.SaveUI()
+    S.walking = saved
+    -- the row itself, else one of the same setting (one field drawn in two
+    -- blocks), else one of the same words
+    local m = (not e.isSection) and e.row._adMeta
+    local hits = {}
+    S.WalkSample(e.fam, rec, function(row, sec, t, sb)
+        local rank
+        if e.isSection then
+            if sec == e.sec then rank = 1 elseif S.SecTitle(sec) == e.label then rank = 3 end
+        elseif row == e.row then
+            rank = 1
+        else
+            local rm = row._adMeta
+            if m and rm and rm.field == m.field and rm.section == m.section and rm.family == m.family then
+                rank = 2
+            elseif S.RowLabel(row) == e.label then
+                rank = 3
+            end
+        end
+        if rank and not hits[rank] then hits[rank] = { t, sb or false, row } end
+    end)
+    S.walking = nil
+    S.RestoreUI(saved)
+    local h = hits[1] or hits[2] or hits[3]
+    if not h then return nil end
+    return h[1], h[2], h[3]
+end
+
+function Options.Search.SEARCH_SRC_OK(fam)
+    return Options.SEARCH_SRC ~= nil and Options.SEARCH_SRC[fam] ~= nil
+end
+
+-- The Add window card that makes a record like the stand-in a row was found on.
+function Options.Search.CardFor(e)
+    local r = e.recs and e.recs[1]
+    if not r then return nil end
+    if r.type == "icon" then return { sec = "Icon", id = type(r.smart) == "table" and "smarttrinket" or (r.kind or "spell") } end
+    if r.type == "bar" then return { sec = "Bar", id = r.barKind or "cooldown" } end
+    if r.type == "group" then return { sec = "Group", id = r.groupKind or "cooldown" } end
+    return nil
 end
 
 -- The selection and tab state a walk moves, saved by key list: a nil value
@@ -18608,45 +19155,60 @@ function Options.Search.WalkPage(pg, sink)
 end
 
 -- One sample: select it the way its pane would (nothing refreshes), then walk
--- every tab and every applicable sub-panel of its editor page.
-function Options.Search.WalkSample(fam, rec, add)
+-- every tab and every applicable sub-panel of its editor page. pause: called
+-- between two pages (the sliced rebuild); it may hand the frame back, so the
+-- selection is made again after it.
+function Options.Search.WalkSample(fam, rec, add, pause)
     local S = Options.Search
     local src = Options.SEARCH_SRC and Options.SEARCH_SRC[fam]
     if not (src and src.page) then return end
-    local tabs, setTab, setSub
+    local Pick, tabs, setTab, setSub
     if fam == "layout" then
-        ui.selType, ui.selId = "layout", rec.id
-        tabs = src.tabs
+        Pick = function() ui.selType, ui.selId = "layout", rec.id end
         setTab = function(t) ui.layoutTab = t end
     elseif fam == "group" then
-        ui.selType, ui.selId, ui.grpMode = "group", rec.id, "grp"
-        -- the tabs this group's kind shows (a Reminder group has its own)
-        tabs = (src.tabsFor and src.tabsFor(rec)) or src.tabs
+        Pick = function() ui.selType, ui.selId, ui.grpMode = "group", rec.id, "grp" end
         setTab = function(t) ui.grpTab = t end
         setSub = function(t, s)
             if t == "Position" then ui.grpPosSec = s else ui.grpSec = s end
         end
     elseif fam == "icon" then
         -- the icon editor's host: its group in icon mode, or its layout
-        if rec.groupId then
-            ui.selType, ui.selId, ui.grpMode = "group", rec.groupId, "ico"
-        else
-            ui.selType, ui.selId = "free", rec.layoutId
+        Pick = function()
+            if rec.groupId then
+                ui.selType, ui.selId, ui.grpMode = "group", rec.groupId, "ico"
+            else
+                ui.selType, ui.selId = "free", rec.layoutId
+            end
+            ui.selIconId = rec.id
         end
-        ui.selIconId = rec.id
-        tabs = IconTabsFor(rec)
         setTab = function(t) ui.icoTab = t end
         setSub = function(t, s) ui.icoSec[t] = s end
     elseif fam == "bar" then
-        ui.selType, ui.selId = "bar", rec.id
-        tabs = BAR_TABS[rec.barKind] or BAR_TABS.cooldown
+        Pick = function() ui.selType, ui.selId = "bar", rec.id end
         setTab = function(t) ui.barTab = t end
         setSub = function(t, s) ui.barSec[t] = s end
     end
+    if not Pick then return end
+    Pick()
+    if fam == "layout" then
+        tabs = src.tabs
+    elseif fam == "group" then
+        -- the tabs this group's kind shows (a Reminder group has its own)
+        tabs = (src.tabsFor and src.tabsFor(rec)) or src.tabs
+    elseif fam == "icon" then
+        tabs = IconTabsFor(rec)
+    else
+        tabs = BAR_TABS[rec.barKind] or BAR_TABS.cooldown
+    end
     -- a panel pick (the Conditions tab's state and effect) stands aside, so
     -- every block a sample has is walked
-    local was = S.indexing
+    local was, wasMemo = S.indexing, S.walkMemo
     S.indexing = true
+    -- nothing writes during a walk: answers asked once per row are kept for it
+    local memo = {}
+    S.walkMemo = memo
+    local first = true
     for _, tab in ipairs(tabs or {}) do
         setTab(tab)
         local subs = (src.subs and src.subs(tab)) or {}
@@ -18654,13 +19216,41 @@ function Options.Search.WalkSample(fam, rec, add)
         local chips = #subs >= 2
         if #subs == 0 then subs = { false } end
         for _, sub in ipairs(subs) do
+            if pause and not first then
+                -- the frame is the panel's again: no walk state shows in it
+                S.indexing, S.walkMemo = was, wasMemo
+                pause()
+                S.indexing, S.walkMemo = true, memo
+                Pick()
+                setTab(tab)
+            end
+            first = false
             if sub and setSub then setSub(tab, sub) end
             S.WalkPage(src.page, function(row, sec)
                 add(row, sec, tab, chips and sub or nil)
             end)
         end
     end
-    S.indexing = was
+    S.indexing, S.walkMemo = was, wasMemo
+end
+
+-- The walk's kept answers for a record and a key (a table to fill); nil
+-- outside a walk, where nothing is kept.
+function Options.Search.WalkMemo(rec, key)
+    local m = Options.Search.walkMemo
+    if not (m and rec) then return nil end
+    local byRec = m[rec]
+    if not byRec then
+        byRec = {}
+        m[rec] = byRec
+    end
+    local k = key or ""
+    local t = byRec[k]
+    if not t then
+        t = {}
+        byRec[k] = t
+    end
+    return t
 end
 
 -- "Appearance  >  Fill": tab, sub-panel, section - each once
@@ -18771,11 +19361,15 @@ end
 -- (row._adSearch lists the checkboxes a grid row offers); and a titled section
 -- whose name is not already its tab's or sub-panel's, so a block of custom rows
 -- (Faction, Classes, Talents) is found by its name.
-function Options.Search.BuildIndex()
+-- yield: a pause between steps (the sliced rebuild, Options.Search.Rebuild):
+-- each step leaves the save and the selection as they were before it pauses.
+function Options.Search.BuildIndex(yield)
     local S = Options.Search
+    S.Recover()
     local idx = { list = {}, byRow = {}, byCell = {}, bySec = {}, famKinds = {} }
-    -- the translations are read again with the index
+    -- the translations are read again with the index, each word once
     S.rev = nil
+    S.trMemo, S.engMemo = {}, {}
     local function new(fam, row, sec, tab, sub, label, secTitle)
         local e = { fam = fam, row = row, sec = sec, label = label, tab = tab, sub = sub,
             secTitle = secTitle, kinds = {}, keys = {}, recs = {},
@@ -18788,6 +19382,8 @@ function Options.Search.BuildIndex()
         e.kinds[smp.kind] = true
         if not e.keys[smp.key] then
             e.keys[smp.key] = true
+            e.base = e.base or {}
+            e.base[smp.base] = true
             e.recs[#e.recs + 1] = smp.rec
         end
     end
@@ -18830,34 +19426,97 @@ function Options.Search.BuildIndex()
         end
         seen(e, smp)
     end
-    local saved = S.SaveUI()
-    local samples = S.Samples()
+    local samples = S.Samples(yield)
     for _, fam in ipairs(S.FAMS) do
         local kinds = {}
         idx.famKinds[fam] = kinds
         for _, smp in ipairs(samples[fam]) do
             kinds[smp.kind] = true
+            -- the stand-in is read in the scratch store, the selection moved
+            -- for it and put back, so a pause after it finds the panel whole
+            local saved = S.SaveUI()
+            -- a stand-in in the scratch store, the open record in the save
+            local scratch = not smp.own
+            if scratch then Store.ScratchEnter() end
+            S.walking = saved
+            -- between two pages the frame may go back to the panel, the save
+            -- and the selection as they were
+            local pause = yield and function()
+                S.walking = nil
+                Store.ScratchLeave()
+                S.RestoreUI(saved)
+                yield()
+                saved = S.SaveUI()
+                if scratch then Store.ScratchEnter() end
+                S.walking = saved
+            end
             S.WalkSample(fam, smp.rec, function(row, sec, tab, sub)
                 visit(fam, smp, row, sec, tab, sub)
-            end)
+            end, pause)
+            S.walking = nil
+            Store.ScratchLeave()
+            S.RestoreUI(saved)
+            if yield then yield() end
         end
     end
-    S.RestoreUI(saved)
     -- the addon pages: no record, no tabs, drawn as they are
     local set = Options.SEARCH_SRC and Options.SEARCH_SRC.settings
     if set and set.page then
         S.WalkPage(set.page, function(row, sec) visit("settings", nil, row, sec, nil, nil) end)
     end
+    if yield then yield() end
     -- the Modules page (UI\AD_Modules.lua): its cards, found by name and by the
     -- words of their line, then each module's rows under "Modules > <module>";
     -- e.mod names the module page the jump opens
-    if Options.Modules then
-        Options.Modules.SearchWalk(function(row, sec, sub, words, key)
+    local MOD = Options.Modules
+    if MOD then
+        -- walked with every module switched on (the scratch store's settings),
+        -- so a module that is off still lists its rows; each names its switch
+        local on, off = {}, {}
+        for k, v in pairs(Store.Settings and Store.Settings() or {}) do on[k] = v end
+        for _, m in ipairs(MOD.list or {}) do
+            if m.switch then on[m.switch] = true end
+            if m.isOn and not m.isOn() then off[m.key] = m.name end
+        end
+        Store.ScratchEnter(on)
+        MOD.SearchWalk(function(row, sec, sub, words, key, pageDone)
+            if pageDone then
+                -- one module page a step
+                if yield then
+                    Store.ScratchLeave()
+                    yield()
+                    Store.ScratchEnter(on)
+                end
+                return
+            end
             visit("modules", nil, row, sec, "Modules", sub)
             local se, re = idx.bySec[sec], idx.byRow[row]
             if se then se.mod = key end
-            if re then re.mod, re.words = key, words end
+            if re then re.mod, re.words, re.modOff = key, words, key and off[key] end
+            local cells = idx.byCell[row]
+            for _, ce in pairs(cells or {}) do ce.mod, ce.modOff = key, key and off[key] end
         end)
+        Store.ScratchLeave()
+    end
+    -- the pages beside the editors: their rows under the page's name; the jump
+    -- opens the page and flashes the row
+    local others = {
+        { pane = "home", name = "Home", page = Options.Home and Options.Home.pg },
+        { pane = "newlayout", name = "New Layout", page = NS.NewLayout and NS.NewLayout.pg },
+    }
+    for _, o in ipairs(others) do
+        if o.page then
+            if yield then yield() end
+            S.WalkPage(o.page, function(row, sec)
+                visit("page", nil, row, sec, o.name, nil)
+                local se, re = idx.bySec[sec], idx.byRow[row]
+                if se and not se.pane then se.pane, se.page = o.pane, o.page end
+                if re and not re.pane then re.pane, re.page = o.pane, o.page end
+                for _, ce in pairs(idx.byCell[row] or {}) do
+                    if not ce.pane then ce.pane, ce.page = o.pane, o.page end
+                end
+            end)
+        end
     end
     -- the Add window's ready-made Custom Bars and Icons (UI\AD_CustomOptions.lua):
     -- no row of an editor, found by name, class and line; the jump opens the
@@ -18879,12 +19538,50 @@ function Options.Search.BuildIndex()
         local e = new("addwin", nil, nil, nil, nil, "Classic view", nil)
         e.addView, e.words = true, "Add New window old tabs dropdowns New view"
     end
+    -- the Add window's cards, every section's every kind: the jump opens the
+    -- Add window on the card
+    local AW = Options.AddWin
+    for _, sec in ipairs(AW and AW.SECTIONS or {}) do
+        for _, k in ipairs(AW.Kinds(sec)) do
+            local e = new("addcard", nil, nil, "Add", AW.SectionTitle(sec), k.name, nil)
+            e.addCard = { sec = sec, id = k.id }
+            e.words = table.concat({ k.short or "", k.hint or "", k.def or "", "Add", "New" }, " ")
+        end
+    end
+    -- the rail's pages by their names
+    for _, pg in ipairs(S.PAGES) do
+        local e = new("page", nil, nil, nil, nil, pg[2], nil)
+        e.pane, e.words = pg[1], table.concat(pg[3], " ")
+    end
+    -- a row of several settings reads each record's settings once per build;
+    -- the records are stand-ins, read in the scratch store
+    local memo = {}
+    -- a stand-in is read in the scratch store, an open record in the save
+    local function Use(r)
+        local want = S.IsStandIn(r)
+        if want ~= Store.InScratch() then
+            if want then Store.ScratchEnter() else Store.ScratchLeave() end
+        end
+        return r
+    end
+    -- a pause once a step has had its time (inside an entry too: the first
+    -- one of a row of several reads every stand-in it was found on)
+    local t0 = yield and debugprofilestop()
+    local function Breathe()
+        if t0 and debugprofilestop() - t0 >= S.RB_MS then
+            Store.ScratchLeave()
+            yield()
+            t0 = debugprofilestop()
+        end
+    end
     for _, e in ipairs(idx.list) do
+        Breathe()
         -- a cell's own words on every record it was found on
         if e.row and not e.isSection and e.row._adWordsFor and not e.words then
             local got, seenW, cards = {}, {}, {}
             for _, r in ipairs(e.recs) do
-                local w, picks, card = e.row._adWordsFor(e.label, r)
+                Breathe()
+                local w, picks, card = e.row._adWordsFor(e.label, Use(r), memo)
                 for _, v in ipairs(picks or {}) do
                     if not seenW[v] then
                         seenW[v] = true
@@ -18921,7 +19618,7 @@ function Options.Search.BuildIndex()
             local have = {}
             for _, a in ipairs(e.alts or {}) do have[a] = true end
             for _, r in ipairs(e.recs) do
-                local pw = md.pickWords(r) or {}
+                local pw = md.pickWords(Use(r)) or {}
                 for _, k in ipairs({ "up", "worn", "missing" }) do
                     local v = pw[k]
                     if type(v) == "string" and not have[v] then
@@ -18940,14 +19637,65 @@ function Options.Search.BuildIndex()
         e.dep = (e.row and not e.isSection) and S.DepNote(e.row) or nil
         -- a setting on a row of several (an effect editor's) has its own
         if e.dep == nil and e.row and not e.isSection and e.row._adDepNoteFor then
-            e.dep = e.row._adDepNoteFor(e.label, e.recs[1])
+            e.dep = e.row._adDepNoteFor(e.label, e.recs[1] and Use(e.recs[1]), memo)
+        end
+        -- a row of a module that is off waits on the module's switch
+        if e.dep == nil and e.modOff and MOD and MOD.byKey and MOD.byKey[e.modOff] then
+            e.dep = AT.Tr("shows when %s is on"):format(S.Shown(MOD.byKey[e.modOff].name))
         end
         S.AddWords(e)
         e.hay = S.Fold(e.label .. " " .. e.path .. (e.words and (" " .. e.words) or "")
             .. (e.extra and (" " .. e.extra) or ""))
+        e.labelF = S.Fold(e.label)
+        if e.alts then
+            e.altsF = {}
+            for i, a in ipairs(e.alts) do e.altsF[i] = S.Fold(a) end
+        end
     end
-    S.idx = idx
+    Store.ScratchLeave()
+    S.trMemo, S.engMemo = nil, nil
+    idx.openSig = S.OpenSig()
+    if not yield then S.idx, S.stale = idx, nil end
     return idx
+end
+
+function Options.Search.IsStandIn(r)
+    return type(r) == "table" and type(r.id) == "number" and r.id >= 2000000000
+end
+
+-- the records open in the editors, as one string (the index walked them)
+function Options.Search.OpenSig()
+    local S = Options.Search
+    local parts = {}
+    for i, fam in ipairs(S.FAMS) do
+        local r = S.OpenFor(fam)
+        parts[i] = (r and not r._adMulti and r.id) and tostring(r.id) or "-"
+    end
+    return table.concat(parts, ",")
+end
+
+-- a record the index walked as open
+function Options.Search.IsOpen(id)
+    if id == nil then return false end
+    local S = Options.Search
+    for _, fam in ipairs(S.FAMS) do
+        local r = S.OpenFor(fam)
+        if r and r.id == id then return true end
+    end
+    return false
+end
+
+-- A build cut short by an error left the scratch store or a stand-in's
+-- selection in place: put the save and the selection back.
+function Options.Search.Recover()
+    local S = Options.Search
+    if Store.InScratch and Store.InScratch() then Store.ScratchLeave() end
+    if S.walking then
+        local saved = S.walking
+        S.walking = nil
+        S.indexing, S.walkMemo = nil, nil
+        S.RestoreUI(saved)
+    end
 end
 
 -- What an entry is found by beyond its drawn words: the label as drawn and
@@ -18988,15 +19736,27 @@ end
 -- across the label and where it lives ("absorb color", "heals opacity")
 function Options.Search.OptionHits(q, words)
     local S = Options.Search
-    local idx = S.idx or S.BuildIndex()
+    local idx = S.Index()
     local cur = S.CurFam()
     local out = {}
+    local ScoreF = S.ScoreF
     for _, e in ipairs(idx.list) do
-        local sc = S.Score(e.label, q, words)
+        -- folded once (an entry made by hand is folded here)
+        if not e.labelF then
+            e.labelF = S.Fold(e.label)
+            if e.alts then
+                e.altsF = {}
+                for i, a in ipairs(e.alts) do e.altsF[i] = S.Fold(a) end
+            end
+        end
+        local sc = ScoreF(e.labelF, q, words)
         -- its label in the other language scores the same way
-        for _, a in ipairs(e.alts or {}) do
-            local sa = S.Score(a, q, words)
-            if sa and (not sc or sa < sc) then sc = sa end
+        local altsF = e.altsF
+        if altsF then
+            for i = 1, #altsF do
+                local sa = ScoreF(altsF[i], q, words)
+                if sa and (not sc or sa < sc) then sc = sa end
+            end
         end
         if not sc then
             local ok = true
@@ -19018,6 +19778,126 @@ function Options.Search.OptionHits(q, words)
         return a.e.order < b.e.order
     end)
     return out
+end
+
+-- An editor row whose kind you have none of.
+function Options.Search.NoneYet(e)
+    local S = Options.Search
+    if not (e.fam == "icon" or e.fam == "group" or e.fam == "bar" or e.fam == "layout") then return false end
+    -- your records' keys, kept until the next change (AD_DIRTY drops them)
+    local own = S.ownKeys
+    if not own then
+        own = {}
+        S.EachOwn(function(r)
+            local f = S.FamOf(r)
+            if f then own[f .. "|" .. S.KeyOf(r)] = true end
+        end)
+        S.ownKeys = own
+    end
+    for k in pairs(e.base or {}) do
+        if own[e.fam .. "|" .. k] then return false end
+    end
+    return true
+end
+
+-- The index to search now. One a change made stale answers while a new one
+-- builds in slices (Options.Search.Rebuild), then the results show again from
+-- it; with none at all it is built at once.
+function Options.Search.Index()
+    local S = Options.Search
+    -- another record open since: its own words are not in it
+    if S.idx and not S.stale and S.idx.openSig ~= S.OpenSig() then S.stale = true end
+    if S.idx and not S.stale then return S.idx end
+    if S.idx then
+        S.Rebuild()
+        return S.idx
+    end
+    if S.job then S.FinishRebuild() end
+    return S.idx or S.BuildIndex()
+end
+
+-- What the index reads changed (a load pass, a setting, the defaults): the next
+-- search rebuilds it. An item's own edit changes nothing it reads.
+function Options.Search.Stale()
+    local S = Options.Search
+    if S.idx then S.stale = true end
+    if S.job then S.jobStale = true end
+end
+
+-- The sliced rebuild: one stand-in a step, steps until RB_MS a frame, from an
+-- OnUpdate set only while it runs. The old index answers meanwhile.
+Options.Search.RB_MS = 3
+function Options.Search.Rebuild()
+    local S = Options.Search
+    if S.job or not (win and C_Timer) then return end
+    S.jobStale = nil
+    local done
+    S.job = coroutine.wrap(function()
+        done = S.BuildIndex(coroutine.yield)
+        return true
+    end)
+    S.jobDone = function() return done end
+    S.driver = S.driver or CreateFrame("Frame", nil, win)
+    S.driver:SetScript("OnUpdate", function() S.RebuildStep() end)
+end
+
+function Options.Search.RebuildStep()
+    local S = Options.Search
+    -- the last step raised: put things back, stop
+    if S.stepping then
+        S.stepping = nil
+        S.StopRebuild()
+        S.Recover()
+        return
+    end
+    local t0 = debugprofilestop()
+    repeat
+        S.stepping = true
+        local finished = S.job()
+        S.stepping = nil
+        if finished then
+            S.EndRebuild()
+            return
+        end
+    until debugprofilestop() - t0 >= S.RB_MS
+end
+
+function Options.Search.FinishRebuild()
+    local S = Options.Search
+    while S.job do
+        S.stepping = true
+        local finished = S.job()
+        S.stepping = nil
+        if finished then S.EndRebuild() end
+    end
+end
+
+-- The box has the focus: a missing or stale index starts building in slices.
+function Options.Search.Warm()
+    local S = Options.Search
+    if (S.idx and not S.stale) or S.job then return end
+    -- the editors the walk reads, built by the background build (never built here)
+    for _, n in ipairs({ "layout", "group", "free", "bar", "multi", "looks" }) do
+        if not Options.PaneBuilt(n) then return end
+    end
+    Options.EnsurePane("all")
+    S.Rebuild()
+end
+
+function Options.Search.StopRebuild()
+    local S = Options.Search
+    S.job, S.jobDone = nil, nil
+    if S.driver then S.driver:SetScript("OnUpdate", nil) end
+end
+
+function Options.Search.EndRebuild()
+    local S = Options.Search
+    local idx = S.jobDone and S.jobDone()
+    local stale = S.jobStale
+    S.StopRebuild()
+    if idx then S.idx, S.stale = idx, stale or nil end
+    -- the results on screen read the new index
+    if S.showing and S.Norm(ui.search) ~= "" then S.Run() end
 end
 
 function Options.Search.Run()
@@ -19110,46 +19990,79 @@ function Options.Search.GoOption(e)
         if lay then Options.OpenAdd(lay.id) end
         return
     end
+    if e.pane then
+        S.ClearBox()
+        Options.Select(e.pane)
+        if e.row and e.page then C_Timer.After(0, function() S.Reveal(e) end) end
+        return
+    end
+    if e.addCard then
+        S.ClearBox()
+        S.OpenCard(e.addCard.sec, e.addCard.id)
+        return
+    end
     local rec
     -- the addon pages have no record: Settings, and Modules (a card, or a
     -- module's page when e.mod names one)
     local addonPage = e.fam == "settings" or e.fam == "modules"
     if not addonPage then
-        local open = S.OpenFor(e.fam)
-        if open and e.keys[S.KeyOf(open)] then rec = open end
+        -- found on a stand-in: the one of yours open now, else your first
+        -- that draws the row; none of that kind yet opens its Add window card
+        rec = S.TargetFor(e)
         if not rec then
-            for _, r in ipairs(e.recs) do
-                if Store.Get(r.id) then
-                    rec = r
-                    break
-                end
+            S.ClearBox()
+            if e.fam == "layout" then
+                Options.Select("newlayout")
+            else
+                local card = S.CardFor(e)
+                if card then S.OpenCard(card.sec, card.id) end
             end
+            return
         end
-        if not rec then return end
     end
     S.ClearBox()
+    -- the tab and sub-tab the row has on this record, else where it was found
+    local tab, sub, there = e.tab, e.sub, nil
+    if rec then
+        local t, sb, row = S.Locate(e, rec)
+        if t then tab, sub, there = t, sb or nil, row end
+    end
     if addonPage then
         Options.Select(e.fam, e.mod)
     elseif e.fam == "layout" then
-        ui.layoutTab = e.tab
+        ui.layoutTab = tab
         ExpandedSet()[rec.id] = true
         Options.Select("layout", rec.id)
     elseif e.fam == "group" then
-        ui.grpMode, ui.grpTab = "grp", e.tab
-        if e.sub and e.tab == "Position" then ui.grpPosSec = e.sub
-        elseif e.sub then ui.grpSec = e.sub end
+        ui.grpMode, ui.grpTab = "grp", tab
+        if sub and tab == "Position" then ui.grpPosSec = sub
+        elseif sub then ui.grpSec = sub end
         Options.Select("group", rec.id)
     elseif e.fam == "icon" then
-        ui.icoTab = e.tab
-        if e.sub then ui.icoSec[e.tab] = e.sub end
+        ui.icoTab = tab
+        if sub then ui.icoSec[tab] = sub end
         Options.SelectIconHome(rec)
     elseif e.fam == "bar" then
-        ui.barTab = e.tab
-        if e.sub then ui.barSec[e.tab] = e.sub end
+        ui.barTab = tab
+        if sub then ui.barSec[tab] = sub end
         Options.Select("bar", rec.id)
     end
-    -- next frame, once the pane has laid out: scroll the row in, flash it
-    C_Timer.After(0, function() S.Reveal(e) end)
+    -- next frame, once the pane has laid out: scroll the row in, flash it (the
+    -- row this record draws, when it is another of the same setting)
+    C_Timer.After(0, function() S.Reveal(e, there) end)
+end
+
+-- The Add window open on one card, for the layout open now, else the first;
+-- with no layout yet, New Layout.
+function Options.Search.OpenCard(sec, id)
+    local lay = SelLayout() or Store.Layouts()[1]
+    if not lay then
+        Options.Select("newlayout")
+        return
+    end
+    Options.OpenAdd(lay.id)
+    local AW = Options.AddWin
+    if AW and AW.PickKind and AW.KindOf and AW.KindOf(sec, id) then AW.PickKind(sec, id) end
 end
 
 -- Enter in the box: the top result
@@ -19180,10 +20093,18 @@ function Options.Search.DepSwitch(pg, row)
     end
 end
 
-function Options.Search.Reveal(e)
+function Options.Search.Reveal(e, there)
     local S = Options.Search
     local src = Options.SEARCH_SRC and Options.SEARCH_SRC[e.fam]
-    local pg = src and src.page
+    local pg = e.page or (src and src.page)
+    -- the row this record draws for the hit (Locate), with its own section
+    if there and there ~= e.row then
+        local sec
+        for _, s2 in ipairs(pg and pg._sections or {}) do
+            for _, r in ipairs(s2.rows or {}) do if r == there then sec = s2 end end
+        end
+        e = setmetatable({ row = there, sec = sec or e.sec }, { __index = e })
+    end
     if not (pg and pg:IsVisible()) then return end
     -- a shut collapsible holding the row opens first (and stays open)
     local sec = e.sec
@@ -19340,6 +20261,8 @@ function Options.Search.ResultRow(pg, which, i)
             if e.path ~= "" then parts[#parts + 1] = e.path end
             if e.note then parts[#parts + 1] = e.note end
             if e.dep then parts[#parts + 1] = e.dep end
+            -- found on a stand-in of a kind you have none of: the click adds one
+            if S.NoneYet(e) then parts[#parts + 1] = AT.Tr("none yet: opens Add") end
             b.where:SetText(table.concat(parts, "  -  "))
         end
         b.name:ClearAllPoints()
@@ -19667,6 +20590,9 @@ function Options.RailTopUp(n)
     Options.Prebuild()
 end
 PANE_BUILD.warm = { function() Options.Warm() end, lazy = true }
+-- the settings search's index starts building (in its own slices) once the
+-- editors are built, so the first search finds it ready
+Options.AddWarm(function() Options.Search.Warm() end)
 Options.AddWarm(function()
     local most, mostFree = 0, 0
     Store.EachRecord(function(_, r)
@@ -19911,6 +20837,8 @@ local function Build()
         self:ClearFocus()
         Options.Search.GoFirst()
     end)
+    -- a click in the box starts the index in slices, so the first letter finds it built
+    search:HookScript("OnEditFocusGained", function() Options.Search.Warm() end)
     Options.Search.box = search
     AT.Tooltip(search, "Search", "Finds layouts, groups, icons and bars by name or ID, and options by name. Click a result to jump to it. Enter opens the top one.")
 
@@ -20115,10 +21043,12 @@ Options.BuildYield()
         Options.BuildYield()
     end
 
-    Events.OnMessage("AD_DIRTY", "options", function(_, what)
-        -- The search index rebuilds on the next search, never here, so an edit does no
-        -- index work.
-        Options.Search.idx = nil
+    Events.OnMessage("AD_DIRTY", "options", function(_, what, id)
+        -- The search index reads stand-ins, never your items: a change to one item
+        -- or to the tree leaves it; one for everything (a load pass, a setting, the
+        -- defaults) marks it stale for the next search. Never any index work here.
+        if (id == nil and what ~= "tree") or Options.Search.IsOpen(id) then Options.Search.Stale() end
+        Options.Search.ownKeys = nil
         -- Style edits (slider drags) refresh the pane only; other edits rebuild the rail
         -- too.
         if what == "style" then

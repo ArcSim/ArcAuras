@@ -454,8 +454,24 @@ function Driver.RecheckProc(a, first)
     if not d or Store.HasSpellAlts(d) or not a.frame then return end
     local lit = Driver.Overlayed(a.effSid)
     if lit ~= true and d.spellID ~= a.effSid and Driver.Overlayed(d.spellID) == true then lit = true end -- raw-id: the proc may sit on the base form the resolve moved off
+    if lit ~= true and a.procSid and Driver.Overlayed(a.procSid) == true then lit = true end -- raw-id: the id the game lit, asked back as it named it
     if lit == nil or (first and not lit) then return end
     if lit ~= (a.frame._adProcLit or false) then Factory.SetProcGlow(a.frame, a.rec, lit) end
+end
+
+-- A lit icon, at any proc's end: true once the game says every spell its glow
+-- may stand for is off (the one that lit it, the shown one, the tracked one).
+-- A hide can name a form the icon no longer matches (a proc form that turned
+-- back first), so the name alone would leave the glow on.
+function Driver.ProcGone(a)
+    local d = a.rec.driver
+    for _, sid in ipairs({ a.procSid or false, a.effSid or false, d.spellID or false }) do -- raw-id: every form the proc may sit on
+        if sid then
+            local v = Driver.Overlayed(sid) -- raw-id: each form asked as the game names it
+            if v ~= false then return false end
+        end
+    end
+    return true
 end
 
 -- the overlay events, kept per spell for an icon with several
@@ -467,6 +483,21 @@ function Driver.NoteProc(a, spellID, on)
     a.procs = a.procs or {}
     a.procs[id] = on or nil
     return id == shown
+end
+
+-- At any proc's end, the spells an icon with several still counts as lit are
+-- asked of the game: one it says is off is dropped, so a hide named under
+-- another form never leaves it lit for its next turn. True: the shown one went.
+function Driver.PruneProcs(a)
+    if not a.procs then return false end
+    local shown, went = Store.ShownSpell(a.rec.driver), false
+    for id in pairs(a.procs) do
+        if Driver.Overlayed(id) == false then -- raw-id: the alt CastChoice kept, asked as is
+            a.procs[id] = nil
+            if id == shown then went = true end
+        end
+    end
+    return went
 end
 
 -- The key of a tracked spell, looked up by the one matcher's keys: `eff`
@@ -1973,7 +2004,10 @@ local function EnsureEvents()
                 if Driver.NoteProc(a, spellID, true) then Factory.SetProcGlow(a.frame, a.rec, true) end
             elseif d then
                 Driver.FollowTurn(a)
-                if Store.SpellMatch(d.spellID, spellID, a.effSid) then Factory.SetProcGlow(a.frame, a.rec, true) end
+                if Store.SpellMatch(d.spellID, spellID, a.effSid) then
+                    a.procSid = spellID
+                    Factory.SetProcGlow(a.frame, a.rec, true)
+                end
             end
         end
     end)
@@ -1981,10 +2015,15 @@ local function EnsureEvents()
         for _, a in pairs(attached) do
             local d = a.rec.driver
             if d and Store.HasSpellAlts(d) then
-                if Driver.NoteProc(a, spellID, false) then Factory.SetProcGlow(a.frame, a.rec, false) end
+                local off = Driver.NoteProc(a, spellID, false)
+                if Driver.PruneProcs(a) or off then Factory.SetProcGlow(a.frame, a.rec, false) end
             elseif d then
                 Driver.FollowTurn(a)
-                if Store.SpellMatch(d.spellID, spellID, a.effSid) then Factory.SetProcGlow(a.frame, a.rec, false) end
+                if Store.SpellMatch(d.spellID, spellID, a.effSid)
+                    or (a.frame and a.frame._adProcLit and Driver.ProcGone(a)) then
+                    a.procSid = nil
+                    Factory.SetProcGlow(a.frame, a.rec, false)
+                end
             end
         end
     end)

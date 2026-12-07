@@ -1,5 +1,15 @@
 # Arc Auras
 
+## 3.4.4.a
+
+Patterned bar borders that meet the bar, proc glows that go out on time and sounds for icons in Aura Groups.
+
+### Bug Fixes
+
+- **Patterned bar borders** - The border's line now meets the bar with no empty space, for every built-in border at any thickness.
+- **Proc glow** - A proc glow now goes out when the proc ends, such as Lightning Bolt with Tempest.
+- **Aura sounds in Aura Groups** - Icons inside an Aura Group that packs its icons play their sounds again.
+
 ## 3.4.4
 
 Trinkets that go on by place, a faster settings search that finds everything and new group pictures in the Add window.

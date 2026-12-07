@@ -2157,6 +2157,8 @@ local function PlaceGroup(group, container, flowMode)
         if not isShown then
             Factory.Release(rec.id)
             NS.DriverCooldown.Detach(rec.id)
+            -- the group's rows draw a packing member, but its sounds are its own
+            if flowMode and NS.AuraSounds and ShowsRec(rec) then NS.AuraSounds.Attach(rec) end
         end
     end
 end
@@ -2308,6 +2310,12 @@ local function DrawGroup(group, container)
                 end
             end
             gk.place(group, gf, editMode)
+            -- undrawn here, but each member's aura sounds are still its own
+            if NS.AuraSounds then
+                for _, rec in ipairs(Store.IconsOf(group)) do
+                    if ShowsRec(rec) then NS.AuraSounds.Attach(rec) else NS.AuraSounds.Detach(rec.id) end
+                end
+            end
             ContainerLook(group, gf)
             -- the handler sized it: now the spot, on a pixel
             PlaceGroupRoot(group, gf, 0, 0)

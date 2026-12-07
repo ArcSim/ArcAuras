@@ -92,6 +92,30 @@ local BUILTIN_BORDER_ORDER = { "Blizzard Tooltip", "Blizzard Dialog", "Blizzard 
 Bars.BUILTIN_BORDERS = BUILTIN_BORDERS
 Bars.BUILTIN_BORDER_ORDER = BUILTIN_BORDER_ORDER
 
+-- How deep each known edge file's drawn line reaches in from its outer side, as
+-- a share of the edge size (measured on the game's pictures). The rest of the
+-- tile is see-through, so the line's inner side must meet the fill.
+Bars.EDGE_REACH = {
+    ["interface\\tooltips\\ui-tooltip-border"] = 5 / 16,
+    ["interface\\dialogframe\\ui-dialogbox-border"] = 14 / 32,
+    ["interface\\dialogframe\\ui-dialogbox-gold-border"] = 14 / 32,
+    ["interface\\achievementframe\\ui-achievement-woodborder"] = 24 / 64,
+    -- opaque or shaded to the inner side: the whole tile stays outside the fill
+    ["interface\\characterframe\\ui-party-border"] = 1,
+    ["interface\\tooltips\\chatbubble-backdrop"] = 1,
+    ["interface\\buttons\\white8x8"] = 1,
+}
+
+-- How far an edge frame reaches past the bar, in whole pixels: a known file's
+-- line meets the fill (never a gap); any other file keeps two thirds outside.
+function Bars.EdgeOut(edgeFile, px, unit)
+    local key = type(edgeFile) == "string"
+        and edgeFile:lower():gsub("/", "\\"):gsub("%.blp$", ""):gsub("%.tga$", "") or nil
+    local reach = key and Bars.EDGE_REACH[key]
+    if reach then return math.floor((px / unit) * reach + 1e-6) * unit end
+    return math.floor((px / unit) * 2 / 3 + 0.5) * unit
+end
+
 -- nil = Flat strips
 local function ResolveBorder(key)
     if not key or key == "" then return nil end
@@ -1362,12 +1386,11 @@ local function ApplyStyle(entry)
         if k == "top" or k == "bottom" then t:SetHeight(px) else t:SetWidth(px) end
     end
     -- An edge file's inner part is see-through (a dialog keeps its content
-    -- under it), so the pattern sits mostly outside the bar, in whole pixels,
-    -- and the fill keeps its size.
+    -- under it), so the pattern sits outside the bar up to its drawn line, in
+    -- whole pixels, and the fill keeps its size.
     local edgeOut = 0
     if borderOn and edgeFile then
-        local unit = Px(shell)
-        edgeOut = math.floor((px / unit) * 2 / 3 + 0.5) * unit
+        edgeOut = Bars.EdgeOut(edgeFile, px, Px(shell))
     end
     entry.edgeOut = edgeOut
     if borderOn and edgeFile then

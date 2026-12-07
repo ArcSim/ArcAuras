@@ -13,6 +13,20 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.4.a",
+        intro = "Patterned bar borders that meet the bar, proc glows that go out on time and sounds for icons in Aura Groups.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Patterned bar borders",
+                    desc = "The border's line now meets the bar with no empty space, for every built-in border at any thickness." },
+                { title = "Proc glow",
+                    desc = "A proc glow now goes out when the proc ends, such as Lightning Bolt with Tempest." },
+                { title = "Aura sounds in Aura Groups",
+                    desc = "Icons inside an Aura Group that packs its icons play their sounds again." },
+            } },
+        },
+    },
+    {
         version = "3.4.4",
         intro = "Trinkets that go on by place, a faster settings search that finds everything, new group pictures in the Add window and a cleaner autocast glow.",
         sections = {
@@ -2074,6 +2088,20 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.4.a",
+        intro = "Patterned bar borders that meet the bar, proc glows that go out on time and sounds for icons in Aura Groups.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Patterned bar borders",
+                    desc = "The border's line now meets the bar with no empty space, for every built-in border at any thickness." },
+                { title = "Proc glow",
+                    desc = "A proc glow now goes out when the proc ends, such as Lightning Bolt with Tempest." },
+                { title = "Aura sounds in Aura Groups",
+                    desc = "Icons inside an Aura Group that packs its icons play their sounds again." },
+            } },
+        },
+    },
     {
         version = "3.4.4",
         intro = "Trinkets that go on by place, a faster settings search that finds everything and new group pictures in the Add window.",

@@ -13,6 +13,16 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.5.a",
+        intro = "A possible fix for item counts.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Item counts",
+                    desc = "A possible fix for item icons whose count could fall behind your bags, such as Soul Shards." },
+            } },
+        },
+    },
+    {
         version = "3.4.5",
         intro = "Consume Planner for your raid consumables, and trinket rules that can ask for a class, talents, a place and more.",
         sections = {
@@ -2106,6 +2116,16 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.5.a",
+        intro = "A possible fix for item counts.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Item counts",
+                    desc = "A possible fix for item icons whose count could fall behind your bags." },
+            } },
+        },
+    },
     {
         version = "3.4.5",
         intro = "Trinket rules that can ask for a class, talents, a place and more, and trinket buttons for your action bars.",

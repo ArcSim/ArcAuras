@@ -1,5 +1,13 @@
 # Arc Auras
 
+## 3.4.5.a
+
+A possible fix for item counts.
+
+### Bug Fixes
+
+- **Item counts** - A possible fix for item icons whose count could fall behind your bags, such as Soul Shards.
+
 ## 3.4.5
 
 Consume Planner for your raid consumables, and trinket rules that can ask for a class, talents, a place and more.

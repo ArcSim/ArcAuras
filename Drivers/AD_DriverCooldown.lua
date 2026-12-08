@@ -1436,6 +1436,7 @@ local function FeedItem(a)
             a.frame.stackText:SetText(cnt)
         end
         if cnt ~= nil and not (issecretvalue and issecretvalue(cnt)) then
+            a.cnt, a.cntItem = cnt, iid
             if several then
                 local r = Driver.ItemReady(iid)
                 if r ~= nil then a.frame._adItemEmpty = not r end
@@ -1799,6 +1800,49 @@ local function FeedAmmoAll()
     FeedAllItems()
 end
 
+-- Whether an item icon can show itemID: its item (a category icon keeps its last used there) or one of its list.
+function Driver.ItemShows(rec, itemID)
+    local d = rec.driver
+    if type(d) ~= "table" then return false end
+    if d.itemID == itemID then return true end
+    if type(d.itemIDs) == "table" then
+        for _, id in ipairs(d.itemIDs) do
+            if id == itemID then return true end
+        end
+    end
+    return false
+end
+
+-- The game names the item whose count changed: the icons that can show it update at once, the bag pass stays
+-- behind as the catch-all.
+function Driver.OnItemCount(_, itemID)
+    if type(itemID) ~= "number" or (issecretvalue and issecretvalue(itemID)) then return end
+    for _, a in pairs(attachedItems) do
+        if a.rec.kind == "item" and Driver.ItemShows(a.rec, itemID) then FeedItem(a) end
+    end
+end
+
+-- Some count changes never send BAG_UPDATE_DELAYED (items a spell makes or spends). BAG_UPDATE re-reads each item
+-- icon's count and feeds only the icons whose count or shown item moved; never on the bag cooldown event, which
+-- comes with every global cooldown.
+function Driver.RecountItems()
+    local F = C_Item and C_Item.GetItemCount
+    if not F then return end
+    for _, a in pairs(attachedItems) do
+        local d = a.rec.driver
+        if a.rec.kind == "item" and type(d) == "table" then
+            local iid = d.itemID
+            if type(d.itemIDs) == "table" or d.category ~= nil then iid = Driver.PickItem(d) or Driver.liveItems[a.rec.id] or iid end
+            local c = iid and F(iid, false, true)
+            if c ~= nil and not (issecretvalue and (issecretvalue(c) or issecretvalue(iid)))
+                and (c ~= a.cnt or iid ~= a.cntItem) then
+                FeedItem(a)
+            end
+        end
+    end
+end
+local function QueueRecount() Events.Coalesce("adcd_recount", Driver.RecountItems) end
+
 local USAB_GAP = 0.25   -- out of combat, seconds between usability passes at most
 Driver.USAB_COMBAT_GAP = 0.1   -- in combat
 -- The bag event comes with every global cooldown, and each check reads every
@@ -1879,6 +1923,7 @@ local function EnsureEvents()
     Events.On("BAG_UPDATE_COOLDOWN", "adcd", function()
         QueueMovedItems(GetTime() - itemUsedAt < Driver.ITEM_USED_SECS)
     end)
+    Events.On("BAG_UPDATE", "adcd", QueueRecount)
     -- a cooldown held through combat starts as it ends
     Events.On("PLAYER_REGEN_ENABLED", "adcd_held", function()
         Events.Coalesce("adcd_feeditems", FeedAllItems)
@@ -1887,6 +1932,7 @@ local function EnsureEvents()
         -- item counts move without a cooldown event
         Events.Coalesce("adcd_feedammo", FeedAmmoAll)
     end)
+    if EventValid("ITEM_COUNT_CHANGED") then Events.On("ITEM_COUNT_CHANGED", "adcd", Driver.OnItemCount) end
     -- Ammo shrinks as you shoot; Blizzard's paper doll tracks it by this event.
     Events.On("UNIT_INVENTORY_CHANGED", "adcd_ammo", function(_, unit)
         if unit and unit ~= "player" then return end
@@ -2057,6 +2103,8 @@ local function MaybeReleaseEvents()
     Events.Off("BAG_UPDATE_COOLDOWN", "adcd")
     Events.Off("PLAYER_REGEN_ENABLED", "adcd_held")
     Events.Off("BAG_UPDATE_DELAYED", "adcd")
+    Events.Off("ITEM_COUNT_CHANGED", "adcd")
+    Events.Off("BAG_UPDATE", "adcd")
     Events.Off("UNIT_INVENTORY_CHANGED", "adcd_ammo")
     Events.Off("SPELL_UPDATE_USABLE", "adcd")
     Events.Off("PLAYER_TARGET_CHANGED", "adcd_usab")

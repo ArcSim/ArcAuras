@@ -1,5 +1,18 @@
 # Arc Auras
 
+## 3.4.5
+
+Trinket rules that can ask for a class, talents, a place and more, and trinket buttons for your action bars.
+
+### New Features
+
+- **And lines on trinkets** - Add up to four And lines to a trinket's rule, such as only in a dungeon, only for a class or talents, or only while mounted.
+- **Trinket buttons for your bars** - Put a button on your action bar that uses whatever trinket is in slot 1 or slot 2.
+
+### Improvements
+
+- **Any time for use trinkets** - A use trinket can now go on any time, not only when it is ready.
+
 ## 3.4.4.a
 
 Patterned bar borders that meet the bar, proc glows that go out on time and sounds for icons in Aura Groups.

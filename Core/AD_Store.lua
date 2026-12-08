@@ -4020,6 +4020,30 @@ function Store.AuraDormant(rec)
     return IsAuraIcon(rec) and Store.LearnedGate(rec) == false
 end
 
+-- The talent leg of a condition set c (a record's load conditions, or any table of the same shape): "all" needs
+-- every required node taken and every excluded one absent; "any" needs one of either. Only the picks that count on
+-- this character take part; with none, talents do not gate.
+function Store.TalentsMet(c)
+    if not ((c.talents and next(c.talents)) or (c.talentsNot and next(c.talentsNot))) then return true end
+    local cat = NS.TalentCatalog
+    if not cat then return true end
+    local anyHit, allOK, counted = false, true, false
+    for nodeID in pairs(c.talents or {}) do
+        if TalentCounts(c, nodeID) then
+            counted = true
+            if TalentMet(c, cat, nodeID) then anyHit = true else allOK = false end
+        end
+    end
+    for nodeID in pairs(c.talentsNot or {}) do
+        if TalentCounts(c, nodeID) then
+            counted = true
+            if not TalentMet(c, cat, nodeID) then anyHit = true else allOK = false end
+        end
+    end
+    if counted and ((c.talentMode == "any" and not anyHit) or (c.talentMode ~= "any" and not allOK)) then return false end
+    return true
+end
+
 function Store.IsLoaded(rec)
     local c = rec.c
     if c.never == true then return false end
@@ -4053,28 +4077,7 @@ function Store.IsLoaded(rec)
     -- a spec-less client. "all" needs every required node taken and every
     -- excluded one absent; "any" needs one of either. Only the picks that
     -- count on this character take part; with none, talents do not gate.
-    if (c.talents and next(c.talents)) or (c.talentsNot and next(c.talentsNot)) then
-        local cat = NS.TalentCatalog
-        if cat then
-            local anyHit, allOK, counted = false, true, false
-            for nodeID in pairs(c.talents or {}) do
-                if TalentCounts(c, nodeID) then
-                    counted = true
-                    if TalentMet(c, cat, nodeID) then anyHit = true else allOK = false end
-                end
-            end
-            for nodeID in pairs(c.talentsNot or {}) do
-                if TalentCounts(c, nodeID) then
-                    counted = true
-                    if not TalentMet(c, cat, nodeID) then anyHit = true else allOK = false end
-                end
-            end
-            if counted and ((c.talentMode == "any" and not anyHit)
-                or (c.talentMode ~= "any" and not allOK)) then
-                return false
-            end
-        end
-    end
+    if not Store.TalentsMet(c) then return false end
     -- Known spells: the Tracking toggle, then the Known Spell rule (any record).
     -- An answer that cannot be told never gates. An aura icon is never held
     -- back by the toggle: it stays loaded and shows while its aura is up
@@ -5048,11 +5051,65 @@ function Store.CleanKeep(src)
     return out
 end
 
--- A slot's sequence (Drivers\AD_TrinketGroup.lua): up to 8 entries { id, on, n, w, stay, key, pid, pname, pids,
--- pnames } (pid / pname: a place; pids / pnames: the dungeons or raids a While names, side by side). A
--- trinket may sit in one slot's list more than once (copies with their own rules), never in both slots' (seen: the
--- trinkets the other slot already holds).
+-- A slot's sequence (Drivers\AD_TrinketGroup.lua): up to 8 entries { id, on, n, stay, key, ands }. on is the timing;
+-- ands, up to 4 lines that must all hold: { k = kind } plus, by kind, pids / pnames (the dungeons or raids it names,
+-- side by side), pid / pname (a place), classes (a set of class tags) or the Load Conditions talent shape (talents,
+-- talentsNot, talentEntry, talentMode). A trinket may sit in one slot's list more than once (copies with their own
+-- rules), never in both slots' (seen: the trinkets the other slot already holds). Entries saved before And lines
+-- (on = "while" with w, on = "place") become Any time with that one line.
 Store.SEQ_ON = { ready = true, early = true, always = true, ["while"] = true, key = true, click = true, place = true }
+Store.SEQ_AND = { dungeon = true, raidInstance = true, battleground = true, arena = true, encounter = true, place = true,
+    mounted = true, flying = true, swimming = true, resting = true, instance = true, openWorld = true, class = true,
+    talents = true }
+Store.SEQ_AND_MAX = 4
+
+local function CleanName(v) return (type(v) == "string" and #v <= 64 and v ~= "") and v or nil end
+local function CleanNum(v)
+    v = tonumber(v)
+    return (v and v > 0) and math.floor(v) or nil
+end
+
+function Store.CleanAndLine(l)
+    if type(l) ~= "table" or not Store.SEQ_AND[l.k] then return nil end
+    local x = { k = l.k }
+    if l.k == "dungeon" or l.k == "raidInstance" then
+        local ids, names = {}, {}
+        for i, v in ipairs(type(l.pids) == "table" and l.pids or {}) do
+            v = CleanNum(v)
+            if v and #ids < 40 then
+                ids[#ids + 1] = v
+                names[#ids] = CleanName(type(l.pnames) == "table" and l.pnames[i]) or tostring(v)
+            end
+        end
+        if #ids > 0 then x.pids, x.pnames = ids, names end
+    elseif l.k == "place" then
+        x.pid, x.pname = CleanNum(l.pid), CleanName(l.pname)
+    elseif l.k == "class" then
+        local set, n = {}, 0
+        for tag, on in pairs(type(l.classes) == "table" and l.classes or {}) do
+            if on == true and type(tag) == "string" and #tag <= 16 and n < 13 then set[tag], n = true, n + 1 end
+        end
+        if n > 0 then x.classes = set end
+    elseif l.k == "talents" then
+        for _, f in ipairs({ "talents", "talentsNot" }) do
+            local set, n = {}, 0
+            for node, on in pairs(type(l[f]) == "table" and l[f] or {}) do
+                node = CleanNum(node)
+                if on == true and node and n < 40 then set[node], n = true, n + 1 end
+            end
+            if n > 0 then x[f] = set end
+        end
+        local ent = {}
+        for node, id in pairs(type(l.talentEntry) == "table" and l.talentEntry or {}) do
+            node, id = CleanNum(node), CleanNum(id)
+            if node and id and ((x.talents and x.talents[node]) or (x.talentsNot and x.talentsNot[node])) then ent[node] = id end
+        end
+        if next(ent) then x.talentEntry = ent end
+        if l.talentMode == "any" then x.talentMode = "any" end
+    end
+    return x
+end
+
 function Store.CleanSeq(src, seen)
     local out = {}
     seen = seen or {}
@@ -5065,28 +5122,25 @@ function Store.CleanSeq(src, seen)
         local id = type(e) == "table" and tonumber(e.id)
         if id and id > 0 and id == math.floor(id) and not seen[id] and Store.SEQ_ON[e.on] and #out < 8 then
             mine[id] = true
-            out[#out + 1] = { id = id, on = e.on, n = Secs(e.n, 30), stay = Secs(e.stay, 20),
-                w = (type(e.w) == "string" and #e.w <= 32) and e.w or "mounted",
-                key = (type(e.key) == "string" and #e.key <= 32 and e.key ~= "") and e.key or nil,
-                pid = (tonumber(e.pid) and tonumber(e.pid) > 0) and math.floor(tonumber(e.pid)) or nil,
-                pname = (type(e.pname) == "string" and #e.pname <= 64 and e.pname ~= "") and e.pname or nil }
-            local x = out[#out]
-            -- the dungeons or raids a While names; a single pick saved before the list became one
-            local ids, names = {}, {}
-            if e.on == "while" and type(e.pids) == "table" then
-                for k, v in ipairs(e.pids) do
-                    v = tonumber(v)
-                    local nm = type(e.pnames) == "table" and e.pnames[k]
-                    if v and v > 0 and #ids < 40 then
-                        ids[#ids + 1] = math.floor(v)
-                        names[#ids] = (type(nm) == "string" and #nm <= 64 and nm ~= "") and nm or tostring(math.floor(v))
-                    end
-                end
-            elseif e.on == "while" and x.pid then
-                ids[1], names[1] = x.pid, x.pname or tostring(x.pid)
+            local on = e.on
+            local ands = {}
+            -- an entry from before And lines: its condition is its first line
+            if on == "while" then
+                local single = CleanNum(e.pid)
+                ands[1] = Store.CleanAndLine({ k = (type(e.w) == "string" and e.w) or "mounted",
+                    pids = e.pids or (single and { single }), pnames = e.pnames or (single and { e.pname }) })
+                on = "always"
+            elseif on == "place" then
+                ands[1] = Store.CleanAndLine({ k = "place", pid = e.pid, pname = e.pname })
+                on = "always"
             end
-            if e.on == "while" then x.pid, x.pname = nil, nil end
-            if #ids > 0 then x.pids, x.pnames = ids, names end
+            for _, l in ipairs(type(e.ands) == "table" and e.ands or {}) do
+                local x = Store.CleanAndLine(l)
+                if x and #ands < Store.SEQ_AND_MAX then ands[#ands + 1] = x end
+            end
+            out[#out + 1] = { id = id, on = on, n = Secs(e.n, 30), stay = Secs(e.stay, 20),
+                key = (type(e.key) == "string" and #e.key <= 32 and e.key ~= "") and e.key or nil,
+                ands = (#ands > 0) and ands or nil }
         end
     end
     for id in pairs(mine) do seen[id] = true end

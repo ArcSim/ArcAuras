@@ -42,9 +42,10 @@ TGO.CARD_H = 100
 TGO.CARD_H2 = 76
 TGO.LINE_X = 58
 TGO.GO_W = 140
-TGO.PLACE_W = 180
-TGO.HERE_W = 50
-TGO.WHICH_W = 200
+TGO.HERE_W = 44
+TGO.KIND_W = 128
+TGO.ADD_W = 56
+TGO.AND_ROWS = 4
 TGO.LINE_H = 24
 TGO.LINE_Y = 42
 TGO.TOP_R = 108
@@ -299,6 +300,43 @@ local function GuardRows(pg, o, vis)
     end
 end
 
+-- An action button per slot that always shows and uses the trinket worn there: Put on a bar puts its macro on the
+-- cursor and the player clicks the action button it goes on. slots(): the slots offered now.
+TGO.BAR_NOTE = { picked = "Click an action button to put it there.", combat = "Out of combat only.",
+    full = "Your account macros are full: make room for one." }
+local function BarRows(pg, slots, vis)
+    local AT = NS.AT
+    AT.Section(pg, "On Your Action Bars", { visibleFn = vis })
+    for _, slot in ipairs({ "slot13", "slot14" }) do
+        local function V()
+            if not vis() then return false end
+            for _, s in ipairs(slots()) do
+                if s == slot then return true end
+            end
+            return false
+        end
+        local row = AT.AddRow(pg, 28, V)
+        local lbl = AT.RowLabel(row, slot == "slot13" and "Slot 1 button" or "Slot 2 button")
+        local b = AT.MakeSmallButton(row, "Put on a bar", 110)
+        b:SetHeight(20)
+        b:SetPoint("LEFT", row._ctrlX, 0)
+        b:SetScript("OnClick", function()
+            local t = TG()
+            TGO.barNote = t and TGO.BAR_NOTE[t.PickupMacro(slot)] or nil
+            AT.LayoutPage(pg)
+        end)
+        AT.Tooltip(b, "Put on a bar", "A button that shows and uses the trinket you wear in this slot, whichever it is.")
+        row._colLabel, row._colCtrl, row._barBtn = lbl, b, b
+    end
+    local note = AT.AddRow(pg, 20, function() return vis() and TGO.barNote ~= nil end)
+    note._fs = Text(note, 10, 340, 11)
+    note._sync = function()
+        note._fs:SetText(TGO.barNote and AT.Tr(TGO.barNote) or "")
+        Ink(note._fs, "wait")
+    end
+end
+TGO.BarRows = BarRows
+
 -- Trinkets tab: add a trinket by its item ID (one in the bank, too).
 local function AddRows(pg, G, vis)
     local AT = NS.AT
@@ -460,34 +498,56 @@ local function Words(parent, text, size)
     return fs
 end
 
--- The Goes on choices for an entry: a use trinket, a passive one; "while:<key>" for each While condition.
-function TGO.GoItems(id, e)
+-- The Goes on choices for an entry: when it may go on (a passive one has no cooldown to wait for).
+function TGO.GoItems(id)
     local Tr = NS.AT.Tr
-    local t = TG()
     local out = {}
-    if t.UseOf(id) ~= false then
+    if TG().UseOf(id) ~= false then
         out[#out + 1] = { value = "ready", text = Tr("When it is ready") }
         out[#out + 1] = { value = "early", text = Tr("Before it is ready") }
-    else
-        out[#out + 1] = { value = "always", text = Tr("Any time") }
     end
-    for _, k in ipairs(t.WHILE) do out[#out + 1] = { value = "while:" .. k, text = t.GoWord(k) } end
-    -- a place typed by name on the Where line; picked, it starts as where you stand
-    out[#out + 1] = { value = (e and e.on == "place") and "place" or "place:here", text = Tr("In a place") }
+    out[#out + 1] = { value = "always", text = Tr("Any time") }
     out[#out + 1] = { value = "key", text = Tr("On its key") }
     out[#out + 1] = { value = "click", text = Tr("Only on a click") }
     return out
 end
 
--- The Where menu of In a dungeon / In a raid instance, a tick list: Any (no picks), then each one the game lists
--- (its own words) and any picked one it no longer lists.
-function TGO.WhichItems(e)
+-- An And line's kinds, in short words ("And" stands before them): places, Whiles, Class and Talents.
+function TGO.KindWord(k)
+    local Tr = NS.AT.Tr
+    if k == "dungeon" then return Tr("Dungeon") end
+    if k == "raidInstance" then return Tr("Raid") end
+    if k == "battleground" then return Tr("Battleground") end
+    if k == "arena" then return Tr("Arena") end
+    if k == "encounter" then return Tr("Boss fight") end
+    if k == "place" then return Tr("Location") end
+    if k == "mounted" then return Tr("Mounted") end
+    if k == "flying" then return Tr("Flying") end
+    if k == "swimming" then return Tr("Swimming") end
+    if k == "resting" then return Tr("Resting") end
+    if k == "instance" then return Tr("Instance") end
+    if k == "openWorld" then return Tr("Open world") end
+    if k == "class" then return Tr("Class") end
+    if k == "talents" then return Tr("Talents") end
+    return k
+end
+
+function TGO.KindItems()
+    local out = {}
+    local t = TG()
+    for _, k in ipairs(t and t.AND_KINDS or {}) do out[#out + 1] = { value = k, text = TGO.KindWord(k), raw = true } end
+    return out
+end
+
+-- The Where menu of an In a dungeon / In a raid instance line, a tick list: Any (no picks), then each one the game
+-- lists (its own words) and any picked one it no longer lists.
+function TGO.WhichItems(l)
     local Tr = NS.AT.Tr
     local t = TG()
-    local raid = t.WHICH[e.w]
+    local raid = t.WHICH[l.k]
     local on = {}
-    for k, pid in ipairs(type(e.pids) == "table" and e.pids or {}) do on[pid] = (e.pnames and e.pnames[k]) or tostring(pid) end
-    local out = { { value = "any", text = Tr(raid and "Any raid" or "Any dungeon"), check = next(on) == nil } }
+    for k, pid in ipairs(type(l.pids) == "table" and l.pids or {}) do on[pid] = (l.pnames and l.pnames[k]) or tostring(pid) end
+    local out = { { value = "any", text = Tr("Any"), check = next(on) == nil } }
     for _, p in ipairs(t.PlaceList()) do
         if p.raid == raid then
             out[#out + 1] = { value = "pid:" .. p.pid, text = p.pname, raw = true, check = on[p.pid] ~= nil }
@@ -496,6 +556,49 @@ function TGO.WhichItems(e)
     end
     for pid, name in pairs(on) do out[#out + 1] = { value = "pid:" .. pid, text = name, raw = true, check = true } end
     return out
+end
+
+-- A Class line's tick list: Any class, then every class in its own colour (the game's names).
+function TGO.ClassItems(l)
+    local Tr = NS.AT.Tr
+    local set = l.classes or {}
+    local out = { { value = "any", text = Tr("Any"), check = next(set) == nil } }
+    for _, c in ipairs(NS.Store.ClassSpecMatrix()) do
+        local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.tag]
+        local text = (col and col.colorStr) and ("|c" .. col.colorStr .. c.name .. "|r") or c.name
+        out[#out + 1] = { value = c.tag, text = text, raw = true, check = set[c.tag] == true }
+    end
+    return out
+end
+
+function TGO.ClassWord(l)
+    local Tr = NS.AT.Tr
+    local tags = {}
+    for tag in pairs(l.classes or {}) do tags[#tags + 1] = tag end
+    if #tags == 0 then return Tr("Any") end
+    if #tags > 1 then return Tr("%d classes"):format(#tags) end
+    for _, c in ipairs(NS.Store.ClassSpecMatrix()) do
+        if c.tag == tags[1] then
+            local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.tag]
+            return (col and col.colorStr) and ("|c" .. col.colorStr .. c.name .. "|r") or c.name
+        end
+    end
+    return tags[1]
+end
+
+-- A Talents line in words: "Any", the one talent ("Not ..." when excluded), or "3 talents (all of)".
+function TGO.TalentWord(l)
+    local Tr = NS.AT.Tr
+    local n, one, oneNot = 0, nil, false
+    for node in pairs(l.talents or {}) do n, one = n + 1, node end
+    for node in pairs(l.talentsNot or {}) do n, one, oneNot = n + 1, node, true end
+    if n == 0 then return Tr("Any") end
+    if n == 1 then
+        local nm = (Options.TalentPickName and Options.TalentPickName(one, l.talentEntry and l.talentEntry[one])) or tostring(one)
+        return oneNot and Tr("Not %s"):format(nm) or nm
+    end
+    if l.talentMode == "any" then return Tr("%d talents (any of)"):format(n) end
+    return Tr("%d talents (all of)"):format(n)
 end
 
 -- A key button as wide as its words (at least minW), never past maxW.
@@ -519,14 +622,155 @@ function TGO.CatchKey(b, done)
     end)
 end
 
--- One card of a sequence: its place, picture, name with its tags, arrows, and the line of what makes it go on and
--- how long a use trinket stays after use.
+-- A line label: 20 high, its line's fields centred on it, placed by the card's sync.
+local function Label(card, text, col)
+    local fs = Words(card, text)
+    fs:SetHeight(20)
+    fs:SetJustifyV("MIDDLE")
+    fs:SetTextColor(col[1], col[2], col[3])
+    return fs
+end
+
+-- One And line's widgets: the label, its kind, its field (Which list, place box + Here, class list or Talents) and
+-- its x. j: the line's place on the card.
+local function AndLine(card, win, A, i, j, E, Redo)
+    local AT = NS.AT
+    local Tr = AT.Tr
+    local green = TGO.TAG.worn[1]
+    local function L()
+        local e = E()
+        return e and e.ands and e.ands[j]
+    end
+    local w = { label = Label(card, "And", green) }
+    w.kind = AT.MakeDropdown(win, card, TGO.KIND_W, TGO.KindItems, function()
+        local l = L()
+        return l and l.k or ""
+    end, function(v)
+        A.tg("AndKind", i, j, v)
+        Redo()
+    end)
+    w.kind:SetPoint("LEFT", w.label, "LEFT", TGO.LINE_X, 0)
+    AT.Tooltip(w.kind, "And", "Must hold too. A place or a While moves the card to the top.")
+    w.which = AT.MakeDropdown(win, card, TGO.KIND_W, function()
+        local l = L()
+        return l and TGO.WhichItems(l) or {}
+    end, function()
+        local l = L()
+        if not l then return "" end
+        return TG().WhichWords(l) or Tr("Any")
+    end, function(v)
+        local l = L()
+        local pid = type(v) == "string" and tonumber(v:match("^pid:(%d+)$"))
+        local pname
+        for _, p in ipairs(pid and TG().PlaceList() or {}) do
+            if p.pid == pid then pname = p.pname end
+        end
+        for k, x in ipairs((pid and l and l.pids) or {}) do
+            if x == pid then pname = pname or l.pnames[k] end
+        end
+        A.tg("AndWhich", i, j, pid, pname)
+        Redo()
+    end)
+    w.which:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
+    AT.Tooltip(w.which, "Where", "Any one, or tick the ones it goes on in.")
+    w.class = AT.MakeDropdown(win, card, TGO.KIND_W, function()
+        local l = L()
+        return l and TGO.ClassItems(l) or {}
+    end, function()
+        local l = L()
+        return l and TGO.ClassWord(l) or ""
+    end, function(v)
+        A.tg("AndClass", i, j, v ~= "any" and v or nil)
+        Redo()
+    end)
+    w.class:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
+    AT.Tooltip(w.class, "Class", "Any class, or tick the ones it goes on for.")
+    w.talents = AT.MakeSmallButton(card, "", TGO.KIND_W)
+    w.talents:SetHeight(20)
+    w.talents:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
+    w.talents:SetScript("OnClick", function()
+        local t = A.tg("AndTalents", i, j)
+        if t and Options.OpenTalentPicker then Options.OpenTalentPicker(function() return t end) end
+    end)
+    AT.Tooltip(w.talents, "Talents", "Opens your talent tree: click a talent to need it, again for must not have it.")
+    w.pbox = CreateFrame("EditBox", nil, card, "BackdropTemplate")
+    w.pbox:SetSize(TGO.KIND_W, 20)
+    AT.Skin(w.pbox, AT.COL.well, TGO.CARD.edge)
+    w.pbox:SetFont(AT.FONT, 11, "")
+    w.pbox:SetTextInsets(5, 5, 0, 0)
+    w.pbox:SetMaxLetters(60)
+    w.pbox:SetAutoFocus(false)
+    w.pbox:SetTextColor(AT.COL.ink[1], AT.COL.ink[2], AT.COL.ink[3])
+    w.pbox:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
+    w.pbox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    w.pbox:SetScript("OnEscapePressed", function(self)
+        local l = L()
+        AT.BoxText(self, l and l.pname or "")
+        self._cancel = true
+        self:ClearFocus()
+    end)
+    w.pbox:SetScript("OnEditFocusGained", function(self) self:SetBackdropBorderColor(AT.COL.focus[1], AT.COL.focus[2], AT.COL.focus[3], 1) end)
+    w.pbox:SetScript("OnEditFocusLost", function(self)
+        self:SetBackdropBorderColor(TGO.CARD.edge[1], TGO.CARD.edge[2], TGO.CARD.edge[3], 1)
+        if self._cancel then self._cancel = nil return end
+        A.tg("AndPlaceName", i, j, self:GetText() or "")
+        Redo()
+    end)
+    AT.Tooltip(w.pbox, "In a place", "A zone, city, area or instance, typed as the game names it.")
+    w.here = AT.MakeSmallButton(card, "Here", TGO.HERE_W)
+    w.here:SetHeight(20)
+    w.here:SetPoint("LEFT", w.pbox, "RIGHT", 4, 0)
+    w.here:SetScript("OnClick", function()
+        A.tg("AndPlace", i, j, nil)
+        Redo()
+    end)
+    AT.Tooltip(w.here, "Here", "Takes the zone or instance you stand in now.")
+    local K = Options.EffectsTab and Options.EffectsTab.Kit
+    w.drop = (K and K.RedX) and K.RedX(card, 18) or AT.MakeDangerButton(card, "x", 18)
+    w.drop:SetSize(18, 18)
+    w.drop:SetScript("OnClick", function()
+        A.tg("AndDrop", i, j)
+        Redo()
+    end)
+    AT.Tooltip(w.drop, "Remove", "Takes this And off the card.")
+    -- shows the line at row n (0: hidden), its field as wide as the card leaves room for
+    function w.Place(n, cw)
+        local l = L()
+        local on = n > 0 and l ~= nil
+        for _, f in ipairs({ w.label, w.kind, w.which, w.class, w.talents, w.pbox, w.here, w.drop }) do f:SetShown(on) end
+        if not on then return end
+        w.label:ClearAllPoints()
+        w.label:SetPoint("TOPLEFT", 10, -(TGO.LINE_Y + n * TGO.LINE_H))
+        w.drop:ClearAllPoints()
+        w.drop:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -(TGO.LINE_Y + n * TGO.LINE_H) - 1)
+        local fw = math.max(40, cw - 10 - TGO.LINE_X - TGO.KIND_W - 4 - 4 - 18 - 8)
+        local which, place = TG().WHICH[l.k] ~= nil, l.k == "place"
+        w.which:SetShown(which)
+        w.class:SetShown(l.k == "class")
+        w.talents:SetShown(l.k == "talents")
+        w.pbox:SetShown(place)
+        w.here:SetShown(place)
+        w.kind.Refresh()
+        w.which:SetWidth(fw)
+        w.class:SetWidth(fw)
+        w.talents:SetWidth(fw)
+        w.pbox:SetWidth(fw - 4 - TGO.HERE_W)
+        if which then w.which.Refresh() end
+        if l.k == "class" then w.class.Refresh() end
+        if l.k == "talents" then w.talents.fs:SetText(TGO.TalentWord(l)) end
+        if place and not w.pbox:HasFocus() then AT.BoxText(w.pbox, l.pname or "") end
+    end
+    return w
+end
+
+-- One card of a sequence: its place, picture, name with its tags, arrows, and its lines: Goes on (+ And), Key, the
+-- And lines and, for a use trinket, how long it stays after use.
 local function Card(pg, win, vis, A, i)
     local AT = NS.AT
     local Tr = AT.Tr
     local function E() return A.list()[i] end
     local function Redo() AT.LayoutPage(pg) end
-    local row = AT.AddRow(pg, TGO.CARD_H + TGO.LINE_H, function() return vis() and A.on() and E() ~= nil end)
+    local row = AT.AddRow(pg, TGO.CARD_H2 + (TGO.AND_ROWS + 2) * TGO.LINE_H, function() return vis() and A.on() and E() ~= nil end)
     -- the card's own height, set at each sync: a passive card is shorter than the row it was built in
     local card = CreateFrame("Frame", nil, row, "BackdropTemplate")
     card:SetPoint("TOPLEFT", 8, -4)
@@ -591,96 +835,41 @@ local function Card(pg, win, vis, A, i)
     local role, state = TGO.Tag(card), TGO.Tag(card)
     role:SetPoint("TOPLEFT", 84, -23)
     state:SetPoint("LEFT", role, "RIGHT", 4, 0)
-    -- the bottom line: Goes on [pick] [seconds | key] ... Stays [seconds] s after use
-    local goes = Words(card, "Goes on")
-    -- each line is 20 high, label and fields centred on it
-    goes:SetHeight(20)
-    goes:SetJustifyV("MIDDLE")
+    local green = TGO.TAG.worn[1]
+    -- Goes on [when] [seconds] ............ [+ And]
+    local goes = Label(card, "Goes on", green)
     goes:SetPoint("TOPLEFT", 10, -TGO.LINE_Y)
-    goes:SetTextColor(TGO.TAG.worn[1][1], TGO.TAG.worn[1][2], TGO.TAG.worn[1][3])
     local dd = AT.MakeDropdown(win, card, TGO.GO_W, function()
         local e = E()
-        return e and TGO.GoItems(e.id, e) or {}
+        return e and TGO.GoItems(e.id) or {}
     end, function()
         local e = E()
-        if not e then return "" end
-        return (e.on == "while") and ("while:" .. (e.w or "mounted")) or e.on
+        return e and e.on or ""
     end, function(v)
-        if v ~= "place" then A.go(i, v) end
+        A.go(i, v)
         Redo()
     end)
     dd:SetPoint("LEFT", goes, "LEFT", TGO.LINE_X, 0)
-    AT.Tooltip(dd, "Goes on", "The slot wears the first trinket of its sequence that can go on. A While or a place moves to the top.")
+    AT.Tooltip(dd, "Goes on", "The slot wears the first trinket of its sequence that can go on. + And adds what must hold too.")
     local early = Secs(card, function() local e = E() return e and e.n end, function(n) A.set(i, "n", n) Redo() end,
         "Before it is ready", "Seconds left on its cooldown when it goes on. Putting one on locks it for 30 s, so 30 loses nothing.")
     early:SetPoint("LEFT", dd, "RIGHT", 4, 0)
-    -- the Where line: which dungeon or raid (any, or one from the list), or a place typed by name
-    local where = Words(card, "Where")
-    where:SetHeight(20)
-    where:SetJustifyV("MIDDLE")
-    where:SetPoint("TOPLEFT", 10, -TGO.LINE_Y - TGO.LINE_H)
-    where:SetTextColor(TGO.TAG.worn[1][1], TGO.TAG.worn[1][2], TGO.TAG.worn[1][3])
-    local which = AT.MakeDropdown(win, card, TGO.WHICH_W, function()
-        local e = E()
-        return e and TGO.WhichItems(e) or {}
-    end, function()
-        -- the field reads the picks: "Stratholme", "Stratholme +2", or Any
-        local e = E()
-        if not e then return "" end
-        return TG().WhichWords(e) or Tr(TG().WHICH[e.w] and "Any raid" or "Any dungeon")
-    end, function(v)
-        local e = E()
-        local pid = type(v) == "string" and tonumber(v:match("^pid:(%d+)$"))
-        local pname
-        for _, p in ipairs(pid and TG().PlaceList() or {}) do
-            if p.pid == pid then pname = p.pname end
-        end
-        for k, x in ipairs((pid and e and e.pids) or {}) do
-            if x == pid then pname = pname or e.pnames[k] end
-        end
-        A.which(i, pid, pname)
-        Redo()
-    end)
-    which:SetPoint("LEFT", where, "LEFT", TGO.LINE_X, 0)
-    AT.Tooltip(which, "Where", "Any one, or tick the ones it goes on in.")
-    local pbox = CreateFrame("EditBox", nil, card, "BackdropTemplate")
-    pbox:SetSize(TGO.PLACE_W, 20)
-    AT.Skin(pbox, AT.COL.well, TGO.CARD.edge)
-    pbox:SetFont(AT.FONT, 11, "")
-    pbox:SetTextInsets(5, 5, 0, 0)
-    pbox:SetMaxLetters(60)
-    pbox:SetAutoFocus(false)
-    pbox:SetTextColor(AT.COL.ink[1], AT.COL.ink[2], AT.COL.ink[3])
-    pbox:SetPoint("LEFT", where, "LEFT", TGO.LINE_X, 0)
-    pbox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    pbox:SetScript("OnEscapePressed", function(self)
-        local e = E()
-        AT.BoxText(self, e and e.pname or "")
-        self._cancel = true
-        self:ClearFocus()
-    end)
-    pbox:SetScript("OnEditFocusGained", function(self) self:SetBackdropBorderColor(AT.COL.focus[1], AT.COL.focus[2], AT.COL.focus[3], 1) end)
-    pbox:SetScript("OnEditFocusLost", function(self)
-        self:SetBackdropBorderColor(TGO.CARD.edge[1], TGO.CARD.edge[2], TGO.CARD.edge[3], 1)
-        if self._cancel then self._cancel = nil return end
-        A.placeName(i, self:GetText() or "")
-        Redo()
-    end)
-    AT.Tooltip(pbox, "Where", "A zone, city, area or instance, typed as the game names it.")
-    local here = AT.MakeSmallButton(card, "Here", TGO.HERE_W)
-    here:SetHeight(20)
-    here:SetPoint("LEFT", pbox, "RIGHT", 4, 0)
-    here:SetScript("OnClick", function()
-        A.place(i, nil)
-        Redo()
-    end)
-    AT.Tooltip(here, "Here", "Takes the zone or instance you stand in now.")
     local earlyS = Words(card, "s")
     earlyS:SetPoint("LEFT", early, "RIGHT", 3, 0)
     earlyS:SetTextColor(AT.COL.dim[1], AT.COL.dim[2], AT.COL.dim[3])
+    local addAnd = AT.MakeGoButton(card, "+ And", TGO.ADD_W)
+    addAnd:SetHeight(20)
+    addAnd:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -TGO.LINE_Y)
+    addAnd:SetScript("OnClick", function()
+        A.tg("AndAdd", i, "dungeon")
+        Redo()
+    end)
+    AT.Tooltip(addAnd, "+ And", "Adds a condition that must hold too: a place, a While, a class or talents.")
+    -- Key [the key] on a card that goes on by its key
+    local keyL = Label(card, "Key", green)
     local key = AT.MakeSmallButton(card, "", 76)
     key:SetHeight(20)
-    key:SetPoint("LEFT", dd, "RIGHT", 4, 0)
+    key:SetPoint("LEFT", keyL, "LEFT", TGO.LINE_X, 0)
     key:SetScript("OnClick", function(self)
         self.fs:SetText(Tr("Press a key"))
         TGO.CatchKey(self, function(k)
@@ -689,11 +878,10 @@ local function Card(pg, win, vis, A, i)
         end)
     end)
     AT.Tooltip(key, "On its key", "Press its key to put it on, again to take it off. In combat it waits for combat to end.")
-    local stays = Words(card, "Stays")
-    stays:SetHeight(20)
-    stays:SetJustifyV("MIDDLE")
+    local lines = {}
+    for j = 1, TGO.AND_ROWS do lines[j] = AndLine(card, win, A, i, j, E, Redo) end
+    local stays = Label(card, "Stays", TGO.TAG.next[1])
     stays:SetPoint("BOTTOMLEFT", 10, 8)
-    stays:SetTextColor(TGO.TAG.next[1][1], TGO.TAG.next[1][2], TGO.TAG.next[1][3])
     local stay = Secs(card, function() local e = E() return e and e.stay end, function(n) A.set(i, "stay", n) Redo() end,
         "Stays", "Seconds it stays on after you use it, counted from the use. 0: off right away.")
     stay:SetPoint("LEFT", stays, "LEFT", TGO.LINE_X, 0)
@@ -701,7 +889,11 @@ local function Card(pg, win, vis, A, i)
     after:SetPoint("LEFT", stay, "RIGHT", 4, 0)
     after:SetTextColor(AT.COL.dim[1], AT.COL.dim[2], AT.COL.dim[3])
     row._parts = { rm = rm, pic = pic, copy = copy, up = up, down = down, role = role, state = state, dd = dd, early = early,
-        key = key, which = which, pbox = pbox, here = here, stay = stay }
+        addAnd = addAnd, key = key, stay = stay }
+    for j, w in ipairs(lines) do
+        for _, f in ipairs({ "kind", "which", "class", "talents", "pbox", "here", "drop" }) do row._parts["and" .. j .. f] = w[f] end
+    end
+    row._lines = lines
     row._sync = function()
         local e = E()
         if not e then return end
@@ -728,27 +920,39 @@ local function Card(pg, win, vis, A, i)
         card.accent:SetShown(worn or nextUp)
         card.accent:SetVertexColor(edge[1], edge[2], edge[3], 1)
         dd.Refresh()
-        local isWhich = e.on == "while" and TG().WHICH[e.w] ~= nil
-        local isPlace = e.on == "place"
-        where:SetShown(isWhich or isPlace)
-        which:SetShown(isWhich)
-        if isWhich then which.Refresh() end
-        pbox:SetShown(isPlace)
-        here:SetShown(isPlace)
-        if isPlace and not pbox:HasFocus() then AT.BoxText(pbox, e.pname or "") end
         early:SetShown(e.on == "early")
         earlyS:SetShown(e.on == "early")
         early.Fill()
-        key:SetShown(e.on == "key")
-        if not key:IsKeyboardEnabled() then
-            TGO.FitKey(key, (type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("Set key"),
-                76, TGO.KEY_MAXW)
+        local nAnd = e.ands and #e.ands or 0
+        addAnd:SetShown(nAnd < t.AND_MAX)
+        -- the lines under Goes on: Key, then the And lines
+        local n = 0
+        local isKey = e.on == "key"
+        keyL:SetShown(isKey)
+        key:SetShown(isKey)
+        if isKey then
+            n = n + 1
+            keyL:ClearAllPoints()
+            keyL:SetPoint("TOPLEFT", 10, -(TGO.LINE_Y + n * TGO.LINE_H))
+            if not key:IsKeyboardEnabled() then
+                TGO.FitKey(key, (type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("Set key"),
+                    76, TGO.KEY_MAXW)
+            end
         end
-        stays:SetShown(use)
-        stay:SetShown(use)
-        after:SetShown(use)
-        -- a use trinket's card has a line for Stays, a dungeon, raid or place one a line for Where
-        row._h = TGO.CARD_H2 + (use and TGO.LINE_H or 0) + ((isWhich or isPlace) and TGO.LINE_H or 0)
+        for j, w in ipairs(lines) do
+            if j <= nAnd then
+                n = n + 1
+                w.Place(n, cw)
+            else
+                w.Place(0, cw)
+            end
+        end
+        -- Stays does nothing on an Any time card: it can always go on
+        local stayLine = use and e.on ~= "always"
+        stays:SetShown(stayLine)
+        stay:SetShown(stayLine)
+        after:SetShown(stayLine)
+        row._h = TGO.CARD_H2 + n * TGO.LINE_H + (stayLine and TGO.LINE_H or 0)
         row:SetHeight(row._h)
         card:SetHeight(row._h - 8)
         stay.Fill()
@@ -931,9 +1135,8 @@ local function GroupSlot(G, slot, member)
     function A.move(i, d) local g, s = G(), S() if g and s then TG().SeqMove(g, s, i, d) end end
     function A.set(i, f, v) local g, s = G(), S() if g and s then TG().SeqSet(g, s, i, f, v) end end
     function A.go(i, v) local g, s = G(), S() if g and s then TG().SeqGo(g, s, i, v) end end
-    function A.place(i, pid, pname) local g, s = G(), S() if g and s then TG().SeqPlace(g, s, i, pid, pname) end end
-    function A.placeName(i, v) local g, s = G(), S() if g and s then TG().SeqPlaceName(g, s, i, v) end end
-    function A.which(i, pid, pname) local g, s = G(), S() if g and s then TG().SeqWhich(g, s, i, pid, pname) end end
+    -- any of the runtime's sequence writers on this slot: A.tg("AndAdd", i, kind)
+    function A.tg(f, ...) local g, s = G(), S() if g and s then return TG()[f](g, s, ...) end end
     function A.copy(i) local g, s = G(), S() if g and s then TG().SeqCopy(g, s, i) end end
     function A.add(id, asWhile) local g, s = G(), S() if g and s then TG().SeqAdd(g, s, id, asWhile) end end
     -- what the player carries, not in this slot's sequence nor the other's
@@ -979,9 +1182,7 @@ local function SmartSlot(R)
     function A.move(i, d) local r = R() if r then TG().SeqMove(r, A.slot(), i, d) end end
     function A.set(i, f, v) local r = R() if r then TG().SeqSet(r, A.slot(), i, f, v) end end
     function A.go(i, v) local r = R() if r then TG().SeqGo(r, A.slot(), i, v) end end
-    function A.place(i, pid, pname) local r = R() if r then TG().SeqPlace(r, A.slot(), i, pid, pname) end end
-    function A.placeName(i, s) local r = R() if r then TG().SeqPlaceName(r, A.slot(), i, s) end end
-    function A.which(i, pid, pname) local r = R() if r then TG().SeqWhich(r, A.slot(), i, pid, pname) end end
+    function A.tg(f, ...) local r = R() if r then return TG()[f](r, A.slot(), ...) end end
     function A.copy(i) local r = R() if r then TG().SeqCopy(r, A.slot(), i) end end
     function A.add(id, asWhile) local r = R() if r then TG().SeqAdd(r, A.slot(), id, asWhile) end end
     function A.cands()
@@ -1177,6 +1378,13 @@ function Options.TrinketGroupRows(pg, ctx, tabFn, kit)
     TrinketRows(pg, G, OnTab("Trinkets"), kit)
     AddRows(pg, G, OnTab("Trinkets"))
     GuardRows(pg, G, OnTab("Trinkets"))
+    BarRows(pg, function()
+        local g, out = G(), {}
+        for _, s in ipairs(TG().SLOTS) do
+            if g and TG().SlotOn(g, s) then out[#out + 1] = s end
+        end
+        return out
+    end, OnTab("Trinkets"))
     Options.BuildYield()
     local swap = OnTab("Swapping")
     local A1, A2 = GroupSlot(G, "slot13"), GroupSlot(G, "slot14")
@@ -1229,7 +1437,11 @@ function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
     end
     local function V() return vis() and R() ~= nil end
     local function Redo() AT.LayoutPage(pg) end
-    if trackVis then GuardRows(pg, R, function() return trackVis() and R() ~= nil end) end
+    if trackVis then
+        GuardRows(pg, R, function() return trackVis() and R() ~= nil end)
+        BarRows(pg, function() local r = R() return r and { r.smart.slot or "slot13" } or {} end,
+            function() return trackVis() and R() ~= nil end)
+    end
     Sequence(pg, win, V, SmartSlot(R), "L")
     AT.Section(pg, "Smart Trinket Icon", { visibleFn = V, side = "R" })
     AT.RowDropdown(pg, win, "Trinket slot", function() local r = R() return r and r.smart.slot or "slot13" end,

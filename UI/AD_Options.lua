@@ -2343,7 +2343,16 @@ TPPaint = function()
     for _, p in ipairs(list) do
         if p.excluded then exc = exc + 1 else req = req + 1 end
     end
-    if rec and rec.talentTarget then
+    local hasMode = rec ~= nil and rec.SetMode ~= nil
+    tpWin._adMode:SetShown(hasMode)
+    tpWin._adModeLbl:SetShown(hasMode)
+    if hasMode then tpWin._adMode:SetLabel(rec.Mode() == "any" and "Any one of them" or "All of them", 120) end
+    -- with the Counts when row shown, the count stops short of it
+    tpCount:ClearAllPoints()
+    tpCount:SetPoint("LEFT", tpSearch, "RIGHT", 12, 0)
+    if hasMode then tpCount:SetPoint("RIGHT", tpWin._adModeLbl, "LEFT", -8, 0) end
+    tpCount:SetWordWrap(false)
+    if rec and rec.talentTarget and not rec.many then
         local pick = list[1]
         tpCount:SetText(pick and AT.Tr(pick.excluded and "Not taken: %s" or "Picked: %s")
                 :format(Options.TalentPickName(pick.nodeID) or "")
@@ -2768,6 +2777,25 @@ local function TPBuild()
     done:SetHeight(20)
     done.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     done:SetScript("OnClick", function() tpWin:Hide() end)
+
+    -- a talent target with several picks may count all of them or any one (Mode / SetMode)
+    local mode = AT.MakeSmallButton(body, "All of them", 120)
+    mode:SetPoint("RIGHT", done, "LEFT", -6, 0)
+    mode:SetHeight(20)
+    mode:SetScript("OnClick", function()
+        local rec = TPRecord()
+        if not (rec and rec.SetMode) then return end
+        rec.SetMode(rec.Mode() == "any" and "all" or "any")
+        TPPaint()
+        RefreshAll()
+    end)
+    AT.Tooltip(mode, "Counts when", "All of them: every talent picked here must hold. Any one of them: one is enough.")
+    local modeLbl = body:CreateFontString(nil, "OVERLAY")
+    modeLbl:SetFont(AT.FONT, 11, "")
+    modeLbl:SetPoint("RIGHT", mode, "LEFT", -6, 0)
+    modeLbl:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    modeLbl:SetText(AT.Tr("Counts when"))
+    tpWin._adMode, tpWin._adModeLbl = mode, modeLbl
 
     -- no box of its own: the three tree panels are the boxes, edge to edge
     tpCanvas = CreateFrame("Frame", nil, body)

@@ -13,6 +13,24 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.5",
+        intro = "Consume Planner for your raid consumables, and trinket rules that can ask for a class, talents, a place and more.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Consume Planner",
+                    desc = "A new module that plans your raid consumables: bag and bank counts, what to carry and a small checklist on screen. It starts you on a ready-made list for your class and talents, which you can change any time." },
+                { title = "And lines on trinkets",
+                    desc = "Add up to four And lines to a trinket's rule, such as only in a dungeon, only for a class or talents, or only while mounted." },
+                { title = "Trinket buttons for your bars",
+                    desc = "Put a button on your action bar that uses whatever trinket is in slot 1 or slot 2." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Any time for use trinkets",
+                    desc = "A use trinket can now go on any time, not only when it is ready." },
+            } },
+        },
+    },
+    {
         version = "3.4.4.a",
         intro = "Patterned bar borders that meet the bar, proc glows that go out on time and sounds for icons in Aura Groups.",
         sections = {
@@ -2089,6 +2107,22 @@ CL.versions = {
 }
 CL.retailVersions = {
     {
+        version = "3.4.5",
+        intro = "Trinket rules that can ask for a class, talents, a place and more, and trinket buttons for your action bars.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "And lines on trinkets",
+                    desc = "Add up to four And lines to a trinket's rule, such as only in a dungeon, only for a class or talents, or only while mounted." },
+                { title = "Trinket buttons for your bars",
+                    desc = "Put a button on your action bar that uses whatever trinket is in slot 1 or slot 2." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Any time for use trinkets",
+                    desc = "A use trinket can now go on any time, not only when it is ready." },
+            } },
+        },
+    },
+    {
         version = "3.4.4.a",
         intro = "Patterned bar borders that meet the bar, proc glows that go out on time and sounds for icons in Aura Groups.",
         sections = {
@@ -3558,6 +3592,8 @@ function CL.Layout()
     w = math.floor(w - 8)
     content:SetWidth(w)
     local y = 0
+    -- a card another file puts above the notes: CL.top.Layout(content, w) returns the height it takes, 0 for none
+    if CL.top then y = CL.top.Layout(content, w) or 0 end
     for i, b in ipairs(blocks) do
         b.hdr:ClearAllPoints()
         b.hdr:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
@@ -3671,6 +3707,10 @@ local function Build()
     local close = AT.MakeSmallButton(win, "Close", 90)
     close:SetPoint("BOTTOMRIGHT", -28, 12)
     close:SetScript("OnClick", function() win:Hide() end)
+    -- closing answers a top card that waits on an answer
+    win:HookScript("OnHide", function()
+        if CL.top and CL.top.OnClose then CL.top.OnClose() end
+    end)
     return win
 end
 

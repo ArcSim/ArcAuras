@@ -7,7 +7,7 @@
 ## Notes-zhCN: 为你的技能冷却、光环和资源提供图标、图标组和状态条，全部在一个面板中设置。/arcauras 或 /arcui2
 ## Notes-zhTW: 為你的技能冷卻、光環和資源提供圖示、圖示群組和量條，全部在一個面板中設定。/arcauras 或 /arcui2
 ## Author: Arc
-## Version: 3.4.4.a
+## Version: 3.4.5
 ## IconTexture: Interface\AddOns\ArcAuras\Textures\ArcAuras_Icon_256
 ## SavedVariables: ArcAurasDB
 ## OptionalDeps: ArcUI, Masque
@@ -76,6 +76,8 @@ Modules\AD_Pings.lua
 Modules\AD_KickAssist.lua [AllowLoadGameType standard]
 Modules\AD_ItemFinds.lua [ExcludeLoadGameType standard]
 Modules\AD_LFGFilter.lua [ExcludeLoadGameType standard]
+Modules\AD_ConsumesStart.lua [ExcludeLoadGameType standard]
+Modules\AD_Consumes.lua [ExcludeLoadGameType standard]
 Modules\AD_QuestLookup.lua
 Modules\AD_AutoLog.lua
 Modules\AD_BarRestore.lua [ExcludeLoadGameType standard]
@@ -164,6 +166,7 @@ UI\AD_PingsOptions.lua
 UI\AD_KickAssistOptions.lua [AllowLoadGameType standard]
 UI\AD_ItemFindsOptions.lua [ExcludeLoadGameType standard]
 UI\AD_LFGFilterOptions.lua [ExcludeLoadGameType standard]
+UI\AD_ConsumesOptions.lua [ExcludeLoadGameType standard]
 UI\AD_QuestLookupOptions.lua [ExcludeLoadGameType standard]
 UI\AD_AutoLogOptions.lua
 UI\AD_BarRestoreOptions.lua [ExcludeLoadGameType standard]
@@ -227,4 +230,5 @@ UI\AD_OptionsLoader.lua
 UI\AD_IconScreen.lua
 UI\AD_Minimap.lua
 UI\AD_Changelog.lua
+UI\AD_ConsumesOffer.lua [ExcludeLoadGameType standard]
 AD_Init.lua

@@ -265,7 +265,16 @@ function TR.Paint()
     for _, e in ipairs(list) do
         if e.excluded then exc = exc + 1 else req = req + 1 end
     end
-    if rec and rec.talentTarget then
+    local hasMode = rec ~= nil and rec.SetMode ~= nil
+    win._adMode:SetShown(hasMode)
+    win._adModeLbl:SetShown(hasMode)
+    if hasMode then win._adMode:SetLabel(rec.Mode() == "any" and "Any one of them" or "All of them", 120) end
+    -- with the Counts when row shown, the count stops short of it
+    count:ClearAllPoints()
+    count:SetPoint("LEFT", search, "RIGHT", 12, 0)
+    if hasMode then count:SetPoint("RIGHT", win._adModeLbl, "LEFT", -8, 0) end
+    count:SetWordWrap(false)
+    if rec and rec.talentTarget and not rec.many then
         local pick = list[1]
         if not pick then
             count:SetText(Tr(rec.noExclude and "Nothing picked yet - click a talent to pick it."
@@ -609,6 +618,25 @@ function TR.Build()
     done:SetHeight(20)
     done.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
     done:SetScript("OnClick", function() win:Hide() end)
+
+    -- a talent target with several picks may count all of them or any one (Mode / SetMode)
+    local mode = AT.MakeSmallButton(body, "All of them", 120)
+    mode:SetPoint("RIGHT", done, "LEFT", -6, 0)
+    mode:SetHeight(20)
+    mode:SetScript("OnClick", function()
+        local rec = TR.Record()
+        if not (rec and rec.SetMode) then return end
+        rec.SetMode(rec.Mode() == "any" and "all" or "any")
+        TR.Paint()
+        Options.RefreshAll()
+    end)
+    AT.Tooltip(mode, "Counts when", "All of them: every talent picked here must hold. Any one of them: one is enough.")
+    local modeLbl = body:CreateFontString(nil, "OVERLAY")
+    modeLbl:SetFont(NS.AT.FONT, 11, "")
+    modeLbl:SetPoint("RIGHT", mode, "LEFT", -6, 0)
+    modeLbl:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    modeLbl:SetText(Tr("Counts when"))
+    win._adMode, win._adModeLbl = mode, modeLbl
 
     -- no box of its own: the three panels are the boxes, edge to edge
     canvas = CreateFrame("Frame", nil, body)

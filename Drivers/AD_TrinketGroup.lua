@@ -19,8 +19,6 @@ TG.LOCK = 30
 -- the conditions a trinket may be worn while (the conditions module's keys)
 TG.WHILE = { "mounted", "flying", "swimming", "resting", "instance", "openWorld", "raidInstance", "dungeon", "battleground",
     "arena", "encounter" }
--- the While conditions that may name one instance: any dungeon, or only this one (true: raids)
-TG.WHICH = { dungeon = false, raidInstance = true }
 TG.QUEUED = { 0.95, 0.76, 0.31 }
 TG.GREEN = { 0.44, 0.80, 0.50 }
 TG.RED = { 0.94, 0.54, 0.59 }
@@ -294,19 +292,27 @@ function TG.AddByID(g, text)
 end
 
 -- Sequences: each slot one list, top to bottom; the slot wears the first entry that can go on now. A trinket is in
--- one slot's sequence only. An entry: { id, on, n, w, stay, key }: on = "ready" (when it is ready), "early" (n s
--- before it is ready), "always" (any time: a passive filling in), "while" (while condition w holds), "key" (while
--- its key is toggled on), "click" (only when clicked); stay = seconds a used trinket stays on after use.
+-- one slot's sequence only. An entry: { id, on, n, stay, key, ands }: on = "ready" (when it is ready), "early" (n s
+-- before it is ready), "always" (any time: whatever can fill in, use or passive), "key" (while its key is toggled on),
+-- "click" (only when clicked); ands = And lines that must all hold too; stay = seconds a used trinket stays on after
+-- use.
 
 TG.EARLY = 30
 TG.STAY = 20
 TG.SEQ_MAX = 8
-TG.GO_USE = { "ready", "early", "while", "key", "click" }
-TG.GO_PASSIVE = { "always", "while", "key", "click" }
+TG.GO_USE = { "ready", "early", "always", "key", "click" }
+TG.GO_PASSIVE = { "always", "key", "click" }
 
 function TG.NewEntry(id, on)
     local use = TG.UseOf(id) ~= false
-    return { id = id, on = on or (use and "early" or "always"), n = TG.EARLY, w = "mounted", stay = TG.STAY }
+    return { id = id, on = on or (use and "early" or "always"), n = TG.EARLY, stay = TG.STAY }
+end
+
+-- Any time while a condition holds: the old While rule as an And line.
+function TG.WhileEntry(id, when)
+    local e = TG.NewEntry(id, "always")
+    e.ands = { { k = when or "mounted" } }
+    return e
 end
 
 -- A group saved before sequences: its old orders, passives, While rules and seconds become entries (a trinket
@@ -351,8 +357,7 @@ function TG.Migrate(g, t)
         seq[slot][#seq[slot] + 1] = e
     end
     for _, r in ipairs(t.whileRules or {}) do
-        local e = TG.NewEntry(r.id, "while")
-        e.w = r.when
+        local e = TG.WhileEntry(r.id, r.when)
         Put(r.slot, e)
     end
     local lists = { slot13 = OldOrder(g, t, "slot13"), slot14 = OldOrder(g, t, "slot14") }
@@ -386,8 +391,7 @@ function TG.SmartSeq(rec)
     if type(sm.seq) ~= "table" then
         local seq = {}
         for _, w in ipairs(sm.whiles or {}) do
-            local e = TG.NewEntry(w.id, "while")
-            e.w = w.when
+            local e = TG.WhileEntry(w.id, w.when)
             seq[#seq + 1] = e
         end
         local ready = sm.readyAt or TG.EARLY
@@ -473,13 +477,13 @@ function TG.SeqAdd(o, slot, id, asWhile)
         if not TG.Members(o).items[id] then TG.SetTracked(o, id, true) end
     end
     if #L >= TG.SEQ_MAX then return "full" end
-    local e = TG.NewEntry(id, asWhile and "while" or nil)
+    local e = asWhile and TG.WhileEntry(id, "mounted") or TG.NewEntry(id)
     if asWhile then
         table.insert(L, 1, e)
     elseif e.on ~= "always" then
         local at = #L + 1
         for i, x in ipairs(L) do
-            if x.on == "always" then
+            if x.on == "always" and not TG.HasCondition(x) then
                 at = i
                 break
             end
@@ -516,38 +520,244 @@ function TG.SeqSet(o, slot, i, field, value)
     SeqChanged(o)
 end
 
--- Sets what makes an entry go on: "ready", "early", "always", "key", "click", "while:<condition>", or "place:here"
--- (the instance or zone the player stands in now). A While or a place entry goes to the top, under the ones already
--- there: it wins while it holds.
+-- A card with a condition And line (a place or a While: never only class or talents) sits at the top, under the
+-- ones already there: it wins while its lines hold.
+function TG.HasCondition(e)
+    for _, l in ipairs(e.ands or {}) do
+        if l.k ~= "class" and l.k ~= "talents" then return true end
+    end
+    return false
+end
+
+local function ToTop(L, i)
+    local e = L[i]
+    if not (e and TG.HasCondition(e)) then return end
+    for k = 1, i - 1 do
+        if not TG.HasCondition(L[k]) then
+            table.remove(L, i)
+            local at = 1
+            while L[at] and TG.HasCondition(L[at]) do at = at + 1 end
+            table.insert(L, at, e)
+            return
+        end
+    end
+end
+
+-- Sets when an entry goes on: "ready", "early", "always", "key" or "click". Older callers' "while:<condition>" and
+-- "place:here" become Any time with that one condition line (class and talent lines stay).
 function TG.SeqGo(o, slot, i, value)
     local L = TG.Seq(o, slot)
     local e = L[i]
     if not e or type(value) ~= "string" then return end
     local w = value:match("^while:(.+)$")
-    -- the same choice again keeps what it names
-    if value == ((e.on == "while") and ("while:" .. (e.w or "")) or e.on) then return end
-    if value ~= "place:here" then e.pid, e.pname = nil, nil end
-    e.pids, e.pnames = nil, nil
-    if w then
-        e.on, e.w = "while", w
-    elseif value == "place:here" then
-        local pid, pname = TG.Here()
-        e.on, e.pid, e.pname = "place", (pid > 0) and pid or nil, pname
-    else
+    if w or value == "place:here" then
+        local keep = {}
+        for _, l in ipairs(e.ands or {}) do
+            if l.k == "class" or l.k == "talents" then keep[#keep + 1] = l end
+        end
+        local line = { k = w or "place" }
+        if not w then
+            local pid, pname = TG.Here()
+            line.pid, line.pname = (pid > 0) and pid or nil, pname
+        end
+        table.insert(keep, 1, line)
+        e.on, e.ands = "always", keep
+        ToTop(L, i)
+    elseif e.on ~= value then
         e.on = value
-    end
-    local function Cond(x) return x.on == "while" or x.on == "place" end
-    local high = true
-    for k = 1, i - 1 do
-        if not Cond(L[k]) then high = false end
-    end
-    if Cond(e) and not high then
-        table.remove(L, i)
-        local at = 1
-        while L[at] and (L[at].on == "while" or L[at].on == "place") do at = at + 1 end
-        table.insert(L, at, e)
+    else
+        return
     end
     SeqChanged(o)
+end
+
+-- And lines: up to TG.AND_MAX per card, every one must hold.
+TG.AND_MAX = 4
+TG.AND_KINDS = { "dungeon", "raidInstance", "battleground", "arena", "encounter", "place", "mounted", "flying", "swimming",
+    "resting", "instance", "openWorld", "class", "talents" }
+
+local function Line(o, slot, i, j)
+    local e = TG.Seq(o, slot)[i]
+    return e, e and e.ands and e.ands[j]
+end
+
+-- A new line (In a dungeon unless kind says), or line j turned to another kind (its picks go).
+function TG.AndAdd(o, slot, i, kind)
+    local L = TG.Seq(o, slot)
+    local e = L[i]
+    if not e then return false end
+    e.ands = e.ands or {}
+    if #e.ands >= TG.AND_MAX then return false end
+    e.ands[#e.ands + 1] = { k = kind or "dungeon" }
+    if kind == "place" then TG.AndPlace(o, slot, i, #e.ands, nil) end
+    ToTop(L, i)
+    SeqChanged(o)
+    return true
+end
+
+function TG.AndKind(o, slot, i, j, kind)
+    local L = TG.Seq(o, slot)
+    local e, l = Line(o, slot, i, j)
+    if not (l and kind) or l.k == kind then return end
+    e.ands[j] = { k = kind }
+    if kind == "place" then TG.AndPlace(o, slot, i, j, nil) end
+    ToTop(L, i)
+    SeqChanged(o)
+end
+
+function TG.AndDrop(o, slot, i, j)
+    local e, l = Line(o, slot, i, j)
+    if not l then return end
+    table.remove(e.ands, j)
+    if #e.ands == 0 then e.ands = nil end
+    SeqChanged(o)
+end
+
+-- In a dungeon / In a raid instance: any one (pid nil clears the picks), or ticks one instance on or off.
+TG.WHICH = { dungeon = false, raidInstance = true }
+TG.WHICH_MAX = 40
+function TG.AndWhich(o, slot, i, j, pid, pname)
+    local _, l = Line(o, slot, i, j)
+    if not l or TG.WHICH[l.k] == nil then return end
+    if not pid then
+        l.pids, l.pnames = nil, nil
+    else
+        local ids, names = l.pids or {}, l.pnames or {}
+        local at
+        for k, v in ipairs(ids) do
+            if v == pid then at = k end
+        end
+        if at then
+            table.remove(ids, at)
+            table.remove(names, at)
+        elseif #ids < TG.WHICH_MAX then
+            names[#ids + 1] = pname or tostring(pid)
+            ids[#ids + 1] = pid
+        end
+        l.pids, l.pnames = (#ids > 0) and ids or nil, (#ids > 0) and names or nil
+    end
+    SeqChanged(o)
+end
+
+-- In a place: the place picked from the list, or where the player stands now (pid nil: "here").
+function TG.AndPlace(o, slot, i, j, pid, pname)
+    local _, l = Line(o, slot, i, j)
+    if not (l and l.k == "place") then return end
+    if pid == nil then
+        local hid, hname = TG.Here()
+        pid, pname = (hid > 0) and hid or nil, hname
+    end
+    l.pid, l.pname = pid, pname
+    SeqChanged(o)
+end
+
+-- A typed place name: trimmed, at most 60 letters; empty takes where the player stands.
+function TG.AndPlaceName(o, slot, i, j, text)
+    local _, l = Line(o, slot, i, j)
+    if not (l and l.k == "place") then return end
+    text = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    if text == "" then return TG.AndPlace(o, slot, i, j, nil) end
+    l.pid, l.pname = nil, text:sub(1, 60)
+    SeqChanged(o)
+end
+
+-- Class: ticks one class on or off (tag nil clears: any class).
+function TG.AndClass(o, slot, i, j, tag)
+    local _, l = Line(o, slot, i, j)
+    if not (l and l.k == "class") then return end
+    if not tag then
+        l.classes = nil
+    else
+        l.classes = l.classes or {}
+        l.classes[tag] = (not l.classes[tag]) or nil
+        if not next(l.classes) then l.classes = nil end
+    end
+    SeqChanged(o)
+end
+
+-- Talents: what the talent picker edits for line j (the Load Conditions talent shape on the line itself).
+function TG.AndTalents(o, slot, i, j)
+    local function L()
+        local _, l = Line(o, slot, i, j)
+        return (l and l.k == "talents") and l or nil
+    end
+    return {
+        talentTarget = true, many = true,
+        State = function(node)
+            local l = L()
+            if not l then return nil end
+            local st = (l.talents and l.talents[node] and "req") or (l.talentsNot and l.talentsNot[node] and "not") or nil
+            return st, l.talentEntry and l.talentEntry[node]
+        end,
+        Set = function(node, state, entry)
+            local l = L()
+            if not l then return end
+            if l.talents then l.talents[node] = nil end
+            if l.talentsNot then l.talentsNot[node] = nil end
+            if l.talentEntry then l.talentEntry[node] = nil end
+            if state == "req" or state == "not" then
+                local f = (state == "req") and "talents" or "talentsNot"
+                l[f] = l[f] or {}
+                l[f][node] = true
+                if entry then
+                    l.talentEntry = l.talentEntry or {}
+                    l.talentEntry[node] = entry
+                end
+            end
+            for _, f in ipairs({ "talents", "talentsNot", "talentEntry" }) do
+                if l[f] and not next(l[f]) then l[f] = nil end
+            end
+            SeqChanged(o)
+        end,
+        List = function()
+            local l, out = L(), {}
+            for node in pairs((l and l.talents) or {}) do out[#out + 1] = { nodeID = node } end
+            for node in pairs((l and l.talentsNot) or {}) do out[#out + 1] = { nodeID = node, excluded = true } end
+            table.sort(out, function(a, c) return a.nodeID < c.nodeID end)
+            return out
+        end,
+        Clear = function()
+            local l = L()
+            if not l then return end
+            l.talents, l.talentsNot, l.talentEntry = nil, nil, nil
+            SeqChanged(o)
+        end,
+        Mode = function() local l = L() return (l and l.talentMode == "any") and "any" or "all" end,
+        SetMode = function(m)
+            local l = L()
+            if not l then return end
+            l.talentMode = (m == "any") and "any" or nil
+            SeqChanged(o)
+        end,
+    }
+end
+
+-- Whether one And line holds now (every read plain; class and talents change out of combat only).
+function TG.LineHolds(l)
+    local k = l.k
+    if k == "place" then return TG.InPlace(l) end
+    if k == "class" then
+        if not l.classes then return true end
+        local _, tag = UnitClass("player")
+        return tag ~= nil and l.classes[tag] == true
+    end
+    if k == "talents" then return NS.Store == nil or NS.Store.TalentsMet(l) end
+    if TG.WHICH[k] ~= nil and type(l.pids) == "table" and #l.pids > 0 then
+        local here = TG.Here()
+        for _, pid in ipairs(l.pids) do
+            if pid == here then return true end
+        end
+        return false
+    end
+    return TG.Holds(k)
+end
+
+-- The first line that does not hold, or nil when every one does.
+function TG.AndMiss(e)
+    for _, l in ipairs(e.ands or {}) do
+        if not TG.LineHolds(l) then return l end
+    end
+    return nil
 end
 
 -- Trinkets tab: a trinket moves to the other slot's sequence (its settings kept), or out of both.
@@ -561,7 +771,7 @@ function TG.MoveToSlot(g, id, slot)
         local at = #L + 1
         if e.on ~= "always" then
             for k, x in ipairs(L) do
-                if x.on == "always" then
+                if x.on == "always" and not TG.HasCondition(x) then
                     at = k
                     break
                 end
@@ -751,18 +961,6 @@ function TG.KeptLeft(e, slot)
     return left > 0 and left or nil
 end
 
--- A While entry's condition; a dungeon or raid that names instances holds only inside one of them.
-function TG.WhileHolds(e)
-    if TG.WHICH[e.w] ~= nil and type(e.pids) == "table" and #e.pids > 0 then
-        local here = TG.Here()
-        for _, pid in ipairs(e.pids) do
-            if pid == here then return true end
-        end
-        return false
-    end
-    return TG.Holds(e.w)
-end
-
 -- Whether an entry can go on in this slot now (or, worn, stay on).
 function TG.CanGo(o, slot, e)
     local id, cur = e.id, TG.Worn(slot)
@@ -783,11 +981,11 @@ function TG.CanGo(o, slot, e)
             return false
         end
     end
+    -- every And line must hold (after Stays: a trinket in use keeps its time)
+    if e.ands and TG.AndMiss(e) then return false end
     if on == "ready" then return Ready(l, d, 0) end
     if on == "early" then return Ready(l, d, e.n or TG.EARLY) end
     if on == "always" then return true end
-    if on == "while" then return TG.WhileHolds(e) end
-    if on == "place" then return TG.InPlace(e) end
     if on == "key" then return TG.keyOn[TG.KeyId(o, id)] == true end
     return id == cur
 end
@@ -908,7 +1106,7 @@ function TG.Here()
     return (inside and tonumber(iid)) or 0, GetRealZoneText and GetRealZoneText() or ""
 end
 
--- An "In a place" entry: the same instance (by its id), else a name the player typed or took with Here, matched
+-- An "In a place" line: the same instance (by its id), else a name the player typed or took with Here, matched
 -- against every name the game gives where the player stands (zone, area, minimap, instance), case ignored.
 function TG.InPlace(e)
     local pid = TG.Here()
@@ -923,42 +1121,7 @@ function TG.InPlace(e)
     return false
 end
 
--- A typed place name: trimmed, at most 60 letters; empty takes where the player stands.
-function TG.SeqPlaceName(o, slot, i, text)
-    local e = TG.Seq(o, slot)[i]
-    if not e then return end
-    text = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
-    if text == "" then return TG.SeqPlace(o, slot, i, nil) end
-    e.on, e.pid, e.pname = "place", nil, text:sub(1, 60)
-    SeqChanged(o)
-end
-
--- In a dungeon / In a raid instance: any one (pid nil clears the picks), or ticks one instance on or off.
-TG.WHICH_MAX = 40
-function TG.SeqWhich(o, slot, i, pid, pname)
-    local e = TG.Seq(o, slot)[i]
-    if not e or e.on ~= "while" or TG.WHICH[e.w] == nil then return end
-    if not pid then
-        e.pids, e.pnames = nil, nil
-    else
-        local ids, names = e.pids or {}, e.pnames or {}
-        local at
-        for k, v in ipairs(ids) do
-            if v == pid then at = k end
-        end
-        if at then
-            table.remove(ids, at)
-            table.remove(names, at)
-        elseif #ids < TG.WHICH_MAX then
-            names[#ids + 1] = pname or tostring(pid)
-            ids[#ids + 1] = pid
-        end
-        e.pids, e.pnames = (#ids > 0) and ids or nil, (#ids > 0) and names or nil
-    end
-    SeqChanged(o)
-end
-
--- The instances a While entry names, for words: the first, and "+n" for the rest.
+-- The instances an And line names, for words: the first, and "+n" for the rest.
 function TG.WhichWords(e)
     local names = type(e.pnames) == "table" and e.pnames or {}
     if #names == 0 then return nil end
@@ -1009,16 +1172,49 @@ function TG.PlaceList()
     return out
 end
 
--- Gives a place entry one of the list's places, or where the player stands now (pid nil: "here").
-function TG.SeqPlace(o, slot, i, pid, pname)
-    local e = TG.Seq(o, slot)[i]
-    if not e then return end
-    if pid == nil then
-        local hid, hname = TG.Here()
-        pid, pname = (hid > 0) and hid or nil, hname
+-- An action button that always shows and uses the trinket worn in a slot: an account macro the game runs itself
+-- (so it works in combat), made or set right here and put on the cursor for the player to drop on a button.
+TG.MACRO = { slot13 = "Arc Trinket 1", slot14 = "Arc Trinket 2" }
+TG.MACRO_ICON = "INV_Misc_QuestionMark"
+
+function TG.MacroBody(slot)
+    local n = (slot == "slot14") and 14 or 13
+    return "#showtooltip " .. n .. "\n/use " .. n
+end
+
+function TG.FindMacro(name)
+    local numAccount = GetNumMacros and GetNumMacros() or 0
+    for i = 1, numAccount do
+        if GetMacroInfo(i) == name then return i end
     end
-    e.on, e.pid, e.pname = "place", pid, pname
-    SeqChanged(o)
+    return nil
+end
+
+-- "picked", "combat" (the game allows no macro change in combat) or "full" (no room for an account macro)
+function TG.PickupMacro(slot)
+    if slot ~= "slot13" and slot ~= "slot14" then return "full" end
+    if InCombatLockdown() then return "combat" end
+    local name, body = TG.MACRO[slot], TG.MacroBody(slot)
+    local idx = TG.FindMacro(name)
+    if idx then
+        local _, _, have = GetMacroInfo(idx)
+        if have ~= body then EditMacro(idx, name, TG.MACRO_ICON, body) end
+    else
+        local cap = tonumber(MacroConsts and MacroConsts.MAX_ACCOUNT_MACROS) or tonumber(MAX_ACCOUNT_MACROS) or 120
+        if (GetNumMacros() or 0) >= cap then return "full" end
+        CreateMacro(name, TG.MACRO_ICON, body, false)
+        idx = TG.FindMacro(name)
+        if not idx then return "full" end
+    end
+    PickupMacro(idx)
+    return "picked"
+end
+
+function TG.DeepCopy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = TG.DeepCopy(x) end
+    return t
 end
 
 -- A copy of an entry right under it: the same trinket with its own rules and place in the order.
@@ -1026,16 +1222,7 @@ function TG.SeqCopy(o, slot, i)
     local L = TG.Seq(o, slot)
     local e = L[i]
     if not e or #L >= TG.SEQ_MAX then return false end
-    local c = {}
-    for k, v in pairs(e) do
-        if type(v) == "table" then
-            local t = {}
-            for j, x in ipairs(v) do t[j] = x end
-            v = t
-        end
-        c[k] = v
-    end
-    table.insert(L, i + 1, c)
+    table.insert(L, i + 1, TG.DeepCopy(e))
     SeqChanged(o)
     return true
 end
@@ -1064,6 +1251,15 @@ function TG.GoWord(key)
     return key
 end
 
+-- An And line in words, for its card's wait: "In Stratholme +2", "In Orgrimmar", "Class", "Talents", "Mounted".
+function TG.LineWord(l)
+    if l.k == "class" then return Tr("Class") end
+    if l.k == "talents" then return Tr("Talents") end
+    if l.k == "place" then return Tr("In %s"):format(l.pname or "") end
+    local some = TG.WHICH[l.k] ~= nil and TG.WhichWords(l)
+    return some and Tr("In %s"):format(some) or TG.WhenWord(l.k)
+end
+
 function TG.WhenWord(key)
     for _, d in ipairs((NS.Conditions and NS.Conditions.VOCAB) or {}) do
         if d.key == key then return Tr(d.text) end
@@ -1090,12 +1286,8 @@ function TG.Tag(o, slot, e, short)
     if w == "slot13" or w == "slot14" then return Tr("In %s"):format(Tr(TG.WORD[w])), "dim" end
     if w == "away" then return Tr(short and "Bank" or "In bank"), "bank" end
     if not short then
-        if e.on == "while" and not TG.WhileHolds(e) then
-            local some = TG.WHICH[e.w] ~= nil and TG.WhichWords(e)
-            local what = some and Tr("In %s"):format(some) or TG.WhenWord(e.w)
-            return Tr("Waits: %s"):format(what), "dim"
-        end
-        if e.on == "place" and not TG.InPlace(e) then return Tr("Waits: %s"):format(Tr("In %s"):format(e.pname or "")), "dim" end
+        local miss = e.ands and TG.AndMiss(e)
+        if miss then return Tr("Waits: %s"):format(TG.LineWord(miss)), "dim" end
         if e.on == "key" and not TG.keyOn[TG.KeyId(o, id)] then
             local k = (type(e.key) == "string" and e.key ~= "") and (GetBindingText and GetBindingText(e.key) or e.key) or Tr("its key")
             return Tr("Waits for %s"):format(k), "dim"
@@ -1977,6 +2169,12 @@ function TG.Arm(on)
     for _, e in ipairs(TG.EVENTS) do
         if on then TG.frame:RegisterEvent(e) else TG.frame:UnregisterEvent(e) end
     end
+    -- a talent change may make a Talents line hold (only the events this client has)
+    local cat = NS.TalentCatalog
+    for _, e in ipairs((cat and cat.ValidEvents and cat.ValidEvents()) or {}) do
+        TG.talentEvents[e] = true
+        if on then TG.frame:RegisterEvent(e) else TG.frame:UnregisterEvent(e) end
+    end
     if not on then
         TG.Tick(false)
         if NS.Conditions and NS.Conditions.Watch then NS.Conditions.Watch("TrinketGroup", nil) end
@@ -1992,20 +2190,25 @@ function TG.WatchWhile()
     for _, v in pairs(TG.views) do
         for _, slot in ipairs(TG.SLOTS) do
             for _, e in ipairs(TG.Conf(v.group).seq[slot]) do
-                if e.on == "while" and e.w then keys[e.w] = true end
+                for _, l in ipairs(e.ands or {}) do keys[l.k] = true end
             end
         end
     end
     for _, rec in pairs(TG.smart) do
         for _, e in ipairs(TG.SmartSeq(rec)) do
-            if e.on == "while" and e.w then keys[e.w] = true end
+            for _, l in ipairs(e.ands or {}) do keys[l.k] = true end
         end
     end
+    -- the conditions module watches its own keys; places, classes and talents are read here
+    keys.place, keys.class, keys.talents = nil, nil, nil
     C.Watch("TrinketGroup", next(keys) and keys or nil, TG.Kick)
 end
 
+TG.talentEvents = {}
 TG.frame:SetScript("OnEvent", function(_, event, a1)
-    if event == "PLAYER_EQUIPMENT_CHANGED" then
+    if TG.talentEvents[event] then
+        TG.Kick()
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         if a1 ~= 13 and a1 ~= 14 then return end
         TG.wornAt[a1 == 13 and "slot13" or "slot14"] = GetTime()
         TG.pending = nil

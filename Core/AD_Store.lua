@@ -2147,7 +2147,8 @@ local function FieldList(sec, fields)
 end
 
 -- Copies this record's resolved `fields` of `section` onto every target they
--- apply to (by kind and mode). Returns how many targets took at least one.
+-- apply to (by kind and mode; a field's pushWhen(target, rec) narrows it per
+-- target). Returns how many targets took at least one.
 local function PushInto(rec, section, targets, fields)
     local family = Store.FamilyOf(rec)
     local sec = Schema[family][section]
@@ -2160,7 +2161,8 @@ local function PushInto(rec, section, targets, fields)
             local hit = false
             for _, field in ipairs(list) do
                 local def = sec.fields[field]
-                if def and Schema.Applies(def, sec, Store.KindOf(target), target.barMode) then
+                if def and Schema.Applies(def, sec, Store.KindOf(target), target.barMode)
+                    and (def.pushWhen == nil or def.pushWhen(target, rec) == true) then
                     Store.SetOverride(target, section, field, Store.Resolve(rec, section, field))
                     hit = true
                 end

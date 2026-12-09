@@ -754,10 +754,17 @@ local function Build(pg, m)
     Bool(T, "Sound when a ping comes in", "alertsEnabled", "Plays a sound for each ping the feed shows, in combat too.")
     row = AT.RowDropdown(pg, win, "Sound", function() return Get("alertSound") or "" end,
         function(v) Set("alertSound", v) end,
-        function() return (NS.Sounds and NS.Sounds.Items()) or { { value = "", text = "None" } } end,
+        function()
+            if not NS.Sounds then return { { value = "", text = "None" } } end
+            return Options.KeepSound(NS.Sounds.Items(), Get("alertSound") or "")
+        end,
         InTab(T, alertOn),
         function(v) if NS.Sounds and NS.Sounds.Preview then NS.Sounds.Preview(v, "Master") end end)
     Stamp(row, "alertSound", "enum", T, alertOn)
+    if Options.MySoundsRow then
+        Options.MySoundsRow(pg, win, row, function() return Get("alertSound") or "" end,
+            function(v) Set("alertSound", v) end)
+    end
     Slider(T, "Quiet time between sounds (s)", "alertThrottle", 0, 10, 0.5, nil, alertOn,
         "However many pings arrive, the sound plays at most once in this time.")
     row = AT.RowButton(pg, "Play the sound", function() Pg().PlaySound(Get("alertSound")) end, InTab(T, alertOn), 150)

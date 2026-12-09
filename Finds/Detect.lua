@@ -9,7 +9,11 @@ ns.Detect = Detect
 local seen = {}         -- item ids judged this session
 local pending = {}      -- item id -> callbacks waiting for the game to load it
 local mobs, mobCount = {}, 0
-local encounterName
+-- the boss just killed: { n, npc, at, rolled }. A group roll soon after the kill, or within a moment of the one before,
+-- is its loot
+local boss
+local BOSS_FIRST = 120  -- seconds after the kill its first roll may start
+local BOSS_BURST = 10   -- seconds between the rolls of one corpse
 
 local function ItemID(link)
     if type(link) ~= "string" or Secret(link) then return end
@@ -242,15 +246,35 @@ local function LootSource(slot)
 end
 
 ns.On("LOOT_READY", function()
-    for slot = 1, GetNumLootItems() or 0 do
+    local count = GetNumLootItems() or 0
+    -- another creature's corpse, coins only or not: the last boss's rolls are over
+    if boss and boss.npc and count > 0 and GetLootSourceInfo then
+        local npc = NpcID(GetLootSourceInfo(1))
+        if npc and npc ~= boss.npc then boss = nil end
+    end
+    for slot = 1, count do
         local link = GetLootSlotLink(slot)
         if link and not Secret(link) then SawLink(link, LootSource(slot)) end
     end
 end)
 
+-- the boss a roll that starts now belongs to; a later roll (trash, a pause) names nobody
+local function BossOfRoll()
+    if not boss then return end
+    local now = GetTime()
+    if now - (boss.rolled or boss.at) > (boss.rolled and BOSS_BURST or BOSS_FIRST) then
+        boss = nil
+        return
+    end
+    boss.rolled = now
+    return boss
+end
+
 ns.On("START_LOOT_ROLL", function(rollID)
     local link = GetLootRollItemLink and GetLootRollItemLink(rollID)
-    if link and not Secret(link) then SawLink(link, Source("r", encounterName)) end
+    if not link or Secret(link) then return end
+    local b = BossOfRoll()
+    SawLink(link, Source("r", b and b.n, b and b.npc))
 end)
 
 -- the game's "<name> receives loot: <item>" lines as patterns (from its own strings, so any language works)
@@ -359,8 +383,22 @@ ns.On("QUEST_DATA_LOAD_RESULT", function(qid, ok)
     if ok then ReadQuest(qid) end
 end)
 
-ns.On("ENCOUNTER_START", function(_, name) if not Secret(name) then encounterName = name end end)
-ns.On("ENCOUNTER_END", function(_, name) if not Secret(name) then encounterName = name end end)
+-- a pull, a wipe or a loading screen ends the last kill's claim on rolls. units: the encounter's boss creatures; a lone
+-- one is the corpse the loot lies on
+ns.On("ENCOUNTER_START", function() boss = nil end)
+ns.On("ENCOUNTER_END", function(_, name, _, _, success, units)
+    boss = nil
+    if Secret(success) or success ~= 1 then return end
+    if type(name) ~= "string" or Secret(name) or name == "" then name = nil end
+    local npc, n
+    if type(units) == "table" and not Secret(units) and #units == 1 and type(units[1]) == "table" then
+        local id, uname = units[1].creatureID, units[1].creatureName
+        if type(id) == "number" and not Secret(id) and id > 0 then npc = id end
+        if type(uname) == "string" and not Secret(uname) and uname ~= "" then n = uname end
+    end
+    boss = { n = n or name, npc = npc, at = GetTime() }
+end)
+ns.On("PLAYER_ENTERING_WORLD", function() boss = nil end)
 ns.On("PLAYER_TARGET_CHANGED", function() NoteUnit("target") end)
 ns.On("UPDATE_MOUSEOVER_UNIT", function() NoteUnit("mouseover") end)
 

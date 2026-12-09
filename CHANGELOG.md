@@ -1,5 +1,28 @@
 # Arc Auras
 
+## 3.4.6
+
+Your own sounds, assistant load rules and fixes.
+
+### New Features
+
+- **My sounds** - Add your own sound files from any sound list.
+- **Group assistant** - New Group assistant and Leader / assistant load rules, and Group leader on Forever.
+
+### Improvements
+
+- **/aa** - Opens Arc Auras.
+- **Trinket places** - Lists Forever's own raids and dungeons.
+- **Item Finds** - Raid drops show which boss dropped them.
+
+### Bug Fixes
+
+- **Stack bars** - No longer flash full when the buff comes back.
+- **Aura Groups** - Always-shown texts show in packed groups, and one-row groups stay one row.
+- **Aura sounds** - Play for every unit the icon watches.
+- **Pick an aura** - Opens in front of the settings window.
+- **Item Finds** - Dungeon names and Chinese, Korean and Russian text are fixed.
+
 ## 3.4.5.a
 
 A possible fix for item counts.

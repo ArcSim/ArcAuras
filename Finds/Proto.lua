@@ -16,13 +16,27 @@ local function Checksum(s)
 end
 P.Checksum = Checksum
 
+-- s cut to at most n bytes (n optional) so it ends on a whole character: a Chinese, Korean or Russian character takes
+-- two to four bytes, and a cut, or an older copy's cut, that lands inside one drops that character
+local function CutText(s, n)
+    if n and #s > n then s = s:sub(1, n) end
+    local i = #s
+    while i > 1 and i > #s - 3 and s:byte(i) >= 0x80 and s:byte(i) < 0xC0 do i = i - 1 end
+    local lead = s:byte(i)
+    if lead and lead >= 0xC0 then
+        local need = (lead >= 0xF0 and 4) or (lead >= 0xE0 and 3) or 2
+        if #s - i + 1 < need then s = s:sub(1, i - 1) end
+    end
+    return s
+end
+P.CutText = CutText
+
 -- free text loses the separator and escape characters (and "^", which joins the lines of a share string) and is cut
 -- short
 local function Clean(s, n)
     if type(s) ~= "string" then return "" end
     s = s:gsub("[~|%^\n\r]", " ")
-    if #s > n then s = s:sub(1, n) end
-    return s
+    return CutText(s, n)
 end
 
 local function Seal(body)
@@ -47,6 +61,7 @@ local function Opened(msg, version)
     if not body or Checksum(body) ~= ck then return end
     local f = Split(body)
     if tonumber(f[2]) ~= (version or P.VERSION) then return end
+    for i = 1, #f do f[i] = CutText(f[i]) end
     return f
 end
 

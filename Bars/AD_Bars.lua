@@ -5146,6 +5146,7 @@ local function AuraSetParked(entry, parked)
     -- candidate filters are data-only (combat-legal by the engine contract);
     -- every slot of the composition parks together
     local f = AuraSlotFilters(entry, parked)
+    Bars.CoverQuiet()
     for _, k in ipairs(sub.keys) do
         sub.container:SetAuraSlotCandidateFilters(k, f)
     end
@@ -5196,6 +5197,7 @@ local function ArmAuraTargetWatch()
                     if hostile == nil then settled = false else AuraSetParked(e, not hostile) end
                 end
                 if type(sub.container.UpdateAllAuras) == "function" then
+                    Bars.CoverQuiet()
                     sub.container:UpdateAllAuras()
                 end
                 AuraPresenceSync(e)
@@ -5264,7 +5266,160 @@ function Bars.AuraFillAlpha(e)
     local sub, DA = e.auraSub, NS.DriverAura
     if not sub then return end
     local blind = NS.AuraEngine1210 and DA and DA.LaneBlind and DA.LaneBlind(sub.unit, sub.harmful, e.rec)
-    sub.container:SetAlpha(blind and 0 or sub.priming and Bars.PRIME_ALPHA or 1)
+    sub.container:SetAlpha((blind or sub.returnVeil) and 0 or sub.priming and Bars.PRIME_ALPHA or 1)
+end
+
+-- The game draws a re-shown fill once at its last length before the new one
+-- (a full bar for a frame when 1 stack comes back after a spend to 0). A buff
+-- on you that the game leaves readable says when it comes back, so the fill
+-- sits out those frames; a rebuild never trips it, since the buff never left.
+Bars.RETURN_VEIL_HOPS = 3
+function Bars.PlainAdded(a)
+    if a == nil or (issecretvalue and (issecretvalue(a) or issecretvalue(a.spellId)
+        or issecretvalue(a.auraInstanceID))) then return nil end
+    return a.spellId, a.auraInstanceID
+end
+-- your buff's plain instance now: id, false (gone) or nil (cannot tell)
+function Bars.PlainInstance(e)
+    local sub = e.auraSub
+    if not sub or sub.unit ~= "player" or sub.harmful or e.chain then return nil end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
+    for id in pairs(Bars.AuraIDs(e.rec.driver or {})) do
+        if id ~= 0 then
+            local n, data = AuraFetchCount(C_UnitAuras.GetPlayerAuraBySpellID(id))
+            if n == 0 then return nil end
+            if data ~= nil then
+                local sid, inst = Bars.PlainAdded(data)
+                return sid and inst or nil
+            end
+        end
+    end
+    return false
+end
+function Bars.ReturnVeil(e)
+    local sub = e.auraSub
+    if not sub then return end
+    local tok = (sub.returnVeil or 0) + 1
+    sub.returnVeil = tok
+    Bars.Trace(e, "veil=on")
+    Bars.AuraFillAlpha(e)
+    local hops = Bars.RETURN_VEIL_HOPS
+    local function Hop()
+        if sub.returnVeil ~= tok then return end
+        hops = hops - 1
+        if hops > 0 then C_Timer.After(0, Hop) return end
+        sub.returnVeil = nil
+        if e.auraSub == sub then
+            Bars.Trace(e, "veil=off")
+            Bars.AuraFillAlpha(e)
+        end
+    end
+    C_Timer.After(0, Hop)
+end
+-- The re-show cover (built in Wire on the base slot's button): any aura bar's
+-- fill, secret or not. COVER_TIME is how long the game shows it on each re-show;
+-- COVER_QUIET how long it stays shrunk after a refresh event, past the
+-- refresh's own cover.
+Bars.COVER_TIME, Bars.COVER_QUIET = 0.05, 0.15
+Bars.COVER_EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_REGEN_DISABLED",
+    "PLAYER_REGEN_ENABLED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED" }
+Bars.COVER_UNIT_EVENTS = { "UNIT_FLAGS", "UNIT_FACTION" }
+Bars.COVER_UNITS = { "player", "target", "focus" }
+function Bars.CoverWanted(e)
+    return not e.chain and not e.ring and not e.pipsOn
+end
+-- the cover's color: the bar's background, solid unless it is mostly see-through
+function Bars.PaintCover(t, e)
+    local c = e.bgRGBA
+    local a = c and c[4] or 0
+    t:SetTexture(e.bgPath or WHITE)
+    t:SetVertexColor(c and c[1] or 0, c and c[2] or 0, c and c[3] or 0, a >= 0.5 and 1 or a)
+end
+function Bars.CoverPlace(e)
+    local w, fill = e.coverHost, e.shell and e.shell.fill
+    if not (w and fill) then return end
+    w:ClearAllPoints()
+    if Bars.coverQuiet then
+        w:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
+        w:SetSize(0.001, 0.001)
+    else
+        w:SetAllPoints(fill)
+    end
+end
+function Bars.CoverAnchor(e)
+    if not e.coverHost then e.coverHost = Bars.CreateFrame("Frame", nil, e.shell) end
+    Bars.CoverPlace(e)
+    return e.coverHost
+end
+-- a refresh is coming: every cover shrinks away until it has drawn
+function Bars.CoverQuiet()
+    local tok = (Bars.coverQuiet or 0) + 1
+    local was = Bars.coverQuiet
+    Bars.coverQuiet = tok
+    if not was then ForEach("aura", Bars.CoverPlace) end
+    C_Timer.After(Bars.COVER_QUIET, function()
+        if Bars.coverQuiet ~= tok then return end
+        Bars.coverQuiet = nil
+        ForEach("aura", Bars.CoverPlace)
+    end)
+end
+function Bars.EventValid(ev)
+    return (not (C_EventUtils and C_EventUtils.IsEventValid)) or C_EventUtils.IsEventValid(ev)
+end
+function Bars.ArmCover()
+    if Bars.coverArmed then return end
+    Bars.coverArmed = true
+    for _, ev in ipairs(Bars.COVER_EVENTS) do
+        if Bars.EventValid(ev) then Events.On(ev, "adbarscover", Bars.CoverQuiet) end
+    end
+    for _, ev in ipairs(Bars.COVER_UNIT_EVENTS) do
+        if Bars.EventValid(ev) then Events.On(ev, "adbarscover", Bars.CoverQuiet, Bars.COVER_UNITS) end
+    end
+end
+function Bars.DisarmCover()
+    if not Bars.coverArmed then return end
+    Bars.coverArmed = nil
+    for _, ev in ipairs(Bars.COVER_EVENTS) do Events.Off(ev, "adbarscover") end
+    for _, ev in ipairs(Bars.COVER_UNIT_EVENTS) do Events.Off(ev, "adbarscover") end
+end
+
+-- Only an ADD of the bar's own buff, read plain, after it was gone: a lifted
+-- restriction or a full refresh never veils a bar that is showing.
+function Bars.WatchReturns(info)
+    local full, added, removed = true, nil, nil
+    if type(info) == "table" and not (issecretvalue and issecretvalue(info)) then
+        local f = info.isFullUpdate
+        full = (issecretvalue and issecretvalue(f)) or f == true
+        added, removed = info.addedAuras, info.removedAuraInstanceIDs
+        if issecretvalue and issecretvalue(added) then added = nil end
+        if issecretvalue and issecretvalue(removed) then removed = nil end
+    end
+    if not (full or added or removed) then return end
+    ForEach("aura", function(e)
+        local sub = e.auraSub
+        if not sub or sub.unit ~= "player" or sub.harmful or e.chain then return end
+        if full then
+            e.plainInst = Bars.PlainInstance(e)
+            return
+        end
+        if removed and e.plainInst then
+            for _, inst in ipairs(removed) do
+                if not (issecretvalue and issecretvalue(inst)) and inst == e.plainInst then
+                    e.plainInst = false
+                end
+            end
+        end
+        if added then
+            local ids = Bars.AuraIDs(e.rec.driver or {})
+            for _, a in ipairs(added) do
+                local sid, inst = Bars.PlainAdded(a)
+                if sid and ids[sid] then
+                    if e.plainInst == false and not IsEditMode() then Bars.ReturnVeil(e) end
+                    e.plainInst = inst
+                end
+            end
+        end
+    end)
 end
 
 -- 12.1.0: a target or focus lane the engine cannot filter by spell shows the
@@ -5990,6 +6145,7 @@ function AuraRestyle(entry)
     for _, s in ipairs(sub.slots) do
         if not AuraTouchable(s.button) then return end
         AuraStyleSlot(entry, s)
+        if s.coverTex then Bars.PaintCover(s.coverTex, entry) end
     end
 end
 
@@ -6170,6 +6326,7 @@ local function AuraBarEnsure(entry)
                 Bars.Trace(entry, "new ids")
                 if not sub.parked then
                     local f = AuraSlotFilters(entry, false)
+                    Bars.CoverQuiet()
                     for _, k in ipairs(sub.keys) do
                         sub.container:SetAuraSlotCandidateFilters(k, f)
                     end
@@ -6226,6 +6383,7 @@ local function AuraBarEnsure(entry)
         hostilePark = hostilePark, spellID = d.spellID, idSig = Bars.AuraIDSig(d),
         parked = parked, sig = wantSig, plan = plan }
     entry.auraSub = sub
+    entry.plainInst = Bars.PlainInstance(entry)
     Bars.AuraBlindSync(entry)
 
     -- Hand-over options, baked at init and in the signature: probed enum
@@ -6394,6 +6552,30 @@ local function AuraBarEnsure(entry)
             b:SetDurationBar(bar, o)
         end
 
+        -- The game draws a re-shown fill once at its last length (a full bar
+        -- when 1 stack comes back after a spend to 0). The game shows this
+        -- background-coloured cover for a moment each time the button shows;
+        -- it rides a frame of ours that shrinks away around the game's own
+        -- refreshes, which re-show the button with the right length.
+        if i == 0 and Bars.CoverWanted(e2) then
+            local cov = Bars.CreateFrame("Frame", nil, b)
+            cov:SetFrameLevel(math.min(base + 3 + 2 * #plan, base - Bars.LADDER.aura + Bars.LADDER.auraTop))
+            cov:SetAllPoints(Bars.CoverAnchor(e2))
+            cov:SetAlpha(0)
+            local ct = cov:CreateTexture(nil, "ARTWORK")
+            ct:SetAllPoints(cov)
+            Bars.PaintCover(ct, e2)
+            local ag = cov:CreateAnimationGroup()
+            local an = ag:CreateAnimation("Alpha")
+            an:SetTarget(cov)
+            an:SetFromAlpha(1)
+            an:SetToAlpha(1)
+            an:SetDuration(Bars.COVER_TIME)
+            b:AddAuraShownAnimation(ag)
+            s.cover, s.coverTex = cov, ct
+            Bars.ArmCover()
+        end
+
         -- Texts ride the base slot on a host above the overlay. Font before
         -- the binding: SetDurationText and SetApplicationCount write text on
         -- attach, and a FontString without a font throws "Font not set" in
@@ -6499,10 +6681,13 @@ local function NeedsPresence(e)
 end
 Bars.NeedsPresence = NeedsPresence
 
-local function OnUnitAura(_, unit)
+local function OnUnitAura(_, unit, info)
     -- your auras can move a spell's cost: the cost marks follow, read plain
     -- next frame (the aura itself is never read)
-    if unit == "player" then Events.Coalesce("adbars_costs", ResourceCostsMoved) end
+    if unit == "player" then
+        Events.Coalesce("adbars_costs", ResourceCostsMoved)
+        Bars.WatchReturns(info)
+    end
     ForEach("aura", function(e)
         local sub = e.auraSub
         if sub and sub.unit == unit and NeedsPresence(e) then AuraPresenceSync(e) end
@@ -6753,6 +6938,7 @@ local function ReleaseSharedEvents()
     if not sharedArmed or next(live) then return end
     sharedArmed = false
     auraUnitsWide = nil
+    Bars.DisarmCover()
     for _, ev in ipairs({
         "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELLS_CHANGED",
         "PLAYER_ENTERING_WORLD", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_AURA",

@@ -190,6 +190,13 @@ OnAura = function()
                 fn(aid, msw.apps)
             end
         else
+            -- the same instance (both ids plain) losing stacks right after a spender is a spend
+            -- that left some: without Raging Maelstrom a spender takes at most 5. A hidden id could
+            -- be a whole spend and a regain in one batch, so it stays a count update.
+            if apps and apps > 0 and aid ~= nil and msw.auraInstanceID ~= nil and (msw.apps or 0) > apps
+                and msw.spenderCastID ~= nil and (GetTime() - msw.spenderCastTime) < 0.3 then
+                FireConsumeOrExpire(msw.apps - apps, msw.auraInstanceID)
+            end
             if apps and apps > 0 then msw.apps = apps end
             if aid ~= nil then msw.auraInstanceID = aid end
         end

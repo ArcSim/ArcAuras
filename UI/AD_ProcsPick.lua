@@ -66,8 +66,32 @@ function PK.Sub(def, mine)
     return SO.SpecWords(def)
 end
 
+-- what Create makes of each pick: "both" (an icon, plus a deck bar where it
+-- has a deck), "icons" or "bars"
+PK.mode = "both"
+PK.MODES = { { value = "both", text = "Icons and bars" }, { value = "icons", text = "Icons only" },
+    { value = "bars", text = "Bars only" } }
+
+function PK.WantsIcon() return PK.mode ~= "bars" end
+function PK.WantsBar(def) return PK.mode ~= "icons" and Options.Special.CanBar(def) == true end
+
 function PK.Makes(def)
-    return Options.Special.CanBar(def) and Tr("Icon and bar") or Tr("Icon")
+    local icon, bar = PK.WantsIcon(), PK.WantsBar(def)
+    if icon and bar then return Tr("Icon and bar") end
+    if icon then return Tr("Icon") end
+    if bar then return Tr("Bar") end
+    return Tr("No bar")
+end
+
+-- how many things Create would make
+function PK.MakesCount()
+    local SP, n = NS.Special, 0
+    for _, id in ipairs(PK.Picked()) do
+        local def = SP.Get(id)
+        if PK.WantsIcon() then n = n + 1 end
+        if def and PK.WantsBar(def) then n = n + 1 end
+    end
+    return n
 end
 
 -- the picks in the window's order: the class's, then the fold's
@@ -230,7 +254,7 @@ function PK.FillRow(r, id, mine, w)
     r.icon:SetTexture(SI and SI.ArtOf(def))
     r.name:SetText(Tr(def.name))
     local sub = PK.Sub(def, mine)
-    local note = Tr(SO.NOTES[id] or "")
+    local note = Tr(SO.NoteOf(def, id))
     r.pill.fs:SetText(PK.Makes(def))
     r.pill:SetWidth(math.ceil(PK.TextW(r.pill.fs)) + 10)
     AT.PaintPill(r.pill, r.pill.fs, Options.ICON_PILL_COLORS.special, 0.45)
@@ -365,6 +389,17 @@ function PK.Build()
     count:SetFont(AT.FONT, 11, "")
     count:SetPoint("LEFT", win, "BOTTOMLEFT", PK.PAD, PK.FOOT_H / 2)
     PK.count = count
+    local mode = AT.MakeDropdown(win, win, 124, function()
+        local out = {}
+        for _, m in ipairs(PK.MODES) do out[#out + 1] = { value = m.value, text = m.text } end
+        return out
+    end, function() return PK.mode end, function(v)
+        PK.mode = v
+        PK.Layout()
+    end)
+    mode:SetPoint("LEFT", count, "RIGHT", 10, 0)
+    AT.Tooltip(mode, "Make", "What each pick becomes: an icon, its deck bar, or both.")
+    PK.modeDD = mode
     local create = AT.MakeSmallButton(win, "Create layout", 110)
     create:SetPoint("BOTTOMRIGHT", -PK.PAD, (PK.FOOT_H - 22) / 2)
     create.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
@@ -404,8 +439,10 @@ function PK.SyncCount()
     local c = n > 0 and COL.ink or COL.faint
     PK.count:SetText(n > 0 and Tr("%d picked"):format(n) or Tr("Nothing picked"))
     PK.count:SetTextColor(c[1], c[2], c[3])
-    PK.createBtn:SetEnabled(n > 0)
-    PK.createBtn:SetAlpha(n > 0 and 1 or PK.DIM)
+    local can = PK.MakesCount() > 0
+    PK.createBtn:SetEnabled(can)
+    PK.createBtn:SetAlpha(can and 1 or PK.DIM)
+    if PK.modeDD and PK.modeDD.Refresh then PK.modeDD.Refresh() end
 end
 
 function PK.Flip(id)
@@ -482,20 +519,23 @@ end
 -- makes them, and a deck bar for each pick with a deck; then it opens.
 function PK.Create()
     local ids = PK.Picked()
-    if #ids == 0 then return nil end
-    local S, SO, SP = NS.Store, Options.Special, NS.Special
+    if #ids == 0 or PK.MakesCount() == 0 then return nil end
+    local S, SP = NS.Store, NS.Special
     local layout = S.NewLayout(PK.FreeName(PK.NAME))
-    local group = S.NewGroup(layout.id, PK.NAME, "cooldown")
     local hgt = UIParent and UIParent.GetHeight and UIParent:GetHeight()
     if type(hgt) ~= "number" or hgt <= 0 then hgt = 768 end
     local k = hgt / 900
-    group.pos = { x = 0, y = math.floor(PK.GROUP_Y * k + 0.5) }
-    for _, id in ipairs(ids) do
-        Options.SpecialCreate({ cat = "Arc Procs", specialId = id }, group.id, layout.id)
+    local group
+    if PK.WantsIcon() then
+        group = S.NewGroup(layout.id, PK.NAME, "cooldown")
+        group.pos = { x = 0, y = math.floor(PK.GROUP_Y * k + 0.5) }
+        for _, id in ipairs(ids) do
+            Options.SpecialCreate({ cat = "Arc Procs", specialId = id }, group.id, layout.id)
+        end
     end
     local n = 0
     for _, id in ipairs(ids) do
-        if SO.CanBar(SP.Get(id)) then
+        if PK.WantsBar(SP.Get(id)) then
             local bar = Options.SpecialCreate({ cat = "Arc Procs", specialId = id, specialAs = "bar" }, nil, layout.id)
             if bar then
                 bar.pos = { x = 0, y = math.floor((PK.BAR_Y - n * PK.BAR_STEP) * k + 0.5) }
@@ -505,7 +545,7 @@ function PK.Create()
     end
     local ui = S.UI()
     ui.expanded = ui.expanded or {}
-    ui.expanded[group.id] = true
+    if group then ui.expanded[group.id] = true end
     S.Dirty("tree")
     PK.win:Hide()
     Options.OpenLayout(layout, "Overview")

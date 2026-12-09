@@ -125,11 +125,12 @@ function Options.SoundAddRows(pg, owner, addState)
         function() return D().act end,
         function(v) D().act = v end,
         function() return SO.ActionItems(D()) end, vis, Relay)
-    AT.RowDropdown(pg, owner, "Sound",
-        function() return D().sound or "" end,
-        function(v) D().sound = (v ~= "") and v or nil end,
-        function() return SO.SoundItems(D()) end,
+    local function SoundNow() return D().sound or "" end
+    local function SoundSet(v) D().sound = (type(v) == "string" and v ~= "") and v or nil end
+    local srow = AT.RowDropdown(pg, owner, "Sound", SoundNow, SoundSet,
+        function() return Options.KeepSound(SO.SoundItems(D()), SoundNow()) end,
         function() return vis() and D().act == "sound" end, Relay)
+    if Options.MySoundsRow then Options.MySoundsRow(pg, owner, srow, SoundNow, SoundSet) end
     AT.RowInput(pg, "Say",
         function() return D().text or "" end,
         function(v) D().text = (Trim(v) ~= "") and SO.Cut(v, 200) or nil end,

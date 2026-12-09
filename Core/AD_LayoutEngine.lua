@@ -2058,6 +2058,35 @@ local function PlaceGroup(group, container, flowMode)
         drawnCell[rec.id] = cell
         if cell.row > maxRow then maxRow = cell.row end
     end
+
+    -- Closed panel: DynApply places dynamic cooldown groups. Edit sessions draw
+    -- the static grid for drag and drop; dynamic aura groups use flowMode.
+    local dynamic = (not flowMode) and (not editMode) and group.groupKind ~= "aura"
+        and R("dynamicLayout") == true
+
+    -- A packing group keeps the rows it is set to while its members fit: a
+    -- saved cell past them (left from a full row, or from more rows) is drawn
+    -- in the last free cells, in order, for this pass; a drag moves it for good.
+    if dynamic and #shown <= rows * cols then
+        local cap, strays, free = rows * cols, {}, {}
+        for key in pairs(occupied) do
+            if key >= cap then strays[#strays + 1] = key end
+        end
+        if strays[1] then
+            table.sort(strays)
+            for c = 0, cap - 1 do
+                if not occupied[c] then free[#free + 1] = c end
+            end
+            local base = #free - #strays
+            for i, key in ipairs(strays) do
+                local c = free[base + i]
+                local rec = occupied[key]
+                occupied[key], occupied[c] = nil, rec
+                drawnCell[rec.id] = { row = math.floor(c / cols), col = c % cols }
+            end
+            maxRow = rows - 1
+        end
+    end
     local needRows = math.max(rows, maxRow + 1)
 
     local growthH = R("growthH") or "RIGHT"
@@ -2065,11 +2094,6 @@ local function PlaceGroup(group, container, flowMode)
 
     local k = ScaleOf(group)
     local cas = GroupCascade(occupied, cols, needRows, slotW, slotH, growthH, growthV, k)
-
-    -- Closed panel: DynApply places dynamic cooldown groups. Edit sessions draw
-    -- the static grid for drag and drop; dynamic aura groups use flowMode.
-    local dynamic = (not flowMode) and (not editMode) and group.groupKind ~= "aura"
-        and R("dynamicLayout") == true
 
     local contentW = Snap(cols * slotW + (cols - 1) * spacingX + pad * 2
         + cas.totalExtraW + cas.leftOver + cas.rightOver, k)

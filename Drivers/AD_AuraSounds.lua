@@ -3,7 +3,7 @@
 -- rules (Bars\AD_SoundItem.lua says which).
 -- The game plays them itself (C_UnitAuras.AddAuraSound), so they
 -- sound in combat with nothing read; this file only registers them: one per
--- tracked spell ID and moment, on the icon's unit, while the icon is attached.
+-- tracked spell ID, moment and unit of the icon, while the icon is attached.
 -- The game takes sound files only (no built-in kit) and has no caster filter,
 -- so any caster's copy of the aura counts. Registering waits for the end of
 -- combat (in an instance the game blocks it) and of an encounter; removing
@@ -63,6 +63,46 @@ function AS.File(name)
     return S.PathFor(name)
 end
 
+-- The units an icon's sounds go on: its one unit, or each unit of its list
+-- that names someone now ("raid" as raid1..N while in a raid, "pets" as the
+-- group's pets), a roster change syncing again. In a raid the party tokens
+-- and your own raid token name members the list already has.
+function AS.Units(d)
+    local D = NS.DriverAura
+    local list = D.UnitTokens and D.UnitTokens(d)
+    if not (list and list[1]) then return { (D.ShapeOf(d)) } end
+    local raid = IsInRaid and IsInRaid() == true
+    local n = raid and math.min(40, tonumber(GetNumGroupMembers and GetNumGroupMembers()) or 0) or 0
+    local hasRaid, hasPlayer = D.HasRaid(d), false
+    for _, u in ipairs(list) do if u == "player" then hasPlayer = true end end
+    local out, seen = {}, {}
+    local function Add(u)
+        if not seen[u] then
+            seen[u] = true
+            out[#out + 1] = u
+        end
+    end
+    for _, u in ipairs(list) do
+        if u == "raid" then
+            for i = 1, n do
+                local tok = "raid" .. i
+                local me = hasPlayer and UnitIsUnit and UnitIsUnit(tok, "player")
+                if not (me == true and not (issecretvalue and issecretvalue(me))) then Add(tok) end
+            end
+        elseif u == "pets" then
+            if raid and hasRaid then
+                for i = 1, n do Add("raidpet" .. i) end
+            else
+                for _, p in ipairs(D.PARTY_PETS) do Add(p) end
+            end
+        elseif not (raid and hasRaid and u:find("^party%d")) then
+            Add(u)
+        end
+    end
+    if not out[1] then out[1] = (D.ShapeOf(d)) end
+    return out, true
+end
+
 -- What an icon wants registered: [slot] = { trigger, info, sig }, a slot
 -- per moment, spell ID and unit, its sig the file and channel. Empty = nothing.
 function AS.Wanted(rec)
@@ -81,7 +121,7 @@ function AS.Wanted(rec)
     end
     -- the ids the icon watches: your rank of each while it follows your rank
     local ids = Store.TrackedAuraIDs(d)
-    local unit = D.ShapeOf(d)
+    local units, roster = AS.Units(d)
     local ch = Store.Resolve(rec, "alerts", "soundChannel") or "Master"
     for _, m in ipairs(AS.MOMENTS) do
         -- a Custom Icon's aura sounds as it appears only (its Aura up)
@@ -90,15 +130,17 @@ function AS.Wanted(rec)
             local file = AS.File(Store.Resolve(rec, "alerts", m.field))
             local trig = Enum.UnitAuraSoundTrigger[m.trigger]
             if file ~= nil and trig ~= nil then
-                for _, id in ipairs(ids) do
-                    local info = { unitToken = unit, spellID = id, outputChannel = ch }
-                    if type(file) == "number" then info.soundFileID = file else info.soundFileName = file end
-                    out[m.trigger .. ":" .. id .. ":" .. unit] = { trig, info, tostring(file) .. "|" .. ch }
+                for _, unit in ipairs(units) do
+                    for _, id in ipairs(ids) do
+                        local info = { unitToken = unit, spellID = id, outputChannel = ch }
+                        if type(file) == "number" then info.soundFileID = file else info.soundFileName = file end
+                        out[m.trigger .. ":" .. id .. ":" .. unit] = { trig, info, tostring(file) .. "|" .. ch }
+                    end
                 end
             end
         end
     end
-    return out
+    return out, roster and next(out) ~= nil
 end
 
 local function Remove(slots, slot)
@@ -156,8 +198,26 @@ function AS.Sync()
     for id in pairs(AS.reg) do
         if not AS.live[id] then AS.SyncOne(id, {}, can) end
     end
-    for id, rec in pairs(AS.live) do AS.SyncOne(id, AS.Wanted(rec), can) end
+    local roster = false
+    for id, rec in pairs(AS.live) do
+        local want, r = AS.Wanted(rec)
+        roster = roster or r == true
+        AS.SyncOne(id, want, can)
+    end
     AS.Arm(AS.pending)
+    AS.ArmRoster(roster)
+end
+
+-- the roster names who each listed unit is, only while a sound uses a list
+AS.rosterArmed = false
+function AS.ArmRoster(on)
+    if AS.rosterArmed == on then return end
+    AS.rosterArmed = on
+    if on then
+        Events.On("GROUP_ROSTER_UPDATE", AS.KEY .. "_roster", AS.Queue)
+    else
+        Events.Off("GROUP_ROSTER_UPDATE", AS.KEY .. "_roster")
+    end
 end
 
 -- next frame: a rebuild detaches and re-attaches in one go, which changes nothing

@@ -1128,16 +1128,23 @@ function TG.WhichWords(e)
     return (#names > 1) and (names[1] .. " +" .. (#names - 1)) or names[1]
 end
 
--- The dungeons and raids a place entry can name: { pid, pname, raid } each. Retail reads the current expansion from
--- the journal; Forever (classic dungeons) keeps its own list, named in the client's language. Built once, when asked.
-TG.CLASSIC_PLACES = {
+-- The dungeons and raids a Dungeon or Raid line can name: { pid, pname, raid } each. Retail reads the current
+-- expansion from the journal; Forever (no journal) keeps its own list: every instance its client gives boss
+-- encounters, the original ones and Forever's own, named in the client's language. Built once, when asked.
+TG.FOREVER_PLACES = {
     { 409, "Molten Core", true }, { 249, "Onyxia's Lair", true }, { 469, "Blackwing Lair", true }, { 309, "Zul'Gurub", true },
-    { 509, "Ruins of Ahn'Qiraj", true }, { 531, "Temple of Ahn'Qiraj", true }, { 533, "Naxxramas", true },
-    { 389, "Ragefire Chasm" }, { 43, "Wailing Caverns" }, { 36, "The Deadmines" }, { 33, "Shadowfang Keep" },
-    { 48, "Blackfathom Deeps" }, { 34, "The Stockade" }, { 90, "Gnomeregan" }, { 47, "Razorfen Kraul" },
+    { 509, "Ruins of Ahn'Qiraj", true }, { 531, "Ahn'Qiraj Temple", true }, { 533, "Naxxramas", true },
+    { 2789, "The Tainted Scar", true }, { 2791, "Storm Cliffs", true }, { 2804, "The Crystal Vale", true },
+    { 2832, "Nightmare Grove", true }, { 2856, "Scarlet Enclave", true },
+    { 389, "Ragefire Chasm" }, { 43, "Wailing Caverns" }, { 36, "Deadmines" }, { 33, "Shadowfang Keep" },
+    { 48, "Blackfathom Deeps" }, { 34, "Stormwind Stockade" }, { 90, "Gnomeregan" }, { 47, "Razorfen Kraul" },
     { 189, "Scarlet Monastery" }, { 129, "Razorfen Downs" }, { 70, "Uldaman" }, { 209, "Zul'Farrak" }, { 349, "Maraudon" },
     { 109, "Sunken Temple" }, { 230, "Blackrock Depths" }, { 229, "Blackrock Spire" }, { 429, "Dire Maul" },
     { 329, "Stratholme" }, { 289, "Scholomance" },
+    { 2720, "The Searing Basin" }, { 2784, "Demon Fall Canyon" }, { 2875, "Karazhan Crypts" }, { 2921, "Naxxramas" },
+    { 2959, "City of Dalaran" }, { 2970, "The Drowned City" }, { 2974, "Blackmaw Hold" }, { 2994, "Alcaz Prison" },
+    { 2998, "Excavation Site: Wetlands" }, { 2999, "Ruins of Lordaeron" }, { 3001, "The Shaper's Terrace" },
+    { 3039, "Krol'dok Stronghold" }, { 3065, "The Hall of Thanes" },
 }
 
 function TG.PlaceList()
@@ -1163,7 +1170,7 @@ function TG.PlaceList()
         end
     end
     if #out == 0 then
-        for _, p in ipairs(TG.CLASSIC_PLACES) do
+        for _, p in ipairs(TG.FOREVER_PLACES) do
             local name = GetRealZoneText and GetRealZoneText(p[1])
             out[#out + 1] = { pid = p[1], pname = (type(name) == "string" and name ~= "") and name or p[2], raid = p[3] == true }
         end

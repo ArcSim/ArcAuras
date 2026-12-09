@@ -1,4 +1,4 @@
--- AD_Special_DoomWinds: the Doom Winds tracker, a 600-card deck of Maelstrom Weapon stacks holding 3 procs, read off a Nature wolf's arrival (the wolf path) or the Cooldown Manager's Doom Winds item frame (the CDM path).
+-- AD_Special_DoomWinds: the Doom Winds tracker, a 600-card deck of Maelstrom Weapon stacks holding 3 procs (12.2: a chance rising with each spend since the last proc), read off a Nature wolf's arrival (the wolf path) or the Cooldown Manager's Doom Winds item frame (the CDM path).
 -- Registers "dw" on the Special hub; the shared MSW engine's consumes draw; a record's driver.forceCDM picks the CDM path while a wolf talent is taken. Every branch, window and order is ProcTracker's deck file.
 -- frame.auraInstanceID is secret even in the open world, so the CDM path keys off which callback fires plus a plain nil-check; it reads Blizzard fields only and hooks frames.
 local ADDON, NS = ...
@@ -51,6 +51,89 @@ local wolfFired = false
 local rehookPending = false
 local MSW = nil
 
+-- 12.2 has no deck: each stack spent outside Ascendance is a try at RISE_A x N, N the
+-- spends since the last proc. A spend in the 4 s after a proc never procs and raises N by
+-- only RISE_LOCKED. s (stacks since) and exp (procs the rule expected) are for the probe.
+local IS_122 = ((select(4, GetBuildInfo()) or 0) >= 120200)
+local RISE_A, RISE_LOCKED, RISE_BAR, RISE_UP = 0.0143, 0.15, 20, 4
+local rise = { s = 0, n = 0, procs = 0, exp = 0, last = nil }
+
+-- the chance a spend of k stacks procs when it is the Nth since the last proc
+local function RiseChance(n, k)
+    local h = RISE_A * n
+    if h >= 1 then return 100 end
+    return (1 - (1 - h) ^ k) * 100
+end
+
+local function RiseAdvance(n)
+    if not IS_122 then return end
+    if rise.last and GetTime() - rise.last < RISE_UP then
+        rise.n = rise.n + RISE_LOCKED
+    else
+        rise.n = rise.n + 1
+        rise.exp = rise.exp + RiseChance(rise.n, n) / 100
+    end
+    rise.s = rise.s + n
+    -- a dev probe logs the tracker's own spends and procs, never its own guesses
+    if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("ArcAuras.DWSpend", n, rise.s) end
+end
+
+local function RiseGain()
+    if not IS_122 then return end
+    local at = rise.s
+    rise.s, rise.n, rise.procs, rise.last = 0, 0, rise.procs + 1, GetTime()
+    if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("ArcAuras.DWProc", at, rise.procs, rise.exp) end
+end
+
+-- no deck on 12.2: the Riptide counter's shape (the chance in the middle, spends since
+-- the last proc above it), never spent, no violations
+local function RiseRead(drv)
+    local spend = (drv and tonumber(drv.chanceSpend)) or 10
+    local n = rise.n
+    local whole = math.floor(n)
+    return {
+        pos = whole, size = RISE_BAR, left = RISE_BAR - math.min(whole, RISE_BAR), drawn = math.min(n, RISE_BAR),
+        procs = 0, max = 1, procsLeft = 1, count = whole, totalProcs = rise.procs,
+        chance = RiseChance(n + 1, spend), viol = 0, deck = 1,
+        exp = ("%.1f"):format(rise.exp), expN = rise.exp, nRaw = n,
+    }
+end
+
+-- An icon or bar made for the 12.1 deck takes the counter's texts on 12.2: only the
+-- deck's own templates change, a text the player wrote stays.
+local DECK_COUNT = { ["{procsLeft}"] = true, ["{procs}"] = true, ["{procsLeft}/{max}"] = true, ["{procs}/{max}"] = true }
+local DECK_POS = { ["{left}"] = true, ["{drawn}"] = true, ["{pos}"] = true, ["{left}/{size}"] = true,
+    ["{drawn}/{size}"] = true }
+local function ConvertTexts(rec)
+    local Store = NS.Store
+    local function Swap(sec, key, set, to)
+        local v = Store.Resolve(rec, sec, key)
+        if type(v) == "string" and set[v] then Store.SetOverride(rec, sec, key, to) end
+    end
+    if rec.barKind == "special" then
+        Swap("deck", "posTemplate", DECK_POS, "")
+        Swap("deck", "procTemplate", DECK_COUNT, "")
+        return
+    end
+    Swap("label", "labelText4", DECK_COUNT, "{count}")
+    Swap("special", "stackTemplate", DECK_POS, "")
+    -- the chance now sits in the middle: never twice
+    local st = Store.Resolve(rec, "special", "stackTemplate")
+    if st == nil or st == "" then Swap("label", "labelText5", { ["{chance}"] = true }, "") end
+    Swap("label", "labelText6", { ["{viol}"] = true }, "")
+end
+
+-- every sync: cheap (talent edges only) and it catches a deck icon imported since
+local function ConvertRecords()
+    if not IS_122 then return end
+    local Store = NS.Store
+    if not (Store and Store.EachRecord and Store.Resolve and Store.SetOverride) then return end
+    Store.EachRecord(function(_, rec)
+        local d = type(rec) == "table" and rec.driver
+        if type(d) == "table" and (d.tracker or d.special) == "dw" then ConvertTexts(rec) end
+    end)
+end
+
 local function BufPush(buf)
     buf[#buf + 1] = GetTime()
     if #buf > 10 then table.remove(buf, 1) end
@@ -91,6 +174,7 @@ local function AdvanceDeck(n)
         dwDeckNumber = da + 1
         if dwPrevProcs ~= DECK_PROCS then dwViolations = dwViolations + 1 end
     end
+    RiseAdvance(n)
 end
 
 local function OnDWGain()
@@ -113,6 +197,7 @@ local function OnDWGain()
     else
         dwDeckProcs = dwDeckProcs + 1
     end
+    RiseGain()
     SP.Proc("dw")
     SP.Update("dw")
 end
@@ -349,6 +434,7 @@ end
 
 local function Sync()
     MSW = NS.SpecialMSW
+    ConvertRecords()
     TryRegister()
     ApplyTalentVisibility()
 end
@@ -374,6 +460,11 @@ local function Stop()
 end
 
 local function Read(drv)
+    if IS_122 then
+        local r = RiseRead(drv)
+        r.cdmWarn = false
+        return r
+    end
     local pos = dwTotalStacks % DECK_SIZE
     local spend = (drv and tonumber(drv.chanceSpend)) or 10
     return {
@@ -399,6 +490,7 @@ local function Reset()
     dwAuraActive = dwCDMFrame ~= nil and Open(dwCDMFrame) and dwCDMFrame.auraInstanceID ~= nil
     dwProcThisConsume = false
     dwLastProcTime = 0
+    rise.s, rise.n, rise.procs, rise.exp, rise.last = 0, 0, 0, 0, nil
     hardCastBuf = {}
     wolfFired = false
     wolfWatchUntil = 0
@@ -407,6 +499,10 @@ local function Reset()
 end
 
 local function Save()
+    if IS_122 then
+        if rise.s == 0 and rise.procs == 0 then return nil end
+        return { rise = { s = rise.s, n = rise.n, procs = rise.procs, exp = rise.exp } }
+    end
     if dwTotalStacks == 0 and dwDeckProcs == 0 and dwViolations == 0 and dwGainCount == 0 then return nil end
     return { total = dwTotalStacks, deck = dwDeckNumber, procs = dwDeckProcs, prev = dwPrevProcs,
         viol = dwViolations, gains = dwGainCount }
@@ -414,6 +510,13 @@ end
 
 local function Load(t)
     if type(t) ~= "table" then return end
+    if IS_122 then
+        -- a 12.1 deck saved before the patch means nothing to the 12.2 rule
+        local v = type(t.rise) == "table" and t.rise or {}
+        rise.s, rise.n, rise.procs, rise.exp = tonumber(v.s) or 0, tonumber(v.n) or 0, tonumber(v.procs) or 0,
+            tonumber(v.exp) or 0
+        return
+    end
     dwTotalStacks = tonumber(t.total) or 0
     dwDeckNumber = tonumber(t.deck) or 1
     dwDeckProcs = tonumber(t.procs) or 0
@@ -441,12 +544,16 @@ end
 SP.Register({
     id = "dw", name = "Doom Winds", class = "SHAMAN", specs = { 263 },
     talentGate = { node = ASC_NODE_ID, entry = ASC_ENTRY_ID },
-    icon = DW_ICON, size = DECK_SIZE, procs = DECK_PROCS,
-    isTimer = false, bar = true, sound = true, chanceSpend = true, chanceForecast = false, viol = true,
-    words = { pos = "Deck position", procs = "Proc count" },
-    tokens = SP.DECK_TOKENS,
-    labels = { "{procsLeft}", "{chance}", "{viol}" },
-    stack = "{left}",
+    icon = DW_ICON, size = IS_122 and RISE_BAR or DECK_SIZE, procs = (not IS_122) and DECK_PROCS or nil,
+    cap = IS_122 and RISE_BAR or nil,
+    isTimer = false, bar = true, sound = true, chanceSpend = true, chanceForecast = false, viol = not IS_122,
+    words = IS_122 and { pos = "Proc chance", procs = "Spends since last proc" }
+        or { pos = "Deck position", procs = "Proc count" },
+    tokens = IS_122 and { "chance", "count", "pos", "size" } or SP.DECK_TOKENS,
+    labels = IS_122 and { "{count}" } or { "{procsLeft}", "{chance}", "{viol}" },
+    stack = IS_122 and "{chance}" or "{left}",
+    -- the 12.2 rule is fitted to PTR logs, not read from the game: the editors say so
+    note = IS_122 and "Experimental, 12.2: the chance climbs with each Maelstrom Weapon spend since the last proc." or nil,
     anchorPresets = {
         cdm = {
             { id = 12821, name = "Ascendance (cooldown icon)" },

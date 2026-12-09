@@ -940,13 +940,13 @@ function RP.Build(kit)
                 return tv() and t.type ~= "on_proc" and Rec().kind ~= "enchant"
             end,
             "Fires only while the spell's proc glow is up, on top of the trigger's own timing. An item checks its use spell.")
-        local srow = AT.RowDropdown(pg, owner, "Sound",
-            function()
-                local t = T()
-                return (t and t.sound) or ""
-            end,
-            function(v) Set(i, "sound", (type(v) == "string" and v ~= "") and v or nil) end,
-            SoundItems, soundVis)
+        local function SoundNow()
+            local t = T()
+            return (t and t.sound) or ""
+        end
+        local function SoundSet(v) Set(i, "sound", (type(v) == "string" and v ~= "") and v or nil) end
+        local srow = AT.RowDropdown(pg, owner, "Sound", SoundNow, SoundSet,
+            function() return Options.KeepSound(SoundItems(), SoundNow()) end, soundVis)
         local play = AT.MakeSmallButton(srow, "Play", 52)
         play:SetPoint("LEFT", srow._colCtrl, "RIGHT", 6, 0)
         play:SetScript("OnClick", function()
@@ -957,6 +957,7 @@ function RP.Build(kit)
                 Store.Resolve(g, "audio", "soundChannel"))
         end)
         AT.Tooltip(play, "Play", "Hear this trigger's sound once, on the group's sound channel.")
+        if Options.MySoundsRow then Options.MySoundsRow(pg, owner, srow, SoundNow, SoundSet) end
         local trow = AT.RowInput(pg, "Speak this text",
             function()
                 local t = T()

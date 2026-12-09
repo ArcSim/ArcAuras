@@ -257,6 +257,22 @@ local function TextLook(O, rec, sec, k, pre, suf, size, ox, oy, font, anchor)
     end
 end
 
+-- A new deck or counter icon's texts where a default ProcTracker icon puts
+-- them, as the import would place them: the deck text, the proc count, the
+-- chance and the violations (the last two placed even while switched off).
+function MP.StartTexts(rec, def)
+    local Store = NS.Store
+    if not (rec and def and type(def.labels) == "table" and #def.labels > 0) then return end
+    local t = MP.ICON_D
+    local k = 36 / t.iconH
+    local function O(sec, key, v) if v ~= nil then Store.SetOverride(rec, sec, key, v) end end
+    TextLook(O, rec, "text", k, "stack", "", t.deckSize, t.deckOffX, t.deckOffY)
+    TextLook(O, rec, "label", k, "label", "4", t.procSize, t.procOffX, t.procOffY)
+    TextLook(O, rec, "label", k, "label", "5", t.chanceSize, t.chanceOffX, t.chanceOffY)
+    TextLook(O, rec, "label", k, "label", "6", t.violSize, t.violOffX, t.violOffY)
+    O("label", "labelColor6", Color(t.violR, t.violG, t.violB, 1))
+end
+
 -- A state lane's glow (ready or cooldown) from ProcTracker's rdy / cd keys.
 local function Glow(O, t, pt, lane)
     if t[pt .. "Glow"] ~= true then return end

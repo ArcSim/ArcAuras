@@ -1371,7 +1371,7 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
             get, set = Get, Put
         elseif t == "sound" then
             items = function()
-                if NS.Sounds then return NS.Sounds.Items(fdef.files == true) end
+                if NS.Sounds then return Options.KeepSound(NS.Sounds.Items(fdef.files == true), get()) end
                 return { { value = "", text = "None" } }
             end
             get = function()
@@ -1403,9 +1403,22 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
             end)
             Tip(play, "Play", "Hear the chosen sound once, on this icon's sound channel.")
             P.extra = play
+            -- + Add new sound... on its list; Add it while the stored name is
+            -- one this PC lacks (UI\AD_MySoundsOptions.lua)
+            local MY = Options.MySounds
+            if MY then
+                MY.Hook(dd, get, set, owner)
+                P.extra2, P.extra2Live = MY.AddIt(ed, dd), true
+                P.sync = function()
+                    if fixed then dd:SetWidth(ET.SOUND_W) end
+                    dd.Refresh()
+                    P.extra2:SetShown(P.shownNow ~= false and MY.WarnOf(get()) == "absent")
+                end
+            end
             -- on a line too short for it the field narrows, long names cut short
             P.fit = function(room)
                 local other = LW() + 4 + play:GetWidth()
+                if P.extra2Live and P.extra2:IsShown() then other = other + 6 + P.extra2:GetWidth() end
                 dd:SetWidth(math.max(80, math.floor(room - other)))
                 return P.width()
             end
@@ -1491,8 +1504,9 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
     P.width = function()
         local w = LW() + (P.ctrl:GetWidth() or 0) + (P.trail or 0)
         if P.extra then w = w + (P.extraGap or 4) + (P.extra:GetWidth() or 0) end
-        -- the Default button's place is kept while it hides: the row never shifts
-        if P.extra2 then w = w + 6 + (P.extra2:GetWidth() or 0) end
+        -- the Default button's place is kept while it hides: the row never
+        -- shifts; a sound's Add it counts only while it shows
+        if P.extra2 and (not P.extra2Live or P.extra2:IsShown()) then w = w + 6 + (P.extra2:GetWidth() or 0) end
         return w
     end
     -- cx, cy: the control on a line of its own under the label (a narrow panel)

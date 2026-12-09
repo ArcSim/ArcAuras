@@ -343,11 +343,13 @@
 (%s vs empty, %s from extras)
 (%s vs worn)
 (%s vs worn, %s from extras)
+(My sounds)
 (a new Reminder group)
 (a new layout)
 (at the goal)
 (goal reached)
 (mixed)
+(not installed)
 (not known yet)
 (slot %d)
 (the first layout in the string)
@@ -374,8 +376,10 @@
 + Add color
 + Add effect
 + Add health text
++ Add new sound...
 + Add resource text
 + Add rule
++ Add sound
 + Add stack picture
 + Add stage color
 + Add state
@@ -492,6 +496,7 @@ A male voice
 A mark where each spell's cost is met. It shows with Tick marks on (Appearance > Ticks).
 A mark where your next spell can be queued: press it past the mark and it goes off as soon as this cast ends.
 A missing aura
+A name and a file of yours. Every sound list shows it.
 A name, version, link and notes for your pack. Whoever imports the string sees them first.
 A named frame
 A nameplate: not offered
@@ -688,6 +693,7 @@ Add by spell ID
 Add check
 Add current zone
 Add effect
+Add it
 Add item
 Add new items
 Add new items (%s)
@@ -718,6 +724,7 @@ Adds the Smart Trinket Group to Add > Group. Off, none draws or swaps.
 Adds the checklist window, the small on-screen checklist and a search for what is missing at the auction house.
 Adds the finder's window: search every Forever item, see where it drops on your map, star favorites and get pop-ups for new finds.
 Adds the spell to your ping spells, or switches it off and keeps its settings.
+Adds this name to My sounds, with a file of yours.
 Adds this scale's line to gear tooltips for the talent group picked above.
 Adds your off-hand's swing to this main-hand bar. Pick its look on the Appearance tab.
 After a mana spell
@@ -2188,6 +2195,7 @@ Everything, only what loads on this character, a section per class, or one class
 Exactly
 Excluded: click to drop the condition.
 Excluded: this never loads while you have it. Click to drop the condition.
+Experimental, 12.2: the chance climbs with each Maelstrom Weapon spend since the last proc.
 Expire animation
 Explosive Trap
 Export
@@ -2198,6 +2206,7 @@ Extend it by the seconds
 Extra colors (after the fill color)
 Extra thin
 Extras
+FILE IN INTERFACE\\ARCAURASSOUNDS
 FREE ICONS  (%d)
 FROM YOUR SPELLBOOK - click one, then Create Reminder
 FROM YOUR SPELLBOOK - click to fill
@@ -2557,6 +2566,7 @@ Group Buff Icon
 Group Buff icon
 Group Editing
 Group Settings
+Group assistant
 Group buff icons
 Group count
 Group frames while editing
@@ -2630,6 +2640,7 @@ Health texture
 Hear the alert sound once, on its channel.
 Hear the chosen sound once, on this icon's sound channel.
 Hear the chosen sound once.
+Hear the file once. A new file needs a game restart before it plays.
 Hear the text once.
 Hear the voice
 Hear the words once.
@@ -2822,6 +2833,7 @@ Icon: %s
 Icon: none
 Icons
 Icons (one per stack)
+Icons and bars
 Icons and colors
 Icons at opacity 0
 Icons glide to their new spot instead of jumping.
@@ -3111,6 +3123,7 @@ Layout looks
 Layout scale
 Layouts
 Layouts for %d classes
+Leader / assistant
 Learned from your own casts: the first cast of a spell teaches it. Shows while you cast.
 Leave combat first
 Leave combat to read your Cooldown Manager.
@@ -3371,6 +3384,7 @@ My Focus Kick is %MARKER%
 My Layouts
 My List
 My point
+My sounds
 My totem bar's pick
 Mythic 0 dungeon
 Mythic dungeons
@@ -3457,6 +3471,7 @@ No Fade (snap off)
 No abilities yet: add one below.
 No action button with %s is shown, so it sits on its own spot.
 No aura icons in this layout
+No bar
 No bar wears it yet
 No buff named %s was found. Type the buff's name as its tooltip shows it.
 No cap
@@ -3502,6 +3517,7 @@ No set rule
 No set rule.
 No shield equipped
 No skins yet. Make one with + New Skin, or from a bar's Skin dropdown.
+No sounds of your own yet.
 No spell entered yet, so it stays at its own spot.
 No spell has that name
 No spell of yours matches.
@@ -3612,6 +3628,7 @@ Not enough resource: Glow style
 Not enough resource: Glow thickness
 Not enough resource: Sound
 Not events the game hands an addon, left out: %s.
+Not found. Put %s in Interface\\ArcAurasSounds and restart the game (not /reload).
 Not in a Close gaps group: turn off Close gaps in Group Settings
 Not in a dungeon
 Not in a group
@@ -3633,6 +3650,7 @@ Not loaded here
 Not loaded on this character. It loads on: %s. Click to show it while this window is open. Conditions stay as they are.
 Not loaded on this character. It loads on: %s. The sidebar View keeps it off screen; Everything shows it.
 Not now
+Not on this PC.
 Not on this character's stance bar: it lights up on one that has it.
 Not pinging
 Not pinging. Tick Ping this to add it.
@@ -4176,6 +4194,7 @@ Player
 Player (you)
 Player cast bar
 Player frame
+Playing
 Plays a sound for each ping the feed shows, in combat too.
 Plays a sound or speaks when something happens. Nothing shows on screen.
 Plays the first reminder once, with this group's look and sound.
@@ -5042,6 +5061,7 @@ Spell's own colors
 Spells
 Spells and Items
 Spender Maelstrom cost
+Spends since last proc
 Spin clockwise
 Spin counterclockwise
 Spirit counts as
@@ -5256,6 +5276,7 @@ Takes this anchor off the list.
 Takes this layout off this page. It stays as it is, in the sidebar and on screen.
 Takes this look off the icon.
 Takes this rule off.
+Takes this sound off the list. The file stays in the folder.
 Takes this talent off the rule.
 Talent
 Talent 
@@ -6109,6 +6130,7 @@ Welcome back, %s
 What a type leaves alone follows the layout's icon look.
 What changed in each version
 What drives it
+What each pick becomes: an icon, its deck bar, or both.
 What else can change this bar's look or glow.
 What else can change this icon's look, glow or sound.
 What every type shares: wash strength, label size and spot, glow size, and the order of a full look.

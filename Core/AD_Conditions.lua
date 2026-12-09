@@ -418,6 +418,10 @@ local function Leader()
     return Plain("leader", UnitIsGroupLeader and UnitIsGroupLeader("player"))
 end
 
+local function Assistant()
+    return Plain("assistant", UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
+end
+
 -- Your own threat on anything you fight: 3 or 2 is tanking it, 1 is about to
 -- pull it. One unit's threat state is not secret (the API's own rule), but a
 -- secret still keeps the last plain answer.
@@ -590,8 +594,10 @@ local VOCAB = {
         read = RoleIs("HEALER") },
     { key = "roleDamage", cat = "group", text = "Damage role", avail = Retail, ev = ROLE_EV,
         read = RoleIs("DAMAGER") },
-    { key = "groupLeader", cat = "group", text = "Group leader", avail = Retail, ev = LEADER_EV,
-        read = Leader },
+    { key = "groupLeader", cat = "group", text = "Group leader", ev = LEADER_EV, read = Leader },
+    { key = "groupAssistant", cat = "group", text = "Group assistant", ev = LEADER_EV, read = Assistant },
+    { key = "groupLeadOrAssist", cat = "group", text = "Leader / assistant", ev = LEADER_EV,
+        read = function() local l, a = Leader(), Assistant() return l or a end },
     { key = "readyCheck", cat = "group", text = "Ready check", read = function() return readyCheck end },
     { key = "instance", cat = "place", text = "In an instance", ev = PLACE_EV,
         read = function() return InstanceType() ~= "none" end },

@@ -101,9 +101,10 @@ local function Match(list, text)
     end
 end
 
+-- a part word is dropped only when it is Latin: Chinese has no spaces, so the last space can sit right after "Use:"
 local function Cut(text)
     if #text <= LINE_CHARS then return text end
-    return text:sub(1, LINE_CHARS - 3):gsub("%s+%S*$", "") .. "..."
+    return ns.Proto.CutText(text, LINE_CHARS - 3):gsub("%s+[%w%p]*$", "") .. "..."
 end
 
 -- an effect line of the tooltip: its trigger (equip / use / proc) from the line type, or from the game's words

@@ -706,7 +706,9 @@ function AR.PaintLook(p, rec, w, h)
     for i, suf in ipairs({ "", "2", "3" }) do
         local fs = look.texts[i]
         local words = R("label", "labelText" .. suf)
-        if R("label", "labelMissingOnly" .. suf) == true and words and words ~= "" then
+        -- every text but one kept to the aura's time: a row has no holder to
+        -- carry an Always text, so its piece shows it here and on its button
+        if R("label", "labelActiveOnly" .. suf) ~= true and words and words ~= "" then
             if not fs then
                 fs = st:CreateFontString(nil, "OVERLAY")
                 fs:SetDrawLayer("OVERLAY", 7)

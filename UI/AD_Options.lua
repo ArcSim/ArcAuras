@@ -1592,6 +1592,9 @@ function Options.KeepSound(items, cur)
         else
             text = AT.Tr("Sound kit %d"):format(kit)
         end
+    elseif NS.Sounds and NS.Sounds.Known and not NS.Sounds.Known(cur) then
+        -- a name from a profile this PC lacks: amber, as the line under it says
+        text = "|cfff2c14e" .. cur .. " " .. AT.Tr("(not installed)") .. "|r"
     end
     items[#items + 1] = { value = cur, text = text, raw = raw }
     return items
@@ -1623,7 +1626,24 @@ function Options.SoundRow(pg, owner, label, section, field, ctx, visible, filesO
         NS.Sounds.Preview(get(), Store.Resolve(r, section, "soundChannel"))
     end)
     AT.Tooltip(play, "Play", "Hear the chosen sound once, on this icon's sound channel.")
+    Options.MySoundsRow(pg, owner, row, get, function(v)
+        local r = ctx()
+        if r then Store.SetOverride(r, section, field, v) end
+    end)
     return row
+end
+
+-- + Add new sound... on a sound row's list, and the line under it for a name
+-- this PC lacks (UI\AD_MySoundsOptions.lua). The line shows only while the
+-- row does.
+function Options.MySoundsRow(pg, owner, row, get, set)
+    local MY = Options.MySounds
+    if not (MY and row and row._colCtrl) then return end
+    MY.Hook(row._colCtrl, get, set, owner)
+    row._adWarn = MY.WarnRow(pg, row._colCtrl, get, function()
+        local f = row._visibleFn
+        return f == nil or f()
+    end)
 end
 
 -- The game's faces, then LibSharedMedia fonts A-Z; "Default" stands for "".
@@ -15658,6 +15678,11 @@ local function BuildSettingsPane()
         end,
         nil, "Spaces between a countdown's number and its unit, 0 to 3: 0 reads 3m, 1 reads 3 m. Every icon, bar and text.",
         "0")
+    -- the player's own sound files (UI\AD_MySoundsOptions.lua)
+    if Options.MySounds then
+        Options.BuildYield()
+        Options.MySounds.SettingsRows(pg, win)
+    end
     -- The game's Cooldown Manager, switched off here as in the game's own
     -- options: Arc Auras reads its lists, which work either way.
     local cdmVis = function()

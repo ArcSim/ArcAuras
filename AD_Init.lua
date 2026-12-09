@@ -163,11 +163,26 @@ end
 SlashCmdList["ARCUIVTWO"] = Slash
 
 -- At login every addon has loaded, so whether another one owns /arcauras (an
--- ArcUI whose custom icons still carry that name) is known. Setting the
--- handler again makes the chat frame read the added name.
+-- ArcUI whose custom icons still carry that name) or /aa is known. Setting the
+-- handler again makes the chat frame read the added names.
+local function SlashOwned(cmd)
+    for k, v in pairs(_G) do
+        if type(k) == "string" and type(v) == "string" and k:find("^SLASH_") and v:lower() == cmd then
+            return true
+        end
+    end
+    return false
+end
+
+-- The next free number: the chat frame stops reading at the first gap.
+local function SlashAdd(cmd)
+    local n = 1
+    while rawget(_G, "SLASH_ARCUIVTWO" .. n) do n = n + 1 end
+    rawset(_G, "SLASH_ARCUIVTWO" .. n, cmd)
+end
+
 function NS.SlashAtLogin()
-    if NS.IsForever then return end
-    if SlashCmdList.ARCAURAS then return end
-    SLASH_ARCUIVTWO3 = "/arcauras"
+    if not NS.IsForever and not SlashCmdList.ARCAURAS then SlashAdd("/arcauras") end
+    if not SlashOwned("/aa") then SlashAdd("/aa") end
     SlashCmdList["ARCUIVTWO"] = Slash
 end

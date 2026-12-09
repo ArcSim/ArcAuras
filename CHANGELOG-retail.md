@@ -1,5 +1,28 @@
 # Arc Auras
 
+## 3.4.6
+
+Your own sounds, Doom Winds for 12.2 and fixes.
+
+### New Features
+
+- **My sounds** - Add your own sound files from any sound list.
+- **Doom Winds on 12.2** - Follows the new procs on the 12.2 client (experimental).
+- **Group assistant** - New Group assistant and Leader / assistant load rules.
+- **Arc Procs** - Make icons, bars or both.
+
+### Improvements
+
+- **/aa** - Opens Arc Auras.
+
+### Bug Fixes
+
+- **Doom Winds** - Partial Maelstrom Weapon spends now count.
+- **Stack bars** - No longer flash full when the buff comes back.
+- **Aura Groups** - Always-shown texts show in packed groups, and one-row groups stay one row.
+- **Aura sounds** - Play for every unit the icon watches.
+- **Pick an aura** - Opens in front of the settings window.
+
 ## 3.4.5.a
 
 A possible fix for item counts.

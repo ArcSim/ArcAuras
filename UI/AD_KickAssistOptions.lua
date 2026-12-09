@@ -658,6 +658,10 @@ local function Build(pg, m)
     end)
     AT.Tooltip(play, "Play", "Hear the alert sound once, on its channel.")
     Stamp(row, "interruptAlertSound", "sound", T4)
+    if NS.Options and NS.Options.MySoundsRow then
+        NS.Options.MySoundsRow(pg, win, row, function() return KA.Get("interruptAlertSound") end,
+            function(v) KA.Set("interruptAlertSound", type(v) == "string" and v or "") end)
+    end
     row = AT.RowDropdown(pg, win, "Sound channel",
         function() return KA.Get("interruptAlertChannel") end,
         function(v) KA.Set("interruptAlertChannel", v) end,

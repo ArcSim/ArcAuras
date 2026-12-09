@@ -108,8 +108,16 @@ function Sounds.Lib()
                 lsm:Register("sound", e[1], PATH .. e[2])
             end
         end
+        -- the player's own sounds (Core\AD_MySounds.lua) go with ours
+        if NS.MySounds then NS.MySounds.Register(lsm) end
     end
     return lsm
+end
+
+-- Shown words for a name the player typed: never translated, the tag is.
+local function Tr(s)
+    local AT = NS.AT
+    return AT and AT.Tr and AT.Tr(s) or s
 end
 Sounds.Lib()
 -- Every addon has loaded by login, so ours reach other pickers even when no
@@ -136,6 +144,10 @@ function Sounds.PathFor(name)
     if type(name) ~= "string" or name == "" then return nil end
     local own = byName[name]
     if own then return own end
+    local M = NS.MySounds
+    local mine = M and M.PathFor(name)
+    if mine then return mine end
+    if M and M.Gone(name) then return nil end
     local lsm = Sounds.Lib()
     if lsm then return lsm:Fetch("sound", name, true) end
     return nil
@@ -147,6 +159,12 @@ end
 -- filesOnly leaves out the built-in kits (the game's aura sounds take files).
 function Sounds.Items(filesOnly)
     local items = { { value = "", text = "None" } }
+    -- the player's own right under None: files, so aura sounds take them too
+    local mine = {}
+    for _, it in ipairs(NS.MySounds and NS.MySounds.List() or {}) do
+        mine[it.name] = true
+        items[#items + 1] = { value = it.name, text = it.name .. " " .. Tr("(My sounds)"), raw = true, mine = true }
+    end
     for _, e in ipairs(OWN) do
         items[#items + 1] = { value = e[1], text = e[1]:sub(8) .. " (Arc Auras)" }
     end
@@ -159,7 +177,9 @@ function Sounds.Items(filesOnly)
     if lsm then
         local extra = {}
         for _, n in ipairs(lsm:List("sound")) do
-            if n ~= "None" and not byName[n] then extra[#extra + 1] = n end
+            if n ~= "None" and not byName[n] and not mine[n] and not (NS.MySounds and NS.MySounds.Gone(n)) then
+                extra[#extra + 1] = n
+            end
         end
         table.sort(extra)
         for _, n in ipairs(extra) do items[#items + 1] = { value = n, text = n .. " (other addon)" } end
@@ -179,9 +199,23 @@ function Sounds.Label(name)
         return name
     end
     if byName[name] then return name:sub(8) end
+    local M = NS.MySounds
+    if M and M.Find(name) then return name end
     local lsm = Sounds.Lib()
-    if lsm and lsm:IsValid("sound", name) then return name .. " (other addon)" end
+    if lsm and lsm:IsValid("sound", name) and not (M and M.Gone(name)) then return name .. " (other addon)" end
     return name .. " (not installed)"
+end
+
+-- Whether a stored name plays here: none, a game kit, ours, the player's own
+-- or another addon's. False for a name from a profile this PC lacks.
+function Sounds.Known(name)
+    if type(name) ~= "string" or name == "" then return true end
+    if name:match("^kit:%d+$") or byName[name] then return true end
+    local M = NS.MySounds
+    if M and M.Find(name) then return true end
+    if M and M.Gone(name) then return false end
+    local lsm = Sounds.Lib()
+    return lsm ~= nil and lsm:IsValid("sound", name) == true
 end
 
 -- Returns willPlay, soundHandle like PlaySound; nil for "" or an unknown key.
@@ -204,8 +238,21 @@ function Sounds.StopPreview()
     end
 end
 
+-- Returns what the game said: false when it has no such file (a file added
+-- while the game runs is only seen after a restart).
 function Sounds.Preview(name, channel)
     Sounds.StopPreview()
-    local _, handle = Sounds.Play(name, channel)
+    local willPlay, handle = Sounds.Play(name, channel)
     previewHandle = handle
+    return willPlay
+end
+
+-- A file path heard once before it has a name (My sounds' add box).
+function Sounds.PreviewFile(path, channel)
+    Sounds.StopPreview()
+    if type(path) ~= "string" or path == "" then return nil end
+    if not VALID_CHANNEL[channel] then channel = "Master" end
+    local willPlay, handle = PlaySoundFile(path, channel)
+    previewHandle = handle
+    return willPlay
 end

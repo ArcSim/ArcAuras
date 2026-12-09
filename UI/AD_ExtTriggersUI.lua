@@ -163,6 +163,14 @@ local function Pop(owner)
 end
 XU.Pop = function() return pop end
 
+-- Each open lifts the list over its field and the window's pages, as the
+-- theme's dropdown lists are; made once, it would stay a level over the window.
+function XU.Lift(p, owner, b)
+    local base = (owner or UIParent):GetFrameLevel() or 0
+    local bl = b and b:GetFrameLevel() or 0
+    p:SetFrameLevel(math.min(9000, math.max(base + 30, bl + 10)))
+end
+
 local function ListRow(i)
     local rw = pop.rows[i]
     if rw then return rw end
@@ -249,6 +257,7 @@ function XU.OpenPicker(owner, b, r, k, Relay)
     p.eb:SetText("")
     p.Fill()
     p.host:SetVerticalScroll(0)
+    XU.Lift(p, owner, b)
     p:Show()
     AT.openDropdown = p
     p.eb:SetFocus()
@@ -358,6 +367,7 @@ function XU.OpenConds(owner, b, r, k, Relay)
     p.eb:SetText("")
     p.Fill()
     p.host:SetVerticalScroll(0)
+    XU.Lift(p, owner, b)
     p:Show()
     AT.openDropdown = p
     p.eb:SetFocus()

@@ -22,6 +22,8 @@ SO.NOTES = {
     pi = "Power Infusion received: an aura icon of the buff on you.",
     ng = "The internal cooldown as a timer: 45 s, less with Natural Harmony.",
 }
+-- a tracker's own note (a rule that changes with the game version) wins over the list
+function SO.NoteOf(def, id) return (def and def.note) or SO.NOTES[id] or "" end
 SO.FORECAST = { "auto", "instant", "blast" }
 SO.FORECAST_LABELS = { auto = "Auto (the cast bar decides)", instant = "An instant spender",
     blast = "Elemental Blast" }
@@ -165,7 +167,7 @@ function Options.SpecialAddRows(pg, owner, addState)
             b.tex:SetTexture(SI.ArtOf(it.def))
             b._adSpecialId, b._picked = it.id, it.id == cur
             b._title = Tr(it.def.name)
-            b._body = SO.WhoWords(it.def) .. ". " .. Tr(SO.NOTES[it.id] or "")
+            b._body = SO.WhoWords(it.def) .. ". " .. Tr(SO.NoteOf(it.def, it.id))
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", 8 + (i - 1) * (cell + gap), -top)
             b.Edge(b:IsMouseOver())
@@ -176,7 +178,7 @@ function Options.SpecialAddRows(pg, owner, addState)
     SO.Line(pg, 22, function()
         local def = SO.Picked(addState)
         if not def then return Tr("Nothing picked yet: click an Arc Proc above.") end
-        return Tr(def.name) .. "  |cff8fa3b8" .. SO.WhoWords(def) .. "|r   " .. Tr(SO.NOTES[addState.specialId] or "")
+        return Tr(def.name) .. "  |cff8fa3b8" .. SO.WhoWords(def) .. "|r   " .. Tr(SO.NoteOf(def, addState.specialId))
     end, gridVis)
     AT.RowDesc(pg, "No Arc Proc is written for your class yet.", 20, function()
         return vis() and not SO.BarMode(addState) and #SO.Offered(addState) == 0
@@ -288,11 +290,18 @@ function SO.ScopeToTracker(rec, def)
         end
     end
     if rec.kind == "special" then
-        -- the tracker's texts on its own slots 4 to 6, the custom texts free
+        -- the tracker's texts on its own slots 4 to 6, the custom texts free; a
+        -- deck starts with its proc count only, as ProcTracker did (chance and
+        -- violations are a Shows pick away), unless the tracker starts them on
         for i, tpl in ipairs(def.labels or {}) do
             if i > 3 then break end
-            Store.SetOverride(rec, "label", "labelText" .. tostring(i + 3), tpl)
+            local off = (tpl == "{chance}" and def.startChance ~= true)
+                or (tpl == "{viol}" and def.startViol ~= true)
+            if not off then Store.SetOverride(rec, "label", "labelText" .. tostring(i + 3), tpl) end
         end
+        -- and each text where ProcTracker's icon starts it
+        local MP = NS.MigratePT
+        if MP and MP.StartTexts then MP.StartTexts(rec, def) end
         local d = def.iconDefaults or {}
         if d.strata then Store.SetOverride(rec, "position", "strata", d.strata) end
         if d.cooldownDesaturate ~= nil then Store.SetOverride(rec, "states", "cooldownDesaturate", d.cooldownDesaturate) end
@@ -409,6 +418,10 @@ function Options.SpecialIconRows(pg, ctx, trackVis, owner)
         -- Status comes in the client's words already
         return (r and S) and Tr("Status: %s"):format(S.Status(r)) or ""
     end)
+    Line(22, function()
+        local def = Def()
+        return (def and def.note) and Tr(def.note) or ""
+    end, function() local def = vis() and Def() return def ~= nil and def.note ~= nil end)
     local reset = AT.RowButton(pg, "Reset the count", function()
         local r, S = Rec(), SI()
         if r and S then S.Reset(r) end
@@ -571,6 +584,39 @@ SO.LABEL_LABELS = { labelFont = "%s font", labelSize = "%s size", labelColor = "
     labelAnchor = "%s anchor", labelX = "%s X", labelY = "%s Y", labelStrata = "%s strata", labelShowReady = "Show %s" }
 SO.TOKENS = "{left} {drawn} {size}: the deck. {procs} {procsLeft} {max}: its procs. {chance}: the chance. {viol}: violations. {count}: a counter."
 
+-- What each own text's template is, per tracker: a copy carries a Shows pick
+-- only onto icons that have that text in the same shape (a deck's proc count
+-- never lands on a counter's count).
+local function TextOf(r)
+    local SI = NS.SpecialIcon
+    return SO.Shape(r), (r and SI and SI.Def) and SI.Def(r) or nil
+end
+SO.TEXT_ON = {
+    labelText4 = function(r) local s = TextOf(r) return s == "deck" or s == "counter" end,
+    labelText5 = function(r)
+        local s, d = TextOf(r)
+        return s == "deck" and (d == nil or d.chanceSpend == true or d.chanceForecast == true)
+    end,
+    labelText6 = function(r)
+        local s, d = TextOf(r)
+        return s == "deck" and (d == nil or d.viol == true)
+    end,
+    stackTemplate = function(r) return TextOf(r) == "deck" end,
+}
+do
+    local S = NS.Schema
+    local secs = { labelText4 = "label", labelText5 = "label", labelText6 = "label", stackTemplate = "special" }
+    for field, sec in pairs(secs) do
+        local def = S and S.icon and S.icon[sec] and S.icon[sec].fields[field]
+        if def then
+            local on = SO.TEXT_ON[field]
+            def.pushWhen = function(target, src)
+                return on(target) and SO.Shape(target) == SO.Shape(src)
+            end
+        end
+    end
+end
+
 -- A text's Shows pick over its template field: the usual ones, Off (withOff:
 -- a text with no switch of its own) and "Your own words", which opens the
 -- template to type into. A template that is none of them reads as own words.
@@ -680,12 +726,17 @@ function Options.SpecialTextTabs(api)
     local function Opts(applies, labels)
         return { kindOnly = "special", noLook = true, applies = applies, labels = labels, searchLabels = labels ~= nil }
     end
+    -- a block's Shows pick joins its Copy, drawn by ShowsRows rather than a schema row
+    local function Shows(block, section, field)
+        block.partsFn = function() return { { section = section, fields = { field } } } end
+    end
 
     -- a deck's position: the stack text and its template
     local pos = Block("Text", "Deck Position", "Deck position text", "text", { "stackText" },
         Opts(deck, StackWords("Deck position text")))
     local posOn = function() return pos.vis() and Store.Resolve(ctx(), "text", "stackText") ~= false end
     SO.ShowsRows(pg, win, ctx, posOn, "special", "stackTemplate", SO.SHOWS.pos, false)
+    Shows(pos, "special", "stackTemplate")
     More(pos, "text", STACK_LOOK, { noLook = true, vis = posOn, labels = StackWords("Deck position text"),
         searchLabels = true })
     Pin(posOn, "text", "", "Deck position text", true)
@@ -695,6 +746,7 @@ function Options.SpecialTextTabs(api)
     local procs = Block("Text", "Proc Count", "Proc count text", "label", {}, Opts(deck))
     local procsOn = function() return procs.vis() and On("4") end
     SO.ShowsRows(pg, win, ctx, procs.vis, "label", "labelText4", SO.SHOWS.procs, true)
+    Shows(procs, "label", "labelText4")
     More(procs, "label", LabelLook("4"), { noLook = true, vis = procsOn, labels = LabelWords("4", "Proc count text") })
     More(procs, "special", PROC_COLORS, { noLook = true, vis = procsOn })
     Pin(procsOn, "label", "4", "Proc count text")
@@ -704,6 +756,7 @@ function Options.SpecialTextTabs(api)
     end))
     local violOn = function() return viol.vis() and On("6") end
     SO.ShowsRows(pg, win, ctx, viol.vis, "label", "labelText6", SO.SHOWS.viol, true)
+    Shows(viol, "label", "labelText6")
     More(viol, "label", LabelLook("6"), { noLook = true, vis = violOn, labels = LabelWords("6", "Violations text") })
     Pin(violOn, "label", "6", "Violations text")
     SubPush("Text", "Proc Count")
@@ -712,6 +765,7 @@ function Options.SpecialTextTabs(api)
     local cnt = Block("Text", "Counter", "Counter text", "label", {}, Opts(counter))
     local cntOn = function() return cnt.vis() and On("4") end
     SO.ShowsRows(pg, win, ctx, cnt.vis, "label", "labelText4", SO.SHOWS.count, true)
+    Shows(cnt, "label", "labelText4")
     More(cnt, "label", LabelLook("4"), { noLook = true, vis = cntOn, labels = LabelWords("4", "Counter text") })
     More(cnt, "special", PROC_COLORS, { noLook = true, vis = cntOn })
     Pin(cntOn, "label", "4", "Counter text")
@@ -724,6 +778,7 @@ function Options.SpecialTextTabs(api)
     end))
     local chOn = function() return ch.vis() and On("5") end
     SO.ShowsRows(pg, win, ctx, ch.vis, "label", "labelText5", SO.SHOWS.chance, true)
+    Shows(ch, "label", "labelText5")
     More(ch, "label", LabelLook("5"), { noLook = true, vis = chOn, labels = LabelWords("5", "Proc chance text") })
     More(ch, "special", CHANCE_COLORS, { noLook = true, vis = chOn })
     Pin(chOn, "label", "5", "Proc chance text")
@@ -758,6 +813,10 @@ function Options.SpecialBarRows(pg, ctx, trackVis)
         local r, SI = Rec(), NS.SpecialIcon
         return (r and SI) and Tr("Status: %s"):format(SI.Status(r)) or ""
     end, vis)
+    SO.Line(pg, 22, function()
+        local def = Def()
+        return (def and def.note) and Tr(def.note) or ""
+    end, function() local def = vis() and Def() return def ~= nil and def.note ~= nil end)
     local reset = AT.RowButton(pg, "Reset the count", function()
         local r, SI = Rec(), NS.SpecialIcon
         if r and SI then SI.Reset(r) end

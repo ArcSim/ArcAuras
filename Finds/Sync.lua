@@ -1093,10 +1093,12 @@ local function TrustPlaces(s)
     s.n = place and place.name or nil
     local map = s.m and C_Map.GetMapInfo and C_Map.GetMapInfo(s.m)
     local zone = map and map.name
-    -- inside a dungeon the game gives no map, only its name: kept only when it names a dungeon this copy's own data
-    -- lists, and then in the data's words, so the entrance comes from that data
-    local dungeon = not s.m and ns.Data.DungeonNamed(s.z)
-    s.z = (type(zone) == "string" and zone ~= "" and not ns.Secret(zone)) and zone or (dungeon and dungeon.name) or nil
+    -- inside a dungeon the game gives no map (some of Forever's give the continent's, with no spot), and its name: kept
+    -- only when it names a dungeon this copy's own data lists, and then in the data's words, so the entrance comes from
+    -- that data
+    local dungeon = not (s.m and s.x and s.y) and ns.Data.DungeonNamed(s.z)
+    if dungeon then s.m = nil end
+    s.z = (dungeon and dungeon.name) or ((type(zone) == "string" and zone ~= "" and not ns.Secret(zone)) and zone) or nil
     -- a quest reward is named by its quest's id, from this copy's own data or game
     if s.t == "q" then
         s.qid = P.QuestOf(s)

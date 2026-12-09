@@ -13,6 +13,38 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.6",
+        intro = "Your own sounds, assistant load rules and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "My sounds",
+                    desc = "Add your own sound files from any sound list." },
+                { title = "Group assistant",
+                    desc = "New Group assistant and Leader / assistant load rules, and Group leader on Forever." },
+            } },
+            { header = "Improvements", items = {
+                { title = "/aa",
+                    desc = "Opens Arc Auras." },
+                { title = "Trinket places",
+                    desc = "Lists Forever's own raids and dungeons." },
+                { title = "Item Finds",
+                    desc = "Raid drops show which boss dropped them." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Stack bars",
+                    desc = "No longer flash full when the buff comes back." },
+                { title = "Aura Groups",
+                    desc = "Always-shown texts show in packed groups, and one-row groups stay one row." },
+                { title = "Aura sounds",
+                    desc = "Play for every unit the icon watches." },
+                { title = "Pick an aura",
+                    desc = "Opens in front of the settings window." },
+                { title = "Item Finds",
+                    desc = "Dungeon names and Chinese, Korean and Russian text are fixed." },
+            } },
+        },
+    },
+    {
         version = "3.4.5.a",
         intro = "A possible fix for item counts.",
         sections = {
@@ -2116,6 +2148,38 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.6",
+        intro = "Your own sounds, Doom Winds for 12.2 and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "My sounds",
+                    desc = "Add your own sound files from any sound list." },
+                { title = "Doom Winds on 12.2",
+                    desc = "Follows the new procs on the 12.2 client (experimental)." },
+                { title = "Group assistant",
+                    desc = "New Group assistant and Leader / assistant load rules." },
+                { title = "Arc Procs",
+                    desc = "Make icons, bars or both." },
+            } },
+            { header = "Improvements", items = {
+                { title = "/aa",
+                    desc = "Opens Arc Auras." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Doom Winds",
+                    desc = "Partial Maelstrom Weapon spends now count." },
+                { title = "Stack bars",
+                    desc = "No longer flash full when the buff comes back." },
+                { title = "Aura Groups",
+                    desc = "Always-shown texts show in packed groups, and one-row groups stay one row." },
+                { title = "Aura sounds",
+                    desc = "Play for every unit the icon watches." },
+                { title = "Pick an aura",
+                    desc = "Opens in front of the settings window." },
+            } },
+        },
+    },
     {
         version = "3.4.5.a",
         intro = "A possible fix for item counts.",

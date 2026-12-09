@@ -3036,6 +3036,14 @@ function Factory.LabelWithMissing(rec, suf)
         and Store.Resolve(rec, "label", "labelActiveOnly" .. suf) ~= true
 end
 
+-- Shown in both states. A Dynamic row has no holder to carry it, so its
+-- button and its missing look draw it instead.
+function Factory.LabelAlways(rec, suf)
+    if not (rec and rec.kind == "aura") then return false end
+    return Store.Resolve(rec, "label", "labelActiveOnly" .. suf) ~= true
+        and Store.Resolve(rec, "label", "labelMissingOnly" .. suf) ~= true
+end
+
 -- A label kept to the aura's absence needs solid live art over it, or a stage (NeedsEraser).
 function Factory.MissingLabelsOK(rec)
     if not (rec ~= nil and rec.kind == "aura") then return false end
@@ -4189,7 +4197,8 @@ function Factory.StyleAuraButton(b, rec, px, opts)
     for i, suf in ipairs({ "", "2", "3" }) do
         local fs = b._adLabelFS[i]
         local ltext = R("label", "labelText" .. suf)
-        if Factory.LabelOnButton(rec, suf) and ltext and ltext ~= "" then
+        local onB = Factory.LabelOnButton(rec, suf) or (opts.rowGlows == true and Factory.LabelAlways(rec, suf))
+        if onB and ltext and ltext ~= "" then
             if not fs then
                 fs = lhost:CreateFontString(nil, "OVERLAY")
                 fs:SetDrawLayer("OVERLAY", 7)

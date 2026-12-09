@@ -1261,16 +1261,18 @@ function CO.RuleRows(pg, Rec, vis, owner, isBar, opts)
             end,
             function(v) Set("restartToo", v or nil) end,
             Is("act", "add"), "On: adding stacks also starts the timer over, with the seconds below.")
-        local srow = AT.RowDropdown(pg, owner, "Sound",
+        local function SoundNow()
+            local r = Rule(i)
+            return (r and r.sound) or ""
+        end
+        local function SoundSet(v) Set("sound", (type(v) == "string" and v ~= "") and v or nil) end
+        local srow = AT.RowDropdown(pg, owner, "Sound", SoundNow, SoundSet,
             function()
-                local r = Rule(i)
-                return (r and r.sound) or ""
-            end,
-            function(v) Set("sound", (type(v) == "string" and v ~= "") and v or nil) end,
-            function()
-                if opts.soundItems then return opts.soundItems(Rule(i)) end
-                if NS.Sounds then return NS.Sounds.Items() end
-                return { { value = "", text = "None" } }
+                local items
+                if opts.soundItems then items = opts.soundItems(Rule(i))
+                elseif NS.Sounds then items = NS.Sounds.Items()
+                else return { { value = "", text = "None" } } end
+                return Options.KeepSound(items, SoundNow())
             end,
             Is("act", "sound"))
         local play = AT.MakeSmallButton(srow, "Play", 52)
@@ -1282,6 +1284,7 @@ function CO.RuleRows(pg, Rec, vis, owner, isBar, opts)
             NS.Sounds.Preview(r.sound, E.Channel(Rec()))
         end)
         AT.Tooltip(play, "Play", "Hear the chosen sound once.")
+        if Options.MySoundsRow then Options.MySoundsRow(pg, owner, srow, SoundNow, SoundSet) end
         if Options.BuildYield then Options.BuildYield() end
         local trow = AT.RowInput(pg, "Text",
             function()
@@ -2035,11 +2038,13 @@ function CO.RuleSentences(pg, Rec, vis, owner)
             return r ~= nil and r.restartToo == true
         end, function(v) Set("restartToo", v or nil) end))
         Mini(tb, "Sound", 64, Is("act", "sound"), function(m)
+            local function Now() local r = Rule(i) return (r and r.sound) or "" end
+            local function Put(v) Set("sound", (type(v) == "string" and v ~= "") and v or nil) end
             local dd = AT.MakeDropdown(owner, m, 100, function()
-                if NS.Sounds then return NS.Sounds.Items() end
+                if NS.Sounds then return Options.KeepSound(NS.Sounds.Items(), Now()) end
                 return { { value = "", text = "None" } }
-            end, function() local r = Rule(i) return (r and r.sound) or "" end,
-                function(v) Set("sound", (type(v) == "string" and v ~= "") and v or nil) end)
+            end, Now, Put)
+            if Options.MySounds then Options.MySounds.Hook(dd, Now, Put, owner) end
             local play = AT.MakeSmallButton(m, "Play", 44)
             play:SetScript("OnClick", function()
                 AT.CloseDropdown()

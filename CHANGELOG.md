@@ -1,5 +1,13 @@
 # Arc Auras
 
+## 3.4.6.a
+
+A retail fix; nothing changes on WoW Forever.
+
+### Bug Fixes
+
+- **Doom Winds on 12.2** - Proc chance updated to the latest PTR data (retail only).
+
 ## 3.4.6
 
 Your own sounds, assistant load rules and fixes.

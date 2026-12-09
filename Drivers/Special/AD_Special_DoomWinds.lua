@@ -51,16 +51,17 @@ local wolfFired = false
 local rehookPending = false
 local MSW = nil
 
--- 12.2 has no deck: each stack spent outside Ascendance is a try at RISE_A x N, N the
--- spends since the last proc. A spend in the 4 s after a proc never procs and raises N by
--- only RISE_LOCKED. s (stacks since) and exp (procs the rule expected) are for the probe.
+-- 12.2 has no deck: each stack spent outside Ascendance is a try at RISE_B + RISE_A x N, N the
+-- spends since the last proc. Doom Winds lasts RISE_UP s from the proc (the wolves): a spend
+-- inside it never procs and adds RISE_LOCKED to N. s (stacks since) and exp (procs the rule
+-- expected) are for the probe.
 local IS_122 = ((select(4, GetBuildInfo()) or 0) >= 120200)
-local RISE_A, RISE_LOCKED, RISE_BAR, RISE_UP = 0.0143, 0.15, 20, 4
+local RISE_A, RISE_B, RISE_LOCKED, RISE_BAR, RISE_UP = 0.01326, 0.007155, 0, 20, 4
 local rise = { s = 0, n = 0, procs = 0, exp = 0, last = nil }
 
 -- the chance a spend of k stacks procs when it is the Nth since the last proc
 local function RiseChance(n, k)
-    local h = RISE_A * n
+    local h = RISE_B + RISE_A * n
     if h >= 1 then return 100 end
     return (1 - (1 - h) ^ k) * 100
 end
@@ -124,7 +125,21 @@ local function ConvertTexts(rec)
 end
 
 -- every sync: cheap (talent edges only) and it catches a deck icon imported since
+-- The 12.2 test trackers are gone: an icon or bar still naming one can never show anything.
+local RETIRED = { dw90 = true, dw135 = true, dw180 = true, dwrise = true }
+local function DropRetired()
+    local Store = NS.Store
+    if not (Store and Store.EachRecord and Store.Delete) then return end
+    local gone = {}
+    Store.EachRecord(function(id, rec)
+        local d = type(rec) == "table" and rec.driver
+        if type(d) == "table" and RETIRED[d.tracker or d.special or ""] then gone[#gone + 1] = id end
+    end)
+    for _, id in ipairs(gone) do Store.Delete(id) end
+end
+
 local function ConvertRecords()
+    DropRetired()
     if not IS_122 then return end
     local Store = NS.Store
     if not (Store and Store.EachRecord and Store.Resolve and Store.SetOverride) then return end

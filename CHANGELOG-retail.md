@@ -1,5 +1,13 @@
 # Arc Auras
 
+## 3.4.6.a
+
+Doom Winds for 12.2 updated.
+
+### Bug Fixes
+
+- **Doom Winds on 12.2** - Proc chance updated to the latest PTR data.
+
 ## 3.4.6
 
 Your own sounds, Doom Winds for 12.2 and fixes.

@@ -13,6 +13,16 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.6.a",
+        intro = "A retail fix; nothing changes on WoW Forever.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Doom Winds on 12.2",
+                    desc = "Proc chance updated to the latest PTR data (retail only)." },
+            } },
+        },
+    },
+    {
         version = "3.4.6",
         intro = "Your own sounds, assistant load rules and fixes.",
         sections = {
@@ -2148,6 +2158,16 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.6.a",
+        intro = "Doom Winds for 12.2 updated.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Doom Winds on 12.2",
+                    desc = "Proc chance updated to the latest PTR data." },
+            } },
+        },
+    },
     {
         version = "3.4.6",
         intro = "Your own sounds, Doom Winds for 12.2 and fixes.",

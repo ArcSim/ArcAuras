@@ -290,22 +290,28 @@ local function BuildShell(holder)
     f:SetAllPoints(holder)
     f:EnableMouse(false)
 
+    -- the drawn box: the frame less the fill's equal-parts trim (Bars.PlaceBox)
+    local box = CreateFrame("Frame", nil, f)
+    box:SetAllPoints(f)
+    box:EnableMouse(false)
+    f.box = box
+
     local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
+    bg:SetAllPoints(box)
     f.bg = bg
 
     local edges = {}
     for _, k in ipairs(EDGE_KEYS) do
         edges[k] = f:CreateTexture(nil, "BORDER")
     end
-    edges.top:SetPoint("TOPLEFT")
-    edges.top:SetPoint("TOPRIGHT")
-    edges.bottom:SetPoint("BOTTOMLEFT")
-    edges.bottom:SetPoint("BOTTOMRIGHT")
-    edges.left:SetPoint("TOPLEFT")
-    edges.left:SetPoint("BOTTOMLEFT")
-    edges.right:SetPoint("TOPRIGHT")
-    edges.right:SetPoint("BOTTOMRIGHT")
+    edges.top:SetPoint("TOPLEFT", box, "TOPLEFT")
+    edges.top:SetPoint("TOPRIGHT", box, "TOPRIGHT")
+    edges.bottom:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT")
+    edges.bottom:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT")
+    edges.left:SetPoint("TOPLEFT", box, "TOPLEFT")
+    edges.left:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT")
+    edges.right:SetPoint("TOPRIGHT", box, "TOPRIGHT")
+    edges.right:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT")
     f.edges = edges
 
     local fill = CreateFrame("StatusBar", nil, f)
@@ -1265,14 +1271,16 @@ local function ApplyBarIcon(entry)
     local ox = R(rec, "icon", "iconOffsetX") or 0
     local oy = R(rec, "icon", "iconOffsetY") or 0
     f:ClearAllPoints()
+    -- beside the drawn box, so the gap holds when the fill is trimmed
+    local box = shell.box or shell
     if side == "RIGHT" then
-        f:SetPoint("LEFT", shell, "RIGHT", gap + ox, oy)
+        f:SetPoint("LEFT", box, "RIGHT", gap + ox, oy)
     elseif side == "TOP" then
-        f:SetPoint("BOTTOM", shell, "TOP", ox, gap + oy)
+        f:SetPoint("BOTTOM", box, "TOP", ox, gap + oy)
     elseif side == "BOTTOM" then
-        f:SetPoint("TOP", shell, "BOTTOM", ox, -gap + oy)
+        f:SetPoint("TOP", box, "BOTTOM", ox, -gap + oy)
     else
-        f:SetPoint("RIGHT", shell, "LEFT", -gap + ox, oy)
+        f:SetPoint("RIGHT", box, "LEFT", -gap + ox, oy)
     end
     local tex
     local ov = R(rec, "icon", "iconOverride") or 0
@@ -1357,7 +1365,7 @@ local function ApplyStyle(entry)
     -- a ring's background is the ring itself, inside its border like the fill
     -- (on the whole frame it covered the outer edge and missed the inner one)
     shell.bg:ClearAllPoints()
-    shell.bg:SetAllPoints(ring and shell.fill or shell)
+    shell.bg:SetAllPoints(ring and shell.fill or shell.box or shell)
     -- The opacity slider is the only alpha: the colour picker cannot show the
     -- colour's own, so a hidden one would cap the slider below 100.
     local bgA = R(rec, "look", "bgAlpha") or 1
@@ -1405,8 +1413,8 @@ local function ApplyStyle(entry)
             shell.borderF = bf
         end
         bf:ClearAllPoints()
-        bf:SetPoint("TOPLEFT", shell, "TOPLEFT", -edgeOut, edgeOut)
-        bf:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", edgeOut, -edgeOut)
+        bf:SetPoint("TOPLEFT", shell.box or shell, "TOPLEFT", -edgeOut, edgeOut)
+        bf:SetPoint("BOTTOMRIGHT", shell.box or shell, "BOTTOMRIGHT", edgeOut, -edgeOut)
         bf:SetFrameLevel(shell.fill:GetFrameLevel() + Bars.LADDER.border)
         if bf.SetBackdrop then
             if bf._adEdge ~= edgeFile or bf._adSize ~= px then
@@ -2702,6 +2710,22 @@ function Bars.EvenTrim(entry, off)
     return a * px, (spare - a) * px
 end
 
+-- The drawn box (background, border, side icon, glows) takes the same trim, so
+-- the border meets the fill with no strip of background between them.
+function Bars.PlaceBox(shell, trim)
+    local box = shell and shell.box
+    if not box then return end
+    local a, b = trim and trim[1] or 0, trim and trim[2] or 0
+    box:ClearAllPoints()
+    if trim and trim[3] then
+        box:SetPoint("TOPLEFT", shell, "TOPLEFT", 0, -b)
+        box:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", 0, a)
+    else
+        box:SetPoint("TOPLEFT", shell, "TOPLEFT", a, 0)
+        box:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", -b, 0)
+    end
+end
+
 -- trim = { start, far end, vertical } in frame units, or nil
 function Bars.AnchorFill(fill, host, inset, trim)
     local a, b = trim and trim[1] or 0, trim and trim[2] or 0
@@ -2726,6 +2750,7 @@ function Bars.PlaceFill(entry, off, force)
     if same and not force then return false end
     entry.fillTrim = (a + b > 0) and { a, b, vertical } or nil
     Bars.AnchorFill(entry.shell.fill, entry.shell, entry.fillInset or 0, entry.fillTrim)
+    Bars.PlaceBox(entry.shell, entry.fillTrim)
     if not same then
         NS.Events.Coalesce("adbars_even" .. tostring(entry), function()
             local fn = entry.shell and entry.shell._adResize
@@ -6038,7 +6063,7 @@ local function AuraOwnChromeBuild(entry, b, s)
     oc.bgHost:SetAllPoints(A)
     oc.bgHost:SetFrameLevel(lvl)
     oc.bg = oc.bgHost:CreateTexture(nil, "BACKGROUND")
-    oc.bg:SetAllPoints(A)
+    oc.bg:SetAllPoints(A.box or A)
     -- segmented: each cell's background and border, under the cells' fills
     if entry.pipsOn then
         oc.cells = {}
@@ -6060,14 +6085,15 @@ local function AuraOwnChromeBuild(entry, b, s)
     for _, k in ipairs(EDGE_KEYS) do
         oc.edges[k] = oc.borderHost:CreateTexture(nil, "BORDER")
     end
-    oc.edges.top:SetPoint("TOPLEFT", A, "TOPLEFT")
-    oc.edges.top:SetPoint("TOPRIGHT", A, "TOPRIGHT")
-    oc.edges.bottom:SetPoint("BOTTOMLEFT", A, "BOTTOMLEFT")
-    oc.edges.bottom:SetPoint("BOTTOMRIGHT", A, "BOTTOMRIGHT")
-    oc.edges.left:SetPoint("TOPLEFT", A, "TOPLEFT")
-    oc.edges.left:SetPoint("BOTTOMLEFT", A, "BOTTOMLEFT")
-    oc.edges.right:SetPoint("TOPRIGHT", A, "TOPRIGHT")
-    oc.edges.right:SetPoint("BOTTOMRIGHT", A, "BOTTOMRIGHT")
+    local AB = A.box or A
+    oc.edges.top:SetPoint("TOPLEFT", AB, "TOPLEFT")
+    oc.edges.top:SetPoint("TOPRIGHT", AB, "TOPRIGHT")
+    oc.edges.bottom:SetPoint("BOTTOMLEFT", AB, "BOTTOMLEFT")
+    oc.edges.bottom:SetPoint("BOTTOMRIGHT", AB, "BOTTOMRIGHT")
+    oc.edges.left:SetPoint("TOPLEFT", AB, "TOPLEFT")
+    oc.edges.left:SetPoint("BOTTOMLEFT", AB, "BOTTOMLEFT")
+    oc.edges.right:SetPoint("TOPRIGHT", AB, "TOPRIGHT")
+    oc.edges.right:SetPoint("BOTTOMRIGHT", AB, "BOTTOMRIGHT")
     oc.borderF = Bars.CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
     oc.borderF:SetAllPoints(A)
     oc.borderF:SetFrameLevel(rung)
@@ -6172,12 +6198,13 @@ AuraOwnChromeSync = function(entry)
     -- a chain button's mirror takes the fill's equal-parts trim too
     if rectOK and A ~= sh and A.fill then
         Bars.AnchorFill(A.fill, A, entry.fillInset or 0, entry.fillTrim)
+        Bars.PlaceBox(A, entry.fillTrim)
     end
     oc.bg:SetTexture(sh.bg:GetTexture())
     oc.bg:SetVertexColor(sh.bg:GetVertexColor())
     -- a ring's background sits on the ring, inside its border (ApplyStyle)
     oc.bg:ClearAllPoints()
-    oc.bg:SetAllPoints(entry.ring and A.fill or A)
+    oc.bg:SetAllPoints(entry.ring and A.fill or A.box or A)
     if oc.ringEdge then
         local re = entry.ringEdge
         Bars.PlaceRingEdge(oc.ringEdge, A, A.fill, rec, re and re.px or 1, re and re.rgba or { 0, 0, 0, 1 }, re ~= nil)
@@ -6198,8 +6225,8 @@ AuraOwnChromeSync = function(entry)
         end
         local o = entry.edgeOut or 0
         oc.borderF:ClearAllPoints()
-        oc.borderF:SetPoint("TOPLEFT", A, "TOPLEFT", -o, o)
-        oc.borderF:SetPoint("BOTTOMRIGHT", A, "BOTTOMRIGHT", o, -o)
+        oc.borderF:SetPoint("TOPLEFT", A.box or A, "TOPLEFT", -o, o)
+        oc.borderF:SetPoint("BOTTOMRIGHT", A.box or A, "BOTTOMRIGHT", o, -o)
         oc.borderF:SetBackdropBorderColor(bf:GetBackdropBorderColor())
         oc.borderF:Show()
     else

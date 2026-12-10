@@ -208,6 +208,8 @@ function ABR.Geo(entry, b)
     g:SetAllPoints(b)
     g.fill = CF("Frame", nil, g)
     NS.Bars.AnchorFill(g.fill, g, entry.fillInset or 0, entry.fillTrim)
+    g.box = CF("Frame", nil, g)
+    NS.Bars.PlaceBox(g, entry.fillTrim)
     g.overlay = CF("Frame", nil, g)
     g.overlay:SetAllPoints(g)
     local sh = entry.shell

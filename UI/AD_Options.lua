@@ -11945,6 +11945,18 @@ function barPrev.Fit(rec)
     local holder = barPrev.holder
     local s = barPrev.FitScale(rec) * (ui.barPrevZoom or 1)
     s = math.max(0.15, math.min(8, s))
+    -- at full size or more, one bar pixel lands on a whole number of screen
+    -- pixels, so ticks and borders draw even as on the real bar (the panel's
+    -- own scale made it 1.13 and a 2 px tick 2 or 3); fit rounds down
+    local par, ref = holder:GetParent(), holder._adPxRef or UIParent
+    local pe, re = par and par:GetEffectiveScale(), ref and ref:GetEffectiveScale()
+    if type(pe) == "number" and type(re) == "number" and pe > 0 and re > 0 then
+        local k = pe * s / re
+        if k >= 1 then
+            local whole = ((ui.barPrevZoom or 1) > 1) and math.floor(k + 0.5) or math.floor(k + 1e-6)
+            s = math.max(1, whole) * re / pe
+        end
+    end
     if math.abs(s - barPrev.scale) > 0.001 then
         barPrev.scale = s
         holder:SetScale(s)

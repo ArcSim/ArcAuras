@@ -323,20 +323,28 @@ end
 -- the holder (Engine.BarSize: the settings, or an anchor's match per axis), a
 -- pips row from the numbers LayoutPips laid, the editor pane from the settings
 -- on its own grid. Offsets and thickness in whole pixels of the live grid.
+-- the bar's drawn box: its size less the fill's equal-parts trim
+local function LessTrim(e, w, h)
+    local t = e.fillTrim
+    if not t then return w, h end
+    if t[3] then return w, math.max(1, h - t[1] - t[2]) end
+    return math.max(1, w - t[1] - t[2]), h
+end
+
 function G.BarSize(e)
     if e.pipsOn and e.pipsW and e.pipsH then return e.pipsW, e.pipsH end
     local rec = e.rec
     local LE = NS.LayoutEngine
     -- the live bar, and Play on screen drawn on the live bar's own frame
     if LE and LE.BarSize and (not e.isPreview or (LE.GetBarFrame and LE.GetBarFrame(rec.id) == e.holder)) then
-        return LE.BarSize(rec, e.holder)
+        return LessTrim(e, LE.BarSize(rec, e.holder))
     end
     local w = Store.Resolve(rec, "size", "width") or 220
     local h = Store.Resolve(rec, "size", "height") or 16
     local sc = Store.Resolve(rec, "size", "scale") or 1
     local px = K.Px(e.shell)
     local function S(v) return math.max(px, math.floor(v / px + 0.5) * px) end
-    return S(math.max(1, w * sc)), S(math.max(1, h * sc))
+    return LessTrim(e, S(math.max(1, w * sc)), S(math.max(1, h * sc)))
 end
 
 function G.Geom(e, look)
@@ -960,8 +968,8 @@ function G.Styled(e)
     if st.anchorShell ~= e.shell then
         st.anchorShell = e.shell
         st.anchor:ClearAllPoints()
-        st.anchor:SetPoint("TOPLEFT", e.shell, "TOPLEFT", 0, 0)
-        st.anchor:SetPoint("BOTTOMRIGHT", e.shell, "BOTTOMRIGHT", 0, 0)
+        st.anchor:SetPoint("TOPLEFT", e.shell.box or e.shell, "TOPLEFT", 0, 0)
+        st.anchor:SetPoint("BOTTOMRIGHT", e.shell.box or e.shell, "BOTTOMRIGHT", 0, 0)
     end
     local lvl = e.shell.fill:GetFrameLevel()
     st.base = (type(lvl) == "number") and lvl or 1

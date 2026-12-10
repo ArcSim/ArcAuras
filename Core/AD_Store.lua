@@ -1075,6 +1075,28 @@ function Store.GameName(g)
     return Store.GAME_NAMES[g] or tostring(g)
 end
 
+-- The maker's screen and scale, carried in a share string so a look report
+-- (a border, a tick, a gap) can be measured as it was drawn. Plain numbers only.
+function Store.DisplayInfo()
+    local d = {}
+    if GetPhysicalScreenSize then
+        local w, h = GetPhysicalScreenSize()
+        if type(w) == "number" and type(h) == "number" then d.w, d.h = w, h end
+    end
+    if UIParent and UIParent.GetScale then
+        local s, e = UIParent:GetScale(), UIParent:GetEffectiveScale()
+        if type(s) == "number" then d.ui = math.floor(s * 10000 + 0.5) / 10000 end
+        if type(e) == "number" then d.es = math.floor(e * 10000 + 0.5) / 10000 end
+    end
+    local CV = (C_CVar and C_CVar.GetCVar) or GetCVar
+    if CV then
+        local use, rs = CV("useUiScale"), CV("RenderScale")
+        if type(use) == "string" then d.use = use end
+        if type(rs) == "string" then d.rs = rs end
+    end
+    return next(d) and d or nil
+end
+
 function Store.AddonVersion()
     local G = C_AddOns and C_AddOns.GetAddOnMetadata
     local v = G and G(ADDON, "Version")
@@ -7665,12 +7687,12 @@ function Store.Export(ids, keep)
     -- at: when it was made, so a later string can tell newer from older;
     -- made / need: the version that made it and the format it needs;
     -- game: the game it was made on; info: the maker's pack name, version,
-    -- notes and link (older versions skip it)
+    -- notes and link; disp: the maker's screen and scale (older versions skip both)
     local exIds = {}
     for i, rec in ipairs(recs) do exIds[i] = rec.id end
     local infoLay = Store.PackInfoLayout(exIds)
     local payload = { v = 1, kind = "adlayout", records = recs, at = time and time() or 0,
-        made = Store.AddonVersion(), need = Store.FORMAT, game = Store.Game(),
+        made = Store.AddonVersion(), need = Store.FORMAT, game = Store.Game(), disp = Store.DisplayInfo(),
         info = infoLay and Store.CleanPackInfo(Store.PackInfo(infoLay.id)) or nil,
         skins = NS.BarSkins and NS.BarSkins.ForExport(recs) or nil }
     local out = {}

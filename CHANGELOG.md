@@ -1,5 +1,15 @@
 # Arc Auras
 
+## 3.4.8
+
+Bar fixes and a Shaman pack update.
+
+### Bug Fixes
+
+- **Shaman pack** - The Maelstrom Weapon bar fills again.
+- **Stack bars** - The border meets the fill again.
+- **Bar preview** - Ticks and borders draw evenly.
+
 ## 3.4.7
 
 Mana bar marks, a report command and fixes.

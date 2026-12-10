@@ -13,6 +13,20 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.8",
+        intro = "Bar fixes and a Shaman pack update.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Shaman pack",
+                    desc = "The Maelstrom Weapon bar fills again." },
+                { title = "Stack bars",
+                    desc = "The border meets the fill again." },
+                { title = "Bar preview",
+                    desc = "Ticks and borders draw evenly." },
+            } },
+        },
+    },
+    {
         version = "3.4.7",
         intro = "Mana bar marks, a report command and fixes.",
         sections = {
@@ -2184,6 +2198,18 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.8",
+        intro = "Bar fixes.",
+        sections = {
+            { header = "Bug Fixes", items = {
+                { title = "Stack bars",
+                    desc = "The border meets the fill again." },
+                { title = "Bar preview",
+                    desc = "Ticks and borders draw evenly." },
+            } },
+        },
+    },
     {
         version = "3.4.7",
         intro = "Mana bar marks, a report command and fixes.",

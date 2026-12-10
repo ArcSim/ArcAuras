@@ -1,5 +1,14 @@
 # Arc Auras
 
+## 3.4.8
+
+Bar fixes.
+
+### Bug Fixes
+
+- **Stack bars** - The border meets the fill again.
+- **Bar preview** - Ticks and borders draw evenly.
+
 ## 3.4.7
 
 Mana bar marks, a report command and fixes.

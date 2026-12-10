@@ -658,9 +658,10 @@ end
 -- gapPx, every cell within a pixel of the others, and the last ends at the end.
 function Bars.SegSpan(i, n, totalPx, gapPx)
     local room = math.max(n, totalPx - (n - 1) * gapPx)
-    local a = math.floor(room * (i - 1) / n + 0.5) + (i - 1) * gapPx
-    local b = math.floor(room * i / n + 0.5) + (i - 1) * gapPx
-    return a, b
+    -- every cell the same width; the pixels n does not divide go to the ends
+    local w = math.floor(room / n)
+    local a = math.floor((room - w * n) / 2) + (i - 1) * (w + gapPx)
+    return a, a + w
 end
 
 -- Aura duration composition. Each layer is a full fill clipped by a mask
@@ -1160,6 +1161,7 @@ local function LayoutDividers(shell, rec, n)
     local k = math.max(1, math.floor((R(rec, "segments", "segmentSpacing") or 2) + 0.5))
     local thick = Bars.StripPx(shell, k)
     local lead = vertical and (k - math.floor(k / 2)) or math.floor(k / 2)
+    local lenPx = math.floor(len / px + 0.5)
     for i = 1, count do
         local d = shell.dividers[i]
         if not d then
@@ -1168,7 +1170,9 @@ local function LayoutDividers(shell, rec, n)
         end
         d:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
         d:ClearAllPoints()
-        local at = (math.floor(stride * i / px + 0.5) - lead) * px
+        -- a fill that holds equal parts lays them part, divider, part; else on the spot
+        local ev = Bars.EvenAt(lenPx, n, k, i)
+        local at = (ev or (math.floor(stride * i / px + 0.5) - lead)) * px
         if vertical then
             d:SetPoint("BOTTOMLEFT", shell.fill, "BOTTOMLEFT", 0, at)
             d:SetPoint("BOTTOMRIGHT", shell.fill, "BOTTOMRIGHT", 0, at)
@@ -1421,11 +1425,10 @@ local function ApplyStyle(entry)
     -- (the pip host) spans the whole frame.
     local inset = ((borderOn and not edgeFile) and px or 0)
         + ((pipsOn or ring) and 0 or Px(shell) * (R(rec, "fill", "fillInset") or 0))
-    shell.fill:ClearAllPoints()
-    shell.fill:SetPoint("TOPLEFT", shell, "TOPLEFT", inset, -inset)
-    shell.fill:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", -inset, inset)
     -- kept for a swing bar's off-hand track, which splits this rect
     entry.fillInset = inset
+    -- a counted bar's fill gives up its few spare pixels so every part is equal
+    Bars.PlaceFill(entry, pipsOn or ring, true)
     -- a ring's border, kept for the button-owned copy too
     entry.ringEdge = ring and borderOn and { px = px, rgba = { bc[1], bc[2], bc[3], bc[4] or 1 } } or nil
     if entry.ringEdge and not shell.ringEdge then shell.ringEdge = Bars.RingEdge(shell) end
@@ -2461,6 +2464,7 @@ local function StackRefresh(entry)
     if segs == 0 then segs = maxv end
     if segs ~= entry.segments then
         entry.segments = segs
+        Bars.EvenFill(entry)
         LayoutDividers(entry.shell, rec, segs)
     end
 end
@@ -2638,6 +2642,103 @@ local function TickUnit(entry)
     local KT = Bars.KINDS[kind]
     if KT and KT.TickUnit then return KT.TickUnit(entry) end
     return nil, false
+end
+
+-- Equal segments: how many equal parts a counted bar's fill is cut into (its
+-- charge slots, dividers or "Every point" marks) and the whole pixels of the
+-- mark or gap between two parts; nil when nothing cuts it into equal parts.
+function Bars.EvenParts(entry)
+    local rec, kind = entry.rec, entry.kind
+    if not rec or kind == "swing" or Bars.RingOn(rec) then return nil end
+    local KT = Bars.KINDS[kind]
+    if KT and KT.TickFractions then return nil end
+    local n, gap = 1, 0
+    if kind == "cooldown" and entry.mode == "stack" then
+        n = math.floor(tonumber(entry.slots) or 1)
+        if n > 1 and R(rec, "segments", "segmentsShow") ~= false then
+            gap = math.max(1, math.floor((R(rec, "segments", "segmentSpacing") or 1) + 0.5))
+        end
+    elseif kind == "stack" and R(rec, "segments", "segmentsShow")
+        and math.floor(tonumber(entry.segments) or 1) > 1 then
+        n = math.floor(tonumber(entry.segments) or 1)
+        gap = math.max(1, math.floor((R(rec, "segments", "segmentSpacing") or 2) + 0.5))
+    elseif R(rec, "ticks", "ticksShow") == true and R(rec, "ticks", "tickMode") == "all"
+        and (kind ~= "resource" or (R(rec, "ticks", "tickThicknessAnchor") or "center") == "center") then
+        local u, integer = TickUnit(entry)
+        u = tonumber(u)
+        if u and integer and u >= 2 and u <= 60 and u == math.floor(u) then
+            n = u
+            gap = math.max(1, math.floor((R(rec, "ticks", "tickThickness") or 2) + 0.5))
+        end
+    end
+    if n < 2 or n > 60 then return nil end
+    return n, gap
+end
+
+-- Where mark i of n starts on a fill of lenPx whole pixels, marks of k pixels
+-- between equal parts (part, mark, part ... part): nil unless the fill holds
+-- the parts exactly, so a fill not trimmed yet keeps the spot placement.
+function Bars.EvenAt(lenPx, n, k, i)
+    local w = (lenPx - (n - 1) * k) / n
+    if w < 1 or w ~= math.floor(w) then return nil end
+    return i * (w + k) - k
+end
+
+-- The whole pixels the fill gives up at its start and its far end so its
+-- length less the gaps divides by the parts: at most parts - 1, split.
+function Bars.EvenTrim(entry, off)
+    local shell, rec = entry.shell, entry.rec
+    if off or not shell then return 0, 0 end
+    -- a bar nothing cuts into equal parts never reads a rect
+    local n, gap = Bars.EvenParts(entry)
+    if not n or Bars.RectHidden(shell) then return 0, 0 end
+    local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
+    local px = Px(shell)
+    local len = ((vertical and shell:GetHeight() or shell:GetWidth()) or 0) - 2 * (entry.fillInset or 0)
+    local room = math.floor(len / px + 0.5) - (n - 1) * gap
+    if room < 2 * n then return 0, 0 end
+    local spare = room % n
+    local a = math.floor(spare / 2)
+    return a * px, (spare - a) * px
+end
+
+-- trim = { start, far end, vertical } in frame units, or nil
+function Bars.AnchorFill(fill, host, inset, trim)
+    local a, b = trim and trim[1] or 0, trim and trim[2] or 0
+    fill:ClearAllPoints()
+    if trim and trim[3] then
+        fill:SetPoint("TOPLEFT", host, "TOPLEFT", inset, -(inset + b))
+        fill:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -inset, inset + a)
+    else
+        fill:SetPoint("TOPLEFT", host, "TOPLEFT", inset + a, -inset)
+        fill:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -(inset + b), inset)
+    end
+end
+
+-- Lays the fill inside its border and padding, trimmed to equal parts. A
+-- changed trim lays the marks again next frame, once the fill has its size.
+-- force re-anchors anyway (a style pass that cleared the points).
+function Bars.PlaceFill(entry, off, force)
+    local a, b = Bars.EvenTrim(entry, off)
+    local vertical = (R(entry.rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
+    local t = entry.fillTrim
+    local same = (a + b == 0 and not t) or (t ~= nil and t[1] == a and t[2] == b and t[3] == vertical)
+    if same and not force then return false end
+    entry.fillTrim = (a + b > 0) and { a, b, vertical } or nil
+    Bars.AnchorFill(entry.shell.fill, entry.shell, entry.fillInset or 0, entry.fillTrim)
+    if not same then
+        NS.Events.Coalesce("adbars_even" .. tostring(entry), function()
+            local fn = entry.shell and entry.shell._adResize
+            if fn then fn() end
+        end)
+    end
+    return not same
+end
+
+-- a count or a size changed: trim again
+function Bars.EvenFill(entry)
+    if entry.fillInset == nil or not entry.shell then return false end
+    return Bars.PlaceFill(entry, entry.pipsOn or Bars.RingOn(entry.rec))
 end
 
 -- Cost icons: each "cost ticks" spell gets its icon at its tick, above, below
@@ -2819,6 +2920,17 @@ local function LayoutTicks(entry)
     local len = vertical and H or W
     local cross = vertical and W or H
     local tickCross = math.max(px, math.floor(cross * hp / px + 0.5) * px)
+    -- marks at i / m that a fill holding m equal parts can carry are laid
+    -- part, mark, part (every part the same width); else each on its spot
+    local evenM = #fracs + 1
+    if markCols or lead ~= ((vertical == rev) and math.floor(tn / 2) or (tn - math.floor(tn / 2))) then
+        evenM = nil
+    else
+        for i, p in ipairs(fracs) do
+            if math.abs(p - i / evenM) > 1e-6 then evenM = nil break end
+        end
+    end
+    local lenPx = math.floor(len / px + 0.5)
     local n = 0
     for _, p in ipairs(fracs) do
         if n >= 100 then break end
@@ -2839,7 +2951,8 @@ local function LayoutTicks(entry)
         t:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 1)
         t:ClearAllPoints()
         -- from the snapped position, measured from the fill origin
-        local pos = (math.floor(len * p / px + 0.5) - lead) * px
+        local ev = evenM and Bars.EvenAt(lenPx, evenM, tn, n)
+        local pos = (ev or (math.floor(len * p / px + 0.5) - lead)) * px
         if vertical then
             t:SetSize(tickCross, thick)
             local y = rev and -pos or pos
@@ -3368,10 +3481,11 @@ local function LayoutPips(entry)
     local gap = math.floor((px * (R(rec, CF.sec, segs and "segGap" or CF.gap) or (segs and 2 or 4))) / px + 0.5) * px
     local sc = R(rec, "size", "scale") or 1
     -- each cell's length along the row: one size; segments split the bar's own
-    -- size (the engine's), a spare whole pixel each to the first cells, so
-    -- every gap is the same
+    -- size (the engine's) into equal cells with equal gaps, the pixels the
+    -- count does not divide left at the two ends
     local along, cross
     local lens = {}
+    local endPad = 0
     if segs then
         local LE = NS.LayoutEngine
         local bw, bh
@@ -3383,7 +3497,8 @@ local function LayoutPips(entry)
         local inner = total - gap * (n - 1)
         local base = math.max(px, math.floor(inner / n / px) * px)
         local spare = math.max(0, math.floor((inner - base * n) / px + 0.5))
-        for i = 1, n do lens[i] = base + ((i <= spare) and px or 0) end
+        for i = 1, n do lens[i] = base end
+        endPad = spare * px
         along = base
     else
         local pw = P(px * (R(rec, CF.sec, CF.w) or 28) * sc)
@@ -3392,7 +3507,7 @@ local function LayoutPips(entry)
         cross = vertical and pw or ph
         for i = 1, n do lens[i] = along end
     end
-    local envAlong = gap * (n - 1)
+    local envAlong = gap * (n - 1) + endPad
     for i = 1, n do envAlong = envAlong + lens[i] end
     -- the size the row gives the bar, for whatever lays out around it (the glows)
     entry.pipsW = vertical and cross or envAlong
@@ -3461,7 +3576,7 @@ local function LayoutPips(entry)
     entry.cellDress = { bgPath = bgPath, bg = { bgC[1], bgC[2], bgC[3], bgA },
         bc = { bc[1], bc[2], bc[3], borderOn and (bc[4] or 1) or 0 }, th = th }
     fill:SetValue(0)
-    local at = 0
+    local at = math.floor(endPad / px / 2 + 0.25) * px
     for i = 1, n do
         local p = EnsurePip(entry, i)
         local cell = lens[i]
@@ -3800,9 +3915,12 @@ end
 
 function ResourceCostFractions(entry, range)
     local items = ResourceCostList(entry, range)
-    if not items then return nil end
     local out = {}
-    for i, it in ipairs(items) do out[i] = it.frac end
+    for i, it in ipairs(items or {}) do out[i] = it.frac end
+    -- item marks (Bars\AD_ItemTicks.lua) ride the same list
+    local IT = Bars.ItemTicks
+    if IT then IT.Fractions(entry, range, out) end
+    if #out == 0 then return nil end
     return out
 end
 
@@ -6051,6 +6169,10 @@ AuraOwnChromeSync = function(entry)
     -- pinned to a nameplate (secret rect): colours still copy, the sizes and
     -- points copied on the last plain pass stand
     local rectOK = not Bars.RectHidden(sh.fill)
+    -- a chain button's mirror takes the fill's equal-parts trim too
+    if rectOK and A ~= sh and A.fill then
+        Bars.AnchorFill(A.fill, A, entry.fillInset or 0, entry.fillTrim)
+    end
     oc.bg:SetTexture(sh.bg:GetTexture())
     oc.bg:SetVertexColor(sh.bg:GetVertexColor())
     -- a ring's background sits on the ring, inside its border (ApplyStyle)
@@ -7035,6 +7157,7 @@ function Bars.EnsureBar(rec, holder)
         e.shell._adResize = function()
             local cur = live[rec.id]
             if not cur then return end
+            Bars.EvenFill(cur)
             if cur.kind == "cooldown" and cur.mode == "stack" then
                 LayoutSlots(cur)
             elseif cur.kind == "stack" then
@@ -7824,7 +7947,12 @@ function PV.Build(rec, holder, screen)
         -- a kind in its own file builds its widgets on the preview entry too
         local KB = Bars.KINDS[e.kind]
         if KB and KB.Build then KB.Build(e) end
-        e.shell._adResize = function() if PV.e == e or PV.se == e then PV.Relayout(e) end end
+        e.shell._adResize = function()
+            if PV.e == e or PV.se == e then
+                Bars.EvenFill(e)
+                PV.Relayout(e)
+            end
+        end
         cache[key] = e
     end
     local newRec = e.rec ~= rec

@@ -37,7 +37,11 @@ local function TemplateList(oldPlan, len)
 end
 
 local WIZARD, LESSER, BRILLIANT, CORTEX = 20750, 20746, 20749, 8423
+local BRILLIANT_MANA = 20748
 local SUPERIOR_SB, DARK_RUNE, MAJOR_MANA = 250936, 20520, 13444
+local FIRE_POWER, DEMONIC_RUNE = 6373, 12662
+local LESSER_MAGEBLOOD = 250340
+local LOBSTER_STEW = 13933
 
 -- template notes as earlier versions wrote them: an untouched one takes the new text
 local OLD_NOTES = {
@@ -45,6 +49,24 @@ local OLD_NOTES = {
     ["+1.1% DPS. Wizard Oil gives 0.5% more and counts too."] = "lwoil",
     ["+1.6% DPS. Lesser Wizard Oil gives 0.5% less."] = "woil",
     ["+0.7% DPS. Two a pull, three on 4 minute bosses. Major Spellblasting counts too."] = "ssb",
+    ["+2.8% DPS on 4 minute bosses, two a pull; nothing on 2 minute ones. Demonic Rune counts too: farm it and make "
+        .. "it the item to get."] = "rune",
+    ["4 minute bosses: two a pull in place of Spellblasting and Dark Runes, the same or more DPS for about half the "
+        .. "gold. Nothing on 2 minute bosses."] = "mmana",
+    ["4 minute bosses: two a pull in place of Spellblasting, the same or more DPS for about half the gold. Nothing on "
+        .. "2 minute bosses."] = "mmana",
+    ["+0.7% DPS, two a pull on 2 minute bosses; on 4 minute ones Major Mana Potions take the potion cooldown. Major "
+        .. "Spellblasting counts too."] = "ssb",
+    ["+6.3% DPS over Major Spellblasting on an Elemental boss; one lasts 5 minutes. Shares the potion cooldown."] =
+        "purge",
+    ["+6.3% DPS over Major Spellblasting on an Elemental boss; one lasts 5 minutes. Stacks with Major Spellblasting "
+        .. "at 2:00 (+0.45%); shares the potion cooldown."] = "purge",
+    ["Mana: pays only past 2 minute fights (+0.9% DPS on 4 minute bosses)."] = "gmb",
+    ["4 minute bosses: two a pull in place of Spellblasting tie Superior Spellblasting with Greater Mageblood. Shares "
+        .. "the potion cooldown. Nothing on 2 minute bosses."] = "mmana",
+    ["+2.8% DPS on 4 minute bosses, two a pull (+0.4% beside two Major Mana on wipe nights); nothing on 2 minute ones. "
+        .. "Demonic Rune counts too: farm it (free); one shared cooldown."] = "rune",
+    ["+1.9% DPS. Baked Salmon is the same and counts too."] = "food",
 }
 
 local function HasAlso(line, id)
@@ -96,6 +118,125 @@ local function Version3(l)
     if runeAt and not C.LineOf(l, MAJOR_MANA) then l.lines[runeAt] = C.TemplateLine("mmana", long) end
 end
 
+-- A template list's line for an item in `by` (item -> template key) becomes that key's item in its own place, keeping
+-- its counts; where the list already has that item, the line goes.
+local function SwapLines(l, by)
+    for i = #l.lines, 1, -1 do
+        local line = l.lines[i]
+        local src = by[line.item] and D.ITEMS[by[line.item]]
+        if src then
+            local has = false
+            for _, x in ipairs(l.lines) do
+                if x.item == src.item then has = true end
+            end
+            if has then
+                table.remove(l.lines, i)
+            else
+                line.item, line.name, line.note, line.price, line.get = src.item, src.name, src.note, src.price, src.get
+                line.also = nil
+                if src.also then
+                    line.also = {}
+                    for j, id in ipairs(src.also) do line.also[j] = id end
+                end
+            end
+        end
+    end
+end
+-- Version 4: Brilliant Wizard Oil and Brilliant Mana Oil are not in the game yet (their formula needs Zandalar
+-- reputation, which only Zul'Gurub gives): the oil a player can get stands in. The better oil stays in the also lists.
+local STAND_IN = { [BRILLIANT] = "woil", [BRILLIANT_MANA] = "20747" }
+local function Version4(l)
+    if l.from then SwapLines(l, STAND_IN) end
+end
+
+-- Version 5: on the wipe nights the Dark Rune back beside the Major Mana (Demonic Runes are farmed, so it costs
+-- nothing). A list that already has one keeps its own.
+local function Has(l, id)
+    for _, x in ipairs(l.lines) do
+        if x.item == id then return true end
+    end
+    return false
+end
+local function After(l, id)
+    for i, line in ipairs(l.lines) do
+        if line.item == id then return i + 1 end
+    end
+    return #l.lines + 1
+end
+local function Version5(l)
+    local from = l.from or ""
+    if not from:find("^ele%-") then return end
+    local long = from:find("%-4$") ~= nil
+    local wipe = from:find("^ele%-wipeflask%-") or from:find("^ele%-noflask%-")
+    if wipe and not Has(l, DARK_RUNE) and not Has(l, DEMONIC_RUNE) then
+        table.insert(l.lines, After(l, MAJOR_MANA), C.TemplateLine("rune", long))
+    end
+end
+
+-- Version 6: the wipe nights take Wizard Oil for Lesser Wizard Oil. An oil stays on through wipes, so a wipe night
+-- uses as many as a kill night, and Lesser loses 0.5% to save about 5 gold a night.
+local function Version6(l)
+    local from = l.from or ""
+    if from:find("^ele%-wipeflask%-") or from:find("^ele%-noflask%-") then SwapLines(l, { [LESSER] = "woil" }) end
+end
+
+-- Version 7: the wipe nights drink a damage potion every pull: Greater Mageblood for Lesser, no Major Mana, Superior
+-- Spellblasting at its own counts again. A potion line the player changed keeps its counts.
+local function Version7(l)
+    local from = l.from or ""
+    if not (from:find("^ele%-wipeflask%-") or from:find("^ele%-noflask%-")) then return end
+    local long = from:find("%-4$") ~= nil
+    SwapLines(l, { [LESSER_MAGEBLOOD] = "gmb" })
+    for i = #l.lines, 1, -1 do
+        local line = l.lines[i]
+        if line.item == MAJOR_MANA and line.rule == "pull" and line.n == (long and 2 or 0) then
+            table.remove(l.lines, i)
+        elseif line.item == SUPERIOR_SB and line.rule == "pull" and line.n == (long and 0 or 2) then
+            line.n = long and 3 or 2
+        end
+    end
+end
+
+-- Version 8: Elixir of Fire Power leaves the Elemental lists (worth too little there); the casters' wipe nights take
+-- Wizard Oil for Lesser Wizard Oil, since an oil stays on through wipes.
+local CASTER_WIPES = {
+    ["druid-balance-balance-wipe-night"] = true, ["mage-fire-fire-wipe-night"] = true,
+    ["mage-arcane-arcane-wipe-night"] = true, ["mage-frost-frost-wipe-night"] = true,
+    ["priest-shadow-shadow-wipe-night"] = true, ["warlock-affliction-affliction-wipe-night"] = true,
+    ["warlock-demonology-demo-wipe-night"] = true, ["warlock-destruction-destro-wipe-night"] = true,
+}
+local function Version8(l)
+    local from = l.from or ""
+    if from:find("^ele%-") then
+        for i = #l.lines, 1, -1 do
+            if l.lines[i].item == FIRE_POWER then table.remove(l.lines, i) end
+        end
+    elseif CASTER_WIPES[from:match("^(.-)%-[24]$") or ""] then
+        SwapLines(l, { [LESSER] = "20750" })
+    end
+end
+
+-- Version 9: the Elemental bosses list drinks Major Spellblasting at 2:00, once the potion cooldown is back: its buff
+-- stacks with Purging's. It goes after the Purging line, at the template's count.
+local PURGING, MAJOR_SB = 250954, 250937
+local function Version9(l)
+    local from = l.from or ""
+    if not from:find("^ele%-elebosses%-") or Has(l, MAJOR_SB) then return end
+    local line = C.TemplateLineOf(from, "msb")
+    if line then table.insert(l.lines, After(l, PURGING), line) end
+end
+
+-- Version 11: Well Fed stays through death, so the Elemental food line no longer adds a meal for each death. A line
+-- the player changed keeps its own rule.
+local function Version11(l)
+    if not (l.from or ""):find("^ele%-") then return end
+    for _, line in ipairs(l.lines) do
+        if line.item == LOBSTER_STEW and line.rule == "time" and line.mins == 15 and line.death == true then
+            line.death = false
+        end
+    end
+end
+
 -- Lists made from a template take each data change since they were made (db.tv). A line the player already changed
 -- is left as it is; an untouched template note takes the new text.
 local function PatchTemplates(db)
@@ -104,6 +245,13 @@ local function PatchTemplates(db)
     for _, l in ipairs(C.Lists()) do
         if tv < 2 then Version2(l) end
         if tv < 3 then Version3(l) end
+        if tv < 4 then Version4(l) end
+        if tv < 5 then Version5(l) end
+        if tv < 6 then Version6(l) end
+        if tv < 7 then Version7(l) end
+        if tv < 8 then Version8(l) end
+        if tv < 9 then Version9(l) end
+        if tv < 11 then Version11(l) end
         if l.from then
             for _, line in ipairs(l.lines) do
                 local key = OLD_NOTES[line.note or ""]

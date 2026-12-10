@@ -14,6 +14,34 @@ S.NAME = "Buy Consumes"
 local TU = {}
 NS.TableUI = TU
 
+-- The standalone wears a look file's tokens (NS.Look: the game window, or Parchment); a bundled copy keeps the theme's
+-- look. Words on our pages by role come from the tokens, which read on that look's page; a look's palette may give
+-- the theme's own roles one colour. The game's tooltip stays dark, so its lines keep the theme's own colours.
+-- Read once the look is settled: the player's own pick (the Arc look or the game window) is known only after the
+-- addon's saves load, and NS.OnLook runs this again then.
+local Look = NS.Look or {}
+local CLASSIC = AT.PALETTES and AT.PALETTES.classic and AT.PALETTES.classic.col
+local function Classic(k) return (CLASSIC and CLASSIC[k] and AT.RGB(CLASSIC[k])) or COL[k] end
+local function ReadLook()
+    if Look.go ~= nil then
+        TU.ROLE = { go = Look.go, bad = Look.bad, info = Look.info, hover = COL.sel,
+            tags = Look.tags }
+        TU.TIP = { arc = Classic("arc"), ink = Classic("ink"), dim = Classic("dim"), bad = Classic("dangerEdge") }
+    else
+        TU.ROLE = { go = COL.goEdge, bad = COL.dangerEdge, info = COL.arc, hover = COL.btnHover }
+        TU.TIP = { arc = COL.arc, ink = COL.ink, dim = COL.dim, bad = COL.dangerEdge }
+    end
+end
+if NS.OnLook then NS.OnLook(ReadLook) else ReadLook() end
+
+-- a tag's colour in this look
+function TU.TagInk(tag) return (TU.ROLE.tags and TU.ROLE.tags[tag.key]) or tag.color end
+
+-- an item's name colour in this look: the window's quality colours, which carry the paper's shades there
+function TU.NameColor(line)
+    return NS.W.QualityColor(C.Quality(line)) or COL.ink
+end
+
 -- An item row's line and a tag's heading are the window's own (`W.RowLine`, `W.MakeHead`), so every table draws
 -- them alike; the window's box snaps each row's `sep` to whole physical pixels after every layout and scroll. A
 -- heading here fills its whole row.
@@ -28,7 +56,7 @@ function TU.HeadParts(row)
 end
 
 function TU.PaintHead(row, tag, count)
-    NS.W.SetHead(row.head, { label = tag.name, count = count, color = tag.color })
+    NS.W.SetHead(row.head, { label = tag.name, count = count, color = TU.TagInk(tag) })
 end
 
 -- The chips that show one tag or every line: "All 9", "Damage 6", ... One choice for the character, shared by the
@@ -80,7 +108,7 @@ function TU.ChipRow(pg, o)
             b.fs:SetText(("%s %d"):format(t and t.name or "All", n[b.key] or 0))
             b:SetWidth(TextW(b.fs, 11) + 2 * o.pad)
             local on = cur == b.key
-            local c = t and t.color or COL.arc
+            local c = t and TU.TagInk(t) or COL.arc
             if on then
                 b:SetBackdropColor(c[1], c[2], c[3], 0.2)
                 b:SetBackdropBorderColor(c[1], c[2], c[3], 1)
@@ -269,15 +297,16 @@ end
 
 local function TipLines(e)
     local out = {}
-    if #e.forWhat > 0 then out[#out + 1] = { "For " .. table.concat(e.forWhat, ", ") .. ".", COL.arc } end
+    local tip = TU.TIP
+    if #e.forWhat > 0 then out[#out + 1] = { "For " .. table.concat(e.forWhat, ", ") .. ".", tip.arc } end
     if e.overCap then
         out[#out + 1] = { ("%s each is over your cap of %s: Buy next skips it."):format(C.Gold(e.price), C.Gold(e.cap)),
-            COL.dangerEdge }
+            tip.bad }
     elseif e.price then
         out[#out + 1] = { ("%s each, %s."):format(C.Gold(e.price), e.live and "auction house now" or D.PRICE_FROM),
-            COL.ink }
+            tip.ink }
     end
-    out[#out + 1] = { "Click to search it, with the count in the buy box.", COL.dim }
+    out[#out + 1] = { "Click to search it, with the count in the buy box.", tip.dim }
     return out
 end
 
@@ -292,7 +321,7 @@ local function MakeRow(sub, i)
     local hl = row:CreateTexture(nil, "BACKGROUND", nil, 1)
     hl:SetTexture(AT.WHITE)
     hl:SetAllPoints()
-    hl:SetVertexColor(COL.btnHover[1], COL.btnHover[2], COL.btnHover[3], 0.6)
+    hl:SetVertexColor(TU.ROLE.hover[1], TU.ROLE.hover[2], TU.ROLE.hover[3], 0.6)
     hl:Hide()
     row.icon = W.MakeIcon(row, 20)
     row.icon:SetPoint("LEFT", COLS.icon, 0)
@@ -325,14 +354,14 @@ local function MakeRow(sub, i)
         local line = { item = e.item }
         W.SetIcon(row.icon, C.Icon(line))
         row.name:SetText(e.name)
-        W.Paint(row.name, W.QualityColor(C.Quality(line)) or COL.ink)
+        W.Paint(row.name, TU.NameColor(line))
         row.forWhat:SetText(table.concat(e.forWhat, ", "))
         W.Paint(row.forWhat, COL.dim)
         row.n:SetText(tostring(e.n))
         row.each:SetText(e.price and C.Gold(e.price) or "-")
-        W.Paint(row.each, (e.overCap and COL.dangerEdge) or (e.live and COL.ink) or COL.dim)
+        W.Paint(row.each, (e.overCap and TU.ROLE.bad) or (e.live and COL.ink) or COL.dim)
         row.cap:SetText(e.cap and C.Gold(e.cap) or "-")
-        W.Paint(row.cap, e.overCap and COL.dangerEdge or COL.dim)
+        W.Paint(row.cap, e.overCap and TU.ROLE.bad or COL.dim)
         row.total:SetText(e.price and C.Gold(e.price * e.n) or "-")
         sel:SetShown(e.item == st.cur)
     end
@@ -398,7 +427,7 @@ local function BuildView(ah)
         end
         if n == 0 then
             sum.fs:SetText("Nothing to buy for tonight.")
-            W.Paint(sum.fs, COL.goEdge)
+            W.Paint(sum.fs, TU.ROLE.go)
             return
         end
         local t = ("%d to buy, %s"):format(n, C.Gold(gold))

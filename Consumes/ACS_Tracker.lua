@@ -9,6 +9,64 @@ local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local T = {}
 NS.Tracker = T
 
+-- The standalone may wear a look of its own (a look file after the theme sets NS.Look); a copy bundled under another
+-- folder keeps the theme's. The box reads the look's tokens only, never its name: Look.box dresses it, and a token left
+-- nil is a piece not drawn (no header band, no rules). Every colour below is chosen here, once the look is settled: the
+-- player's own pick is known only after the saves load, and may take the look back to the theme's.
+local Look = NS.Look or {}
+local BOX, DRESSED
+local INK = {}
+T.INK = INK
+local function Hex(h) return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255,
+    tonumber(h:sub(5, 6), 16) / 255 } end
+local function Light(c) return c ~= nil and (0.2126 * c[1] + 0.7152 * c[2] + 0.0722 * c[3]) > 0.5 end
+local function SameC(a, b)
+    return math.abs(a[1] - b[1]) < 0.01 and math.abs(a[2] - b[2]) < 0.01 and math.abs(a[3] - b[3]) < 0.01
+end
+local function ReadLook()
+    BOX = Look.box
+    DRESSED = BOX ~= nil
+    local v
+    if DRESSED then
+        -- the look's box: its fill and edge (each with its alpha, the edge its width or art), its header band and line,
+        -- its inks, rules, done rows, words' drop shadow; On / Off, tags and quality from the look's roles. A box whose
+        -- page you cannot see through casts a soft shadow, unless the look says.
+        local opaque = (BOX.bgAlpha or 1) >= 1
+        -- under the mouse the X and the fold arrow take the look's accent, or the box's ink when that accent is the
+        -- heading's own colour: a hover must show
+        local headInk = BOX.headInk or COL.ink
+        local hot = Look.titleAccent
+        if not hot or SameC(hot, headInk) then hot = BOX.ink or COL.ink end
+        v = {
+            bg = BOX.bg or COL.bg, bgAlpha = BOX.bgAlpha or 1,
+            edge = BOX.edge or COL.line2, edgeAlpha = BOX.edgeAlpha or 1,
+            edgeW = BOX.edgeW or 1, edgeArt = BOX.edgeArt, edgeSize = BOX.edgeSize,
+            head = BOX.head, headEdge = BOX.headEdge, headInk = headInk,
+            headDim = BOX.dim or Look.titleDim or COL.dim, headHot = hot,
+            name = BOX.ink or COL.ink, ink = BOX.ink or COL.ink, dim = BOX.dim or COL.dim, tick = BOX.tick or COL.arc,
+            rowRule = BOX.rowRule, done = BOX.doneAlpha, shadow = BOX.shadow == true,
+            boxShadow = (BOX.boxShadow == nil and opaque) or BOX.boxShadow == true,
+            on = Look.go or COL.arc, off = Look.bad or COL.dangerInk, faint = BOX.dim or COL.dim,
+            edgeOff = Look.bad or COL.danger, overArt = Light(BOX.ink) and BOX.ink or Hex("FFF3D6"),
+            tags = Look.tags, quality = Look.quality,
+        }
+    else
+        v = {
+            bg = COL.bg, bgAlpha = 1, edge = COL.line2, head = COL.panel, headInk = COL.ink, headDim = COL.dim,
+            headHot = COL.ink, ink = COL.ink, dim = COL.dim, tick = COL.arc,
+            on = COL.arc, off = COL.dangerInk, faint = COL.faint, edgeOff = COL.danger, overArt = COL.ink,
+        }
+    end
+    -- the same table every time: whatever holds it sees the look now in force
+    for k in pairs(INK) do INK[k] = nil end
+    for k, c in pairs(v) do INK[k] = c end
+end
+if NS.OnLook then NS.OnLook(ReadLook) else ReadLook() end
+-- a tag's colour in this look
+local function TagInk(tag)
+    return (INK.tags and INK.tags[tag.key]) or tag.color
+end
+
 -- Lengths in box units; every one becomes whole physical pixels at the box's own scale.
 local L = {
     minW = 170, maxW = 360,
@@ -31,7 +89,8 @@ T.L = L
 
 local DIM = 0.4
 local CHECK_ATLAS = "checkmark-minimal"
-local DEFAULTS = { show = "off", lock = false, scale = 1, done = "dim", collapsed = false, look = "full", use = false,
+-- use: only the Raid night box has Click to use; it starts on, and turning it off saves false
+local DEFAULTS = { show = "off", lock = false, scale = 1, done = "dim", collapsed = false, look = "full", use = true,
     layout = "list", dir = "down", per = 0 }
 -- the weapon slots an oil goes on: a click the main hand, a right-click the off hand
 local MAIN_HAND, OFF_HAND = 16, 17
@@ -298,16 +357,16 @@ end
 -- the buff column's words: On, the minutes left once short, Off; blank while it cannot be told
 T.SHORT = 300
 local function BuffText(st, left)
-    if st == "on" and left and left <= T.SHORT then return ("%dm"):format(ceil(left / 60)), COL.ink end
-    if st == "on" then return "On", COL.arc end
-    if st == "off" then return "Off", COL.dangerInk end
-    return "", COL.dim
+    if st == "on" and left and left <= T.SHORT then return ("%dm"):format(ceil(left / 60)), INK.ink end
+    if st == "on" then return "On", INK.on end
+    if st == "off" then return "Off", INK.off end
+    return "", INK.dim
 end
 
 -- on an icon only the minutes once short: Off is its red edge, On with time to spare needs no word
 local function IconBuff(st, left)
-    if st == "on" and left and left <= T.SHORT then return ("%dm"):format(ceil(left / 60)), COL.ink end
-    return "", COL.dim
+    if st == "on" and left and left <= T.SHORT then return ("%dm"):format(ceil(left / 60)), INK.ink end
+    return "", INK.dim
 end
 
 -- ── pixels ──────────────────────────────────────────────────────────────────
@@ -334,11 +393,17 @@ local function NewText(parent, size)
     return fs
 end
 
+local function Shade(fs, px)
+    if not INK.shadow then return end
+    fs:SetShadowColor(0, 0, 0, 0.95)
+    fs:SetShadowOffset(px, -px)
+end
+
 local function NewCheck(parent)
     local t = parent:CreateTexture(nil, "OVERLAY")
     t:SetAtlas(CHECK_ATLAS)
     t:SetDesaturated(true)
-    t:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
+    t:SetVertexColor(INK.tick[1], INK.tick[2], INK.tick[3], 1)
     t:Hide()
     return t
 end
@@ -451,26 +516,6 @@ local function UsePostClick(self, _, down)
     end
 end
 
--- The game's item button over a row, out of combat only. Mouse clicks act on the release whatever the
--- "cast on key down" setting says, so both halves are registered and useOnKeyDown is off.
-local function UseButton(b)
-    if b.use then return b.use end
-    local u = CreateFrame("Button", nil, b, "SecureActionButtonTemplate")
-    u.row = b
-    u:RegisterForClicks("AnyUp", "AnyDown")
-    u:SetAttribute("useOnKeyDown", false)
-    -- a shift-click uses nothing: it is ours (the empty value is the game's no-op)
-    u:SetAttribute("shift-type*", "")
-    u:SetScript("PostClick", UsePostClick)
-    u:RegisterForDrag("LeftButton")
-    u:SetScript("OnDragStart", CellDragStart)
-    u:SetScript("OnDragStop", CellDragStop)
-    u:HookScript("OnEnter", RowEnter)
-    u:HookScript("OnLeave", function() GameTooltip:Hide() end)
-    b.use = u
-    return u
-end
-
 -- the item a row's button uses, and the weapon slots for an oil; nothing in the bags: the button does nothing
 local function SetUse(u, line)
     local id = UseItem(line)
@@ -487,6 +532,45 @@ local function SetUse(u, line)
     end
     u:SetAttribute("target-slot1", weapon and MAIN_HAND or nil)
     u:SetAttribute("target-slot2", weapon and OFF_HAND or nil)
+end
+
+-- Out of combat a click takes what the bags hold at that moment, whatever the last setup read; the game reads the
+-- attributes after this. In a fight the setup from the pull stands.
+local function UsePreClick(self)
+    local r = self.row and self.row.r
+    if r and not Locked() then SetUse(self, r.line) end
+end
+
+-- The game's item button over a row, out of combat only. Mouse clicks act on the release whatever the
+-- "cast on key down" setting says, so both halves are registered and useOnKeyDown is off.
+local function UseButton(b)
+    if b.use then return b.use end
+    local u = CreateFrame("Button", nil, b, "SecureActionButtonTemplate")
+    u.row = b
+    u:RegisterForClicks("AnyUp", "AnyDown")
+    u:SetAttribute("useOnKeyDown", false)
+    -- a shift-click uses nothing: it is ours (the empty value is the game's no-op)
+    u:SetAttribute("shift-type*", "")
+    u:SetScript("PreClick", UsePreClick)
+    u:SetScript("PostClick", UsePostClick)
+    u:RegisterForDrag("LeftButton")
+    u:SetScript("OnDragStart", CellDragStart)
+    u:SetScript("OnDragStop", CellDragStop)
+    u:HookScript("OnEnter", RowEnter)
+    u:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    b.use = u
+    return u
+end
+
+-- A row that should use its item but holds no button for it, whatever left it so: the box is set up again as the
+-- mouse comes onto the row (in a fight the layout itself waits), so the click that follows uses the item.
+local function RowEnterRepair(self)
+    local X = self.X
+    if WantsUse(X) and self.kind == "item" and self.r
+        and not (self.use and self.use:GetParent() == self and self.use:IsShown()) then
+        T.Layout(X)
+    end
+    RowEnter(self)
 end
 
 local function RowClick(self)
@@ -526,9 +610,16 @@ local function NewRow(X)
     b.hname:Hide()
     b.hcount = NewText(b, 10)
     b.hcount:SetJustifyH("LEFT")
-    b.hcount:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+    b.hcount:SetTextColor(INK.faint[1], INK.faint[2], INK.faint[3])
+    -- a rule under each line when the look has one, one physical pixel at the row's bottom
+    if INK.rowRule then
+        b.rule = b:CreateTexture(nil, "BORDER")
+        b.rule:SetTexture(AT.WHITE)
+        b.rule:SetVertexColor(INK.rowRule[1], INK.rowRule[2], INK.rowRule[3], 1)
+        b.rule:Hide()
+    end
     b.hcount:Hide()
-    b:SetScript("OnEnter", RowEnter)
+    b:SetScript("OnEnter", RowEnterRepair)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:SetScript("OnClick", RowClick)
     b:SetScript("OnDragStart", CellDragStart)
@@ -561,7 +652,7 @@ end
 local CLOSE_TIP = "Hides this box. It comes back when its show-when conditions next turn on, or with Show on the "
     .. "Tracker tab."
 local function CloseEnter(x)
-    x:Paint(COL.ink)
+    x:Paint(INK.headHot)
     GameTooltip:SetOwner(x, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Hide", 1, 1, 1)
     GameTooltip:AddLine(CLOSE_TIP, 0.75, 0.82, 0.92, true)
@@ -569,7 +660,7 @@ local function CloseEnter(x)
 end
 
 local function CloseLeave(x)
-    x:Paint(COL.chev)
+    x:Paint(DRESSED and INK.headInk or COL.chev)
     GameTooltip:Hide()
 end
 
@@ -580,23 +671,72 @@ local function Build(X)
     box:SetMovable(true)
     box:SetSize(L.minW, L.hdrH)
     box:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, 0)
-    AT.Skin(box, COL.bg, COL.line2)
+    AT.Skin(box, INK.bg, INK.edge)
+    box:SetBackdropColor(INK.bg[1], INK.bg[2], INK.bg[3], INK.bgAlpha)
     box:Hide()
     X.frame = box
+    -- A dressed look's edge sits on a rim over the rows, so its width moves nothing: the rows keep the theme's inset in
+    -- every look. Flat lines, or the look's edge art; the rim takes no clicks.
+    if DRESSED then
+        local rim = CreateFrame("Frame", nil, box, INK.edgeArt and "BackdropTemplate" or nil)
+        rim:SetAllPoints()
+        rim:SetFrameLevel(box:GetFrameLevel() + 20)
+        rim:EnableMouse(false)
+        if INK.edgeArt then
+            rim:SetBackdrop({ edgeFile = INK.edgeArt, edgeSize = INK.edgeSize or 12 })
+            rim:SetBackdropBorderColor(INK.edge[1], INK.edge[2], INK.edge[3], INK.edgeAlpha)
+        else
+            rim.edges = {}
+            for _, k in ipairs({ "top", "bottom", "left", "right" }) do
+                local t = rim:CreateTexture(nil, "BORDER")
+                t:SetTexture(AT.WHITE)
+                t:SetVertexColor(INK.edge[1], INK.edge[2], INK.edge[3], INK.edgeAlpha)
+                rim.edges[k] = t
+            end
+            local e = rim.edges
+            e.top:SetPoint("TOPLEFT"); e.top:SetPoint("TOPRIGHT")
+            e.bottom:SetPoint("BOTTOMLEFT"); e.bottom:SetPoint("BOTTOMRIGHT")
+            e.left:SetPoint("TOPLEFT"); e.left:SetPoint("BOTTOMLEFT")
+            e.right:SetPoint("TOPRIGHT"); e.right:SetPoint("BOTTOMRIGHT")
+        end
+        X.rim = rim
+    end
+    -- a soft shadow under a box you cannot see through, a few layers fading out (drawn below its page)
+    if DRESSED and INK.boxShadow then
+        X.shadow = {}
+        for i, a in ipairs({ 0.10, 0.07, 0.05, 0.03, 0.02 }) do
+            local t = box:CreateTexture(nil, "BACKGROUND", nil, -8)
+            t:SetTexture(AT.WHITE)
+            t:SetVertexColor(0, 0, 0, a)
+            X.shadow[i] = t
+        end
+    end
 
     local header = CreateFrame("Button", nil, box)
     header:RegisterForClicks("LeftButtonUp")
     header:RegisterForDrag("LeftButton")
     header.fill = header:CreateTexture(nil, "BACKGROUND")
     header.fill:SetTexture(AT.WHITE)
-    header.fill:SetVertexColor(COL.panel[1], COL.panel[2], COL.panel[3], 1)
+    if INK.head then
+        header.fill:SetVertexColor(INK.head[1], INK.head[2], INK.head[3], 1)
+    else
+        -- no band: the title, the fold arrow and the X sit on the box's own fill
+        header.fill:Hide()
+    end
     header.fill:SetAllPoints()
+    -- a dressed header band may close on a line of its own
+    if INK.headEdge then
+        header.rule = header:CreateTexture(nil, "BORDER")
+        header.rule:SetTexture(AT.WHITE)
+        header.rule:SetVertexColor(INK.headEdge[1], INK.headEdge[2], INK.headEdge[3], 1)
+    end
     header.name = NewText(header, 12)
     header.name:SetJustifyH("LEFT")
-    header.name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+    header.name:SetTextColor(INK.headInk[1], INK.headInk[2], INK.headInk[3])
     header.count = NewText(header, 12)
     header.count:SetJustifyH("RIGHT")
     header.check = NewCheck(header)
+    if DRESSED then header.check:SetVertexColor(INK.headInk[1], INK.headInk[2], INK.headInk[3], 1) end
     header:SetScript("OnClick", function()
         if JustDragged(X) then return end
         Open(X.tab)
@@ -615,8 +755,10 @@ local function Build(X)
         if Frozen(X) then return end
         SetOpt(X, "collapsed", not Opt(X, "collapsed"))
     end)
-    cb:SetScript("OnEnter", function() cb.arrow:SetColor(COL.ink) end)
-    cb:SetScript("OnLeave", function() cb.arrow:SetColor(COL.chev) end)
+    local chev = DRESSED and INK.headInk or COL.chev
+    cb.arrow:SetColor(chev)
+    cb:SetScript("OnEnter", function() cb.arrow:SetColor(INK.headHot) end)
+    cb:SetScript("OnLeave", function() cb.arrow:SetColor(chev) end)
     header.collapse = cb
 
     -- the X, its two strokes crossed like the chevron's
@@ -634,7 +776,7 @@ local function Build(X)
     function x:Paint(c)
         for _, t in ipairs(self.strokes) do t:SetVertexColor(c[1], c[2], c[3], 1) end
     end
-    x:Paint(COL.chev)
+    x:Paint(DRESSED and INK.headInk or COL.chev)
     x:SetScript("OnClick", function() Dismiss(X) end)
     x:SetScript("OnEnter", CloseEnter)
     x:SetScript("OnLeave", CloseLeave)
@@ -722,6 +864,11 @@ local function Digits(n) return ("8"):rep(#tostring(n)) end
 
 local function QualityColor(line)
     local q = NS.Core.Quality(line)
+    -- a look with quality colours of its own (common reads as the box's ink), as the window draws them
+    if INK.quality then
+        local c = (q and INK.quality[q]) or INK.name
+        return c[1], c[2], c[3]
+    end
     local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     if type(c) == "table" and type(c.r) == "number" then return c.r, c.g, c.b end
     return COL.ink[1], COL.ink[2], COL.ink[3]
@@ -810,7 +957,7 @@ local function PaintRow(X, b, r, fade)
     b.name:SetText(NS.Core.Name(r.line))
     b.name:SetTextColor(QualityColor(r.line))
     -- an icon whose buff is not on you wears a red edge
-    local ec = st == "off" and COL.danger or COL.line2
+    local ec = st == "off" and INK.edgeOff or COL.line2
     b.edge:SetVertexColor(ec[1], ec[2], ec[3], 1)
     if b.buff:IsShown() then
         local t, c
@@ -819,10 +966,12 @@ local function PaintRow(X, b, r, fade)
         b.buff:SetTextColor(c[1], c[2], c[3])
     end
     b.count:SetText(("%d/%d"):format(have, r.need))
-    local c = unsure and COL.faint or (checked and COL.dim or COL.ink)
+    local c = unsure and INK.faint or (checked and INK.dim or INK.ink)
+    -- over an item's picture (the Icons look) a dressed count wears a light ink
+    if DRESSED and b._mode == "icons" then c = INK.overArt end
     b.count:SetTextColor(c[1], c[2], c[3])
     b.check:SetShown(checked)
-    b:SetAlpha((rowDone and fade) and DIM or 1)
+    b:SetAlpha((rowDone and fade) and (INK.done or DIM) or 1)
     if st == "on" and left then
         return left > T.SHORT and (left - T.SHORT) or (left - (ceil(left / 60) - 1) * 60)
     end
@@ -835,7 +984,8 @@ local function PaintHeader(X, list, sum)
     local got = X.kind == "stock" and sum.covered or sum.inBags
     header.count:SetText(("%d/%d"):format(got, sum.total))
     local done = sum.total > 0 and got == sum.total
-    local cc = done and COL.arc or COL.dim
+    local cc
+    if DRESSED then cc = done and INK.headInk or INK.headDim else cc = done and COL.arc or COL.dim end
     header.count:SetTextColor(cc[1], cc[2], cc[3])
     header.check:SetShown(done)
 end
@@ -944,7 +1094,8 @@ function T.Layout(X)
     -- icons have no title strip to hang the tag's line under: their headings name it
     if icons and shown[1] and shown[1].kind == "tagline" then table.remove(shown, 1) end
 
-    -- the box's own hairline: one pixel where a unit is whole pixels, else two
+    -- the box's own hairline: one pixel where a unit is whole pixels, else two; on paper the board's leather edge in
+    -- whole physical pixels
     local B = (math.abs(f - floor(f + 0.5)) < 0.01) and 1 or 2
     local pad, gap, edge = P(L.pad, f), P(L.gap, f), P(L.edge, f)
     local Hh, Rh, G = P(L.hdrH, f), P(L.rowH, f), P(L.rowGap, f)
@@ -1059,8 +1210,19 @@ function T.Layout(X)
     local e = box._atEdges
     e.top:SetHeight(B * px); e.bottom:SetHeight(B * px)
     e.left:SetWidth(B * px); e.right:SetWidth(B * px)
-    for _, t in pairs(e) do t:SetShown(not icons) end
+    for _, t in pairs(e) do t:SetShown(not icons and not DRESSED) end
+    if X.rim then
+        X.rim:SetShown(not icons)
+        local re = X.rim.edges
+        if re then
+            local E = P(INK.edgeW, f) * px
+            re.top:SetHeight(E); re.bottom:SetHeight(E)
+            re.left:SetWidth(E); re.right:SetWidth(E)
+        end
+    end
     header:SetShown(not icons)
+    Shade(header.name, px)
+    Shade(header.count, px)
 
     if not icons then
         local inner = W - 2 * B
@@ -1081,6 +1243,22 @@ function T.Layout(X)
         header.check:ClearAllPoints()
         header.check:SetPoint("TOPRIGHT", header, "TOPRIGHT", -(pad + xw) * px, -floor((Hh - K) / 2) * px)
         header.check:SetSize(K * px, K * px)
+        if header.rule then
+            header.rule:ClearAllPoints()
+            header.rule:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
+            header.rule:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 0)
+            header.rule:SetHeight(px)
+        end
+    end
+    -- the shadow: the box's rect a little lower, each layer a little wider, in whole pixels
+    if X.shadow then
+        for i, t in ipairs(X.shadow) do
+            local sp, dy = 2 * i, 4
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", box, "TOPLEFT", -sp * px, (sp - dy) * px)
+            t:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", sp * px, (-dy - sp) * px)
+            t:SetShown(not icons)
+        end
     end
     local close = X.close
     close:ClearAllPoints()
@@ -1091,6 +1269,10 @@ function T.Layout(X)
     end
     close:SetSize(Cb * px, Cb * px)
     close:Show()
+    -- above the title strip (a button across the whole strip) and the rim, never level with them: the client picks
+    -- either of two frames on one level, so the X would lose clicks to the strip; the secure closer above the X
+    close:SetFrameLevel((X.rim or header):GetFrameLevel() + 2)
+    if X.sclose and X.sclose:GetParent() == box then X.sclose:SetFrameLevel(close:GetFrameLevel() + 2) end
     PaintHeader(X, list, sum)
 
     rowsHost:ClearAllPoints()
@@ -1135,9 +1317,17 @@ function T.Layout(X)
         b.buff:Hide()
         b.hname:Hide()
         b.hcount:Hide()
+        for _, fs in ipairs({ b.name, b.count, b.buff, b.hname, b.hcount }) do Shade(fs, px) end
+        if b.rule then
+            b.rule:ClearAllPoints()
+            b.rule:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+            b.rule:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+            b.rule:SetHeight(px)
+            b.rule:SetShown(s.kind == "item" and not icons)
+        end
         b.edge:SetShown(icons and s.kind ~= "head" and s.kind ~= "tagline")
         if s.kind == "head" or s.kind == "tagline" then
-            local c = s.tag.color
+            local c = TagInk(s.tag)
             b.icon:Hide()
             b.name:Hide()
             b.count:Hide()
@@ -1205,7 +1395,7 @@ function T.Layout(X)
             b.name:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -inset * px, 0)
             -- an icon's "more" note is its number only
             b.name:SetText(icons and s.kind == "more" and s.text:match("^%+%d+") or s.text)
-            b.name:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+            b.name:SetTextColor(INK.dim[1], INK.dim[2], INK.dim[3])
             b.name:Show()
             b:SetAlpha(1)
         end
@@ -1278,7 +1468,7 @@ local function BuildIcon(X)
     q:SetMovable(true)
     q:SetSize(L.quiet, L.quiet)
     q:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, 0)
-    AT.Skin(q, COL.bg, COL.line2)
+    AT.Skin(q, INK.bg, INK.edge)
     q:RegisterForClicks("LeftButtonUp")
     q:RegisterForDrag("LeftButton")
     q.art = q:CreateTexture(nil, "ARTWORK")
@@ -1287,7 +1477,7 @@ local function BuildIcon(X)
     q.count:SetFont(AT.FONT, 12, "OUTLINE")
     q.count:SetJustifyH("RIGHT")
     q.count:SetJustifyV("BOTTOM")
-    q.count:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+    q.count:SetTextColor(INK.overArt[1], INK.overArt[2], INK.overArt[3])
     q:SetScript("OnClick", function()
         if X.dragging or X.dragEnd == GetTime() then return end
         Open(X.tab)

@@ -6,6 +6,57 @@ local AT = NS.AT
 local D, C = NS.Data, NS.Core
 local COL, LAY = AT.COL, AT.LAY
 
+-- The standalone's look (a look file: ACS_GameLook.lua or ACS_Parchment.lua) sets tokens in NS.Look; a token it
+-- leaves out is the theme's own colour table, so a copy bundled under another folder draws exactly as before.
+local Look = NS.Look or {}
+local ARC_WARN = { 0.910, 0.690, 0.294 }
+-- GO: what you have; BAD: what is missing or to buy; INFO: what comes from the bank, the night's amounts. BOX_BG,
+-- BOX_EDGE and RULE: a list's box and its row rules; MARK_EDGE: a mark's edge when the game's data proves it;
+-- ROW_ART: the art of a row under the mouse, a row picked and the stripe every other row (else HOVER, a fill).
+-- DARK: on a light page, the Arc colour of each role for words on the game's dark tooltip or an item's picture.
+local GO, BAD, INFO, WARN_INK, BOX_BG, BOX_EDGE, RULE, MARK_EDGE, ROW_ART, HOVER
+local DARK = {}
+-- read once the look is settled: the player's own pick is known only after the addon's saves load
+local function ReadLook()
+    GO, BAD, INFO = Look.go or COL.goEdge, Look.bad or COL.dangerEdge, Look.info or COL.arc
+    WARN_INK = Look.warn or ARC_WARN
+    BOX_BG, BOX_EDGE, RULE = Look.listBg or COL.well, Look.listEdge or COL.line, Look.rowRule or COL.line
+    MARK_EDGE = Look.markEdge or COL.steel
+    ROW_ART, HOVER = Look.rowArt, Look.hoverFill or COL.btnHover
+    for k in pairs(DARK) do DARK[k] = nil end
+    if Look.lightPage then
+        local classic = AT.PALETTES.classic.col
+        for k, c in pairs(COL) do if classic[k] then DARK[c] = classic[k] end end
+        DARK[GO], DARK[BAD], DARK[INFO] = classic.goEdge, classic.dangerEdge, classic.arc
+        DARK[WARN_INK] = ARC_WARN
+    end
+end
+if NS.OnLook then NS.OnLook(ReadLook) else ReadLook() end
+-- a tag's colour where its words sit on the page
+local function TagInk(t) return t and (Look.tags and Look.tags[t.key] or t.color) end
+-- a chip picked: a wash of its colour behind words that read on it (a light page), else a dark tint of it
+local function ChipOn(c)
+    if Look.chipWash then
+        local w, k = COL.well, 0.16
+        return { c[1] * k + w[1] * (1 - k), c[2] * k + w[2] * (1 - k), c[3] * k + w[3] * (1 - k) }, c
+    end
+    return { c[1] * 0.25, c[2] * 0.25, c[3] * 0.25 }, COL.ink
+end
+-- On a look with row art: a texture becomes that art (hover or select), and every other row of a box takes the
+-- stripe under it. Elsewhere it keeps its fill.
+local function RowArt(t, key)
+    if not ROW_ART then return end
+    t:SetAtlas(ROW_ART[key])
+    t:SetVertexColor(1, 1, 1, 1)
+end
+local function Stripe(row, i)
+    if not (ROW_ART and i % 2 == 0) then return end
+    local t = row:CreateTexture(nil, "BACKGROUND", nil, -1)
+    t:SetAtlas(ROW_ART.stripe)
+    t:SetAllPoints()
+    row.stripe = t
+end
+
 -- The window is not resizable, so every width below is known from its size.
 local WIN_W, WIN_H = 760, 620
 -- two checklists: Stock (what the bags and bank hold for the night) and Raid night (what the bags hold). An old
@@ -32,10 +83,11 @@ local COLUMNS = {
     [RAID] = { { 306, 44, key = "need", title = "Need" }, { 354, 44, key = "bags", title = "Bags" },
         { 402, 52, key = "cost", title = "Cost" }, { 462, 228, key = "todo", title = "To do" } },
 }
--- with the buff check loaded, Raid night shows what is on you after Bags
+-- with the buff check loaded, Raid night shows what is on you after Bags. On you holds a check or "Missing", so To do
+-- takes the rest: "Take NN from the bank, buy NN", the longest a night can ask, fits whole.
 local ONYOU_COLUMNS = { { 306, 44, key = "need", title = "Need" }, { 354, 44, key = "bags", title = "Bags" },
-    { 402, 56, key = "onyou", title = "On you" }, { 462, 52, key = "cost", title = "Cost" },
-    { 522, 168, key = "todo", title = "To do" } }
+    { 402, 50, key = "onyou", title = "On you" }, { 456, 52, key = "cost", title = "Cost" },
+    { 516, 178, key = "todo", title = "To do" } }
 local function Columns(name)
     if name == RAID and NS.Buffs and NS.Buffs.State then return ONYOU_COLUMNS end
     return COLUMNS[name]
@@ -93,6 +145,7 @@ local QUALITY = { [0] = { 0.62, 0.62, 0.62 }, [1] = { 1, 1, 1 }, [2] = { 0.12, 1
 local qcache = {}
 local function QualityColor(q)
     if type(q) ~= "number" then return nil end
+    if Look.quality then return Look.quality[q] end
     if qcache[q] then return qcache[q] end
     local f = C_Item and C_Item.GetItemQualityColor
     local r, g, b
@@ -116,18 +169,25 @@ end
 
 local function SetIcon(f, icon) f.tex:SetTexture(icon) end
 
+-- The game's tooltip stays dark, and so does an item's picture: words on them keep a colour that reads there.
+local function OnDark(c) return DARK[c] or c end
+
 -- the item's own tooltip, then a few lines of ours: { text, colour } each
 local function ItemTip(owner, id, lines)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetItemByID(id)
-    for _, l in ipairs(lines) do GameTooltip:AddLine(l[1], l[2][1], l[2][2], l[2][3], true) end
+    for _, l in ipairs(lines) do
+        local c = OnDark(l[2])
+        GameTooltip:AddLine(l[1], c[1], c[2], c[3], true)
+    end
     GameTooltip:Show()
 end
 
 -- a button that cannot act now: it stays where it is, faded
 local function Able(b, on)
     b:SetEnabled(on and true or false)
-    b:SetAlpha(on and 1 or 0.45)
+    -- a button in the game's art shows its own greyed art and words; fading it as well loses the words
+    b:SetAlpha((on or b._art) and 1 or 0.45)
 end
 
 -- refresh
@@ -168,7 +228,7 @@ end
 local function RowLine(frame)
     local t = frame:CreateTexture(nil, "BORDER")
     t:SetTexture(AT.WHITE)
-    t:SetVertexColor(COL.line[1], COL.line[2], COL.line[3], 1)
+    t:SetVertexColor(RULE[1], RULE[2], RULE[3], RULE[4] or 1)
     t:SetPoint("BOTTOMLEFT", 0, 0)
     t:SetPoint("BOTTOMRIGHT", 0, 0)
     t:SetHeight(AT.Px(frame))
@@ -222,15 +282,16 @@ local function ListBox(pg, shown, rowH, make)
     local box = CreateFrame("Frame", nil, holder, "BackdropTemplate")
     box:SetPoint("TOPLEFT", 0, 0)
     box:SetPoint("BOTTOMRIGHT", 0, 0)
-    AT.Skin(box, COL.well, COL.line)
+    AT.Skin(box, BOX_BG, BOX_EDGE)
     -- a click between rows never drags the window
     box:EnableMouse(true)
     local sub = AT.NewPage(box)
-    sub._bg:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
+    sub._bg:SetVertexColor(BOX_BG[1], BOX_BG[2], BOX_BG[3], BOX_BG[4] or 1)
     sub:SetPoint("TOPLEFT", 1, -1)
     sub:SetPoint("BOTTOMRIGHT", -1, 1)
     sub:Show()
     AT.MakeScrollable(sub)
+    if Look.ListFrame then Look.ListFrame(box, sub) end
     local lb = { holder = holder, box = box, sub = sub, rows = {}, n = 0, rowH = rowH }
     LineKeeper(lb)
     -- rows come as the list needs them and are kept: a bag change makes none
@@ -267,14 +328,13 @@ local LIST_ROOM = 18 + 10 * 24 + 14
 local CHIP_H, WARN_H, HEAD_H = 26, 19, 20
 local PROG_H, GROUP_H, GROUP_HEAD_H, COMPACT_H = 34, 24, 22, 19
 local CARD_W, CARD_H, CARD_GAP, CARDS = 110, 126, 10, 6
-local WARN_INK = { 0.910, 0.690, 0.294 }
 
 
 -- What an item shares, as a small mark after its name: a slot, or a shared cooldown. One nothing proves is faint.
 local function MakeMark(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetHeight(14)
-    AT.Skin(f, COL.well, COL.steel)
+    AT.Skin(f, COL.well, MARK_EDGE)
     f.fs = Text(f, 10, COL.dim, "CENTER")
     f.fs:SetPoint("CENTER", 0, 0)
     f:Hide()
@@ -292,7 +352,7 @@ local function SetMark(f, line, short)
     f.fs:SetText(short and m.text:match("^(.-) %S+ assumed$") or m.text)
     f.assumed = m.assumed
     Paint(f.fs, m.assumed and COL.faint or COL.dim)
-    local e = m.assumed and COL.line or COL.steel
+    local e = m.assumed and COL.line or MARK_EDGE
     f:SetBackdropBorderColor(e[1], e[2], e[3], 1)
     local w = Snap(f, f.fs:GetStringWidth() + 8)
     f:SetWidth(w)
@@ -324,14 +384,15 @@ local function EntryBox(pg, make, visibleFn)
     local box = CreateFrame("Frame", nil, holder, "BackdropTemplate")
     box:SetPoint("TOPLEFT", 0, 0)
     box:SetPoint("BOTTOMRIGHT", 0, 0)
-    AT.Skin(box, COL.well, COL.line)
+    AT.Skin(box, BOX_BG, BOX_EDGE)
     box:EnableMouse(true)
     local sub = AT.NewPage(box)
-    sub._bg:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
+    sub._bg:SetVertexColor(BOX_BG[1], BOX_BG[2], BOX_BG[3], BOX_BG[4] or 1)
     sub:SetPoint("TOPLEFT", 1, -1)
     sub:SetPoint("BOTTOMRIGHT", -1, 1)
     sub:Show()
     AT.MakeScrollable(sub)
+    if Look.ListFrame then Look.ListFrame(box, sub) end
     local lb = { holder = holder, box = box, sub = sub, rows = {}, n = 0, entries = {} }
     LineKeeper(lb)
     function lb.Show(entries, reserve)
@@ -423,7 +484,7 @@ local function ListPicker(pg, label, ready)
         local tid = id:sub(1, #READY) == READY and id:sub(#READY + 1)
         if tid then
             local list, why = C.FromTemplate(tid)
-            if not list then st.status = { why, COL.dangerEdge } return end
+            if not list then st.status = { why, BAD } return end
             id = list.id
         end
         if C.SetActive(id) then st.sel = nil end
@@ -437,10 +498,10 @@ local function NightRow(pg, label, key, desc)
 end
 
 local function ToDoColor(r)
-    if r.inBags then return COL.goEdge end
+    if r.inBags then return GO end
     if r.bank == nil then return COL.dim end
-    if r.buy > 0 then return COL.dangerEdge end
-    return COL.arc
+    if r.buy > 0 then return BAD end
+    return INFO
 end
 
 -- what each checklist ticks, says to do and counts
@@ -453,10 +514,10 @@ local MODE = {
         -- the core's words; red while anything is to be bought, made or farmed, the accent when the other
         -- characters cover it
         todo = function(r)
-            local c = COL.dangerEdge
-            if r.covered then c = COL.goEdge
+            local c = BAD
+            if r.covered then c = GO
             elseif r.bank == nil then c = COL.dim
-            elseif r.buy == 0 then c = COL.arc end
+            elseif r.buy == 0 then c = INFO end
             return C.StockToDo(r), c
         end,
         right = function(s)
@@ -507,7 +568,7 @@ local function CheckTipLines(r, whole)
     local kind, how = C.How(line)
     local out = {}
     if whole then out[1] = { "To do: " .. whole .. ".", COL.ink } end
-    out[#out + 1] = { ("%s: %d for the night."):format(C.RuleText(line), r.need), COL.arc }
+    out[#out + 1] = { ("%s: %d for the night."):format(C.RuleText(line), r.need), INFO }
     local held = Holdings(r)
     if held then out[#out + 1] = { held, COL.ink } end
     if line.note then out[#out + 1] = { line.note, COL.dim } end
@@ -570,7 +631,7 @@ local function OnYouCell(row, col)
     f.check:SetVertexColor(COL.dim[1], COL.dim[2], COL.dim[3], 1)
     f.check:SetSize(16, 16)
     f.check:SetPoint("CENTER", 0, 0)
-    f.miss = Text(f, 11, COL.dangerEdge, "CENTER")
+    f.miss = Text(f, 11, BAD, "CENTER")
     f.miss:SetPoint("CENTER", 0, 0)
     f.miss:SetText("Missing")
     return f
@@ -620,6 +681,8 @@ local function MakeCheckRow(sub, i, name, lb)
     hl:SetTexture(AT.WHITE)
     hl:SetAllPoints()
     hl:SetVertexColor(COL.sel[1], COL.sel[2], COL.sel[3], 1)
+    RowArt(hl, "hover")
+    Stripe(row, i)
     hl:Hide()
     row.head = MakeHead(row)
     local item = CreateFrame("Frame", nil, row)
@@ -656,10 +719,12 @@ local function MakeCheckRow(sub, i, name, lb)
         item:Show()
         local r = e.r
         local line = r.line
-        row.box:SetOn(m.ticked(r))
+        local done = m.ticked(r)
+        row.box:SetOn(done)
+        item:SetAlpha(done and Look.doneAlpha or 1)
         SetIcon(row.icon, C.Icon(line))
         row.name:SetText(C.Name(line))
-        Paint(row.name, QualityColor(C.Quality(line)) or COL.ink)
+        Paint(row.name, done and Look.doneInk or QualityColor(C.Quality(line)) or COL.ink)
         NameMark(row.name, row.mark, line, CK.name[2])
         row.need:SetText(tostring(r.need))
         row.bags:SetText(tostring(r.bags))
@@ -699,13 +764,15 @@ local function ProgressRow(pg, m)
     local bar = CreateFrame("StatusBar", nil, row)
     bar:SetPoint("BOTTOMLEFT", 10, 5)
     bar:SetPoint("BOTTOMRIGHT", -12, 5)
-    bar:SetHeight(4)
-    bar:SetStatusBarTexture(AT.WHITE)
-    bar:SetStatusBarColor(COL.fill[1], COL.fill[2], COL.fill[3], 1)
+    bar:SetHeight(Look.barH or 4)
+    bar:SetStatusBarTexture(Look.barTex or AT.WHITE)
+    local fill = Look.bar or COL.fill
+    bar:SetStatusBarColor(fill[1], fill[2], fill[3], 1)
     local track = bar:CreateTexture(nil, "BACKGROUND")
     track:SetTexture(AT.WHITE)
     track:SetAllPoints()
-    track:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
+    local tc = Look.track or COL.well
+    track:SetVertexColor(tc[1], tc[2], tc[3], 1)
     row._sync = function()
         local s = st.sum
         local n = m.count(s)
@@ -716,7 +783,7 @@ local function ProgressRow(pg, m)
             Paint(left, COL.dim)
         elseif n == s.total then
             left:SetText(("All %d %s."):format(s.total, m.where))
-            Paint(left, COL.goEdge)
+            Paint(left, GO)
         else
             left:SetText(("%d of %d %s"):format(n, s.total, m.where))
             Paint(left, COL.ink)
@@ -765,10 +832,10 @@ local function BankMessage()
     if not B then return nil end
     local busy = B.Busy()
     if busy then
-        return busy == "take" and "Taking from the bank." or "Depositing into your character bank.", COL.arc
+        return busy == "take" and "Taking from the bank." or "Depositing into your character bank.", INFO
     end
     if not C.bankOpen then return nil end
-    if st.bankMsg then return st.bankMsg, COL.dangerEdge end
+    if st.bankMsg then return st.bankMsg, BAD end
     local s = B.Status() or ""
     if s == "" then return nil end
     return s, COL.ink
@@ -900,9 +967,13 @@ end
 
 -- a to-do's colour as a chip: its edge, fill and words
 local function ChipLook(c)
-    if c == COL.goEdge then return COL.goEdge, COL.go, COL.ink end
-    if c == COL.dangerEdge then return COL.dangerEdge, COL.dangerFill, COL.dangerInk end
-    if c == COL.arc then return COL.arc, COL.arcDeep, COL.arc end
+    if Look.chipWash and (c == GO or c == BAD or c == INFO) then
+        local fill, ink = ChipOn(c)
+        return c, fill, ink
+    end
+    if c == GO then return GO, COL.go, COL.ink end
+    if c == BAD then return BAD, COL.dangerFill, COL.dangerInk end
+    if c == INFO then return INFO, COL.arcDeep, INFO end
     return COL.line2, COL.well, COL.dim
 end
 
@@ -916,6 +987,8 @@ local function MakeProgRow(sub, i, name, lb)
     hl:SetTexture(AT.WHITE)
     hl:SetAllPoints()
     hl:SetVertexColor(COL.sel[1], COL.sel[2], COL.sel[3], 1)
+    RowArt(hl, "hover")
+    Stripe(row, i)
     hl:Hide()
     row.head = MakeHead(row)
     local item = CreateFrame("Frame", nil, row)
@@ -928,7 +1001,8 @@ local function MakeProgRow(sub, i, name, lb)
     row.mark = MakeMark(item)
     row.track = item:CreateTexture(nil, "ARTWORK")
     row.track:SetTexture(AT.WHITE)
-    row.track:SetVertexColor(COL.line[1], COL.line[2], COL.line[3], 1)
+    local tc = Look.track or COL.line
+    row.track:SetVertexColor(tc[1], tc[2], tc[3], 1)
     row.track:SetPoint("TOPLEFT", 43, -22)
     row.track:SetSize(171, 4)
     row.fill = item:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -960,13 +1034,14 @@ local function MakeProgRow(sub, i, name, lb)
         row.head:Hide()
         item:Show()
         local r = e.r
-        SetIcon(row.icon, C.Icon(r.line))
-        row.name:SetText(C.Name(r.line))
-        Paint(row.name, QualityColor(C.Quality(r.line)) or COL.ink)
-        NameMark(row.name, row.mark, r.line, 300)
         local have = Have(r, name)
         local done = m.ticked(r)
-        local c = done and COL.goEdge or COL.arc
+        item:SetAlpha(done and Look.doneAlpha or 1)
+        SetIcon(row.icon, C.Icon(r.line))
+        row.name:SetText(C.Name(r.line))
+        Paint(row.name, done and Look.doneInk or QualityColor(C.Quality(r.line)) or COL.ink)
+        NameMark(row.name, row.mark, r.line, 300)
+        local c = done and GO or COL.arc
         row.fill:SetVertexColor(c[1], c[2], c[3], 1)
         local w = Snap(row.track, 171 * have / math.max(1, r.need))
         row.fill:SetWidth(math.max(w, 0.001))
@@ -1005,7 +1080,7 @@ local GROUPS = {
         { key = "bank", title = "Take from the bank", empty = "Nothing to take from the bank." },
         { key = "bags", title = "In your bags", empty = "Nothing in your bags yet." } },
 }
-local GROUP_INK = { buy = "dangerEdge", bank = "arc", bags = "goEdge" }
+local GROUP_INK = { buy = BAD, bank = INFO, bags = GO }
 
 local function GroupOf(r, name)
     if not MODE[name].ticked(r) then return r.buy > 0 and "buy" or "bank" end
@@ -1020,6 +1095,8 @@ local function MakeGroupRow(sub, i, name, lb)
     hl:SetTexture(AT.WHITE)
     hl:SetAllPoints()
     hl:SetVertexColor(COL.sel[1], COL.sel[2], COL.sel[3], 1)
+    RowArt(hl, "hover")
+    Stripe(row, i)
     hl:Hide()
     row.head = MakeHead(row)
     row.emptyText = Text(row, 11, COL.faint)
@@ -1034,7 +1111,7 @@ local function MakeGroupRow(sub, i, name, lb)
     row.check = item:CreateTexture(nil, "OVERLAY")
     row.check:SetAtlas("checkmark-minimal")
     row.check:SetDesaturated(true)
-    row.check:SetVertexColor(COL.goEdge[1], COL.goEdge[2], COL.goEdge[3], 1)
+    row.check:SetVertexColor(GO[1], GO[2], GO[3], 1)
     row.check:SetSize(12, 12)
     row.note = Text(item, 10, COL.dim, "RIGHT")
     row.note:SetPoint("RIGHT", row.amount, "LEFT", -7, 0)
@@ -1106,7 +1183,7 @@ local function MakeGridRow(sub, i, name, lb)
         local card = CreateFrame("Button", nil, row)
         card:SetSize(CARD_W, CARD_H)
         card:SetPoint("TOPLEFT", 3 + (k - 1) * (CARD_W + CARD_GAP), 0)
-        AT.Skin(card, COL.box, COL.dangerEdge)
+        AT.Skin(card, COL.box, BAD)
         card.icon = MakeIcon(card, 51)
         card.icon:SetPoint("TOP", 0, -10)
         card.count = card:CreateFontString(nil, "OVERLAY")
@@ -1147,9 +1224,10 @@ local function MakeGridRow(sub, i, name, lb)
                 local done = m.ticked(r)
                 SetIcon(card.icon, C.Icon(r.line))
                 card.count:SetText(("%d/%d"):format(Have(r, name), r.need))
-                Paint(card.count, done and COL.goEdge or COL.ink)
+                -- the count sits on the picture
+                Paint(card.count, OnDark(done and GO or COL.ink))
                 card.name:SetText(C.Name(r.line))
-                local edge = done and COL.goEdge or COL.dangerEdge
+                local edge = done and GO or BAD
                 card:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
             end
         end
@@ -1189,12 +1267,13 @@ local function ChipRow(pg)
             b:SetPoint("LEFT", x, 0)
             x = x + w + 6
             local on = shown == b.key
-            local c = t and t.color or COL.arc
-            local f = on and { c[1] * 0.25, c[2] * 0.25, c[3] * 0.25 } or COL.well
+            local c = t and TagInk(t) or COL.arc
+            local fill, ink = ChipOn(c)
+            local f = on and fill or COL.well
             local e = on and c or COL.line2
             b:SetBackdropColor(f[1], f[2], f[3], 1)
             b:SetBackdropBorderColor(e[1], e[2], e[3], 1)
-            Paint(b.fs, on and COL.ink or COL.dim)
+            Paint(b.fs, on and ink or COL.dim)
         end
     end
     return row
@@ -1230,7 +1309,7 @@ local function Entries(name, look, groups, shown)
         for _, g in ipairs(groups) do
             local n = 0
             for _, r in ipairs(g.rows) do if m.ticked(r) then n = n + 1 end end
-            out[#out + 1] = { head = true, h = HEAD_H, label = g.tag.name, color = g.tag.color,
+            out[#out + 1] = { head = true, h = HEAD_H, label = g.tag.name, color = TagInk(g.tag),
                 count = ("%d of %d"):format(n, #g.rows) }
             for _, r in ipairs(g.rows) do out[#out + 1] = { r = r, h = h } end
         end
@@ -1241,7 +1320,7 @@ local function Entries(name, look, groups, shown)
             local mine = {}
             for _, r in ipairs(shown) do if GroupOf(r, name) == g.key then mine[#mine + 1] = r end end
             out[#out + 1] = { head = true, h = GROUP_HEAD_H, label = g.title, labelInk = COL.ink,
-                color = COL[GROUP_INK[g.key]], count = ("(%d)"):format(#mine) }
+                color = GROUP_INK[g.key], count = ("(%d)"):format(#mine) }
             if #mine == 0 then out[#out + 1] = { empty = g.empty, h = COMPACT_H } end
             for _, r in ipairs(mine) do
                 local done = m.ticked(r)
@@ -1251,13 +1330,13 @@ local function Entries(name, look, groups, shown)
                     e.amountInk = COL.dim
                     if name == STOCK and g.key == "bank" then e.note = Where(r) end
                 elseif g.key == "buy" then
-                    e.amount, e.amountInk = tostring(r.buy), COL.dangerEdge
+                    e.amount, e.amountInk = tostring(r.buy), BAD
                     local notes = { "of " .. r.need }
                     if name == RAID and (r.fromBank or 0) > 0 then notes[#notes + 1] = r.fromBank .. " from the bank first" end
                     if r.price then notes[#notes + 1] = C.Gold(r.price * r.buy) end
                     e.note = table.concat(notes, ", ")
                 else
-                    e.amount, e.amountInk = tostring(r.fromBank or 0), COL.arc
+                    e.amount, e.amountInk = tostring(r.fromBank or 0), INFO
                     e.note = "of " .. r.need
                 end
                 out[#out + 1] = e
@@ -1315,9 +1394,15 @@ local function BuildChecklist(pg, name)
         v.boxes[key] = lb
         if key == "grid" then
             -- the cards stand on the page: no well behind them
-            lb.box:SetBackdropColor(COL.bg[1], COL.bg[2], COL.bg[3], 1)
-            lb.box:SetBackdropBorderColor(COL.bg[1], COL.bg[2], COL.bg[3], 1)
-            lb.sub._bg:SetVertexColor(COL.bg[1], COL.bg[2], COL.bg[3], 1)
+            -- where the page has art under it, the art shows through
+            local a = Look.pageShows and 0 or 1
+            lb.box:SetBackdropColor(COL.bg[1], COL.bg[2], COL.bg[3], a)
+            lb.box:SetBackdropBorderColor(COL.bg[1], COL.bg[2], COL.bg[3], a)
+            lb.sub._bg:SetVertexColor(COL.bg[1], COL.bg[2], COL.bg[3], a)
+            if lb.box.artBg then
+                lb.box.artBg:Hide()
+                lb.box.artEdge:Hide()
+            end
         end
         local go = AT.MakeSmallButton(lb.box, "Add items", 100)
         go:SetPoint("TOP", lb.empty, "BOTTOM", 0, -10)
@@ -1356,9 +1441,12 @@ local function TemplateText(t, specs)
     local list = t.base and t.base.list
     local rest = list or (t.name:match("^[^:]+:%s*(.+)$") or t.name)
     if specs > 1 and t.spec then
-        -- "Enhancement: Raid night", never "Enhancement: Enh Raid night"
+        -- "Enhancement: Raid night", never "Enhancement: Enh Raid night"; a list named with the whole spec keeps
+        -- its name: "Elemental: Elemental bosses"
         local short, after = rest:match("^(%a+)%s+(.+)$")
-        if short and #short >= 3 and t.spec:lower():sub(1, #short) == short:lower() then rest = after end
+        if short and #short >= 3 and #short < #t.spec and t.spec:lower():sub(1, #short) == short:lower() then
+            rest = after
+        end
         return t.spec .. ": " .. rest
     end
     return rest
@@ -1400,13 +1488,13 @@ local function AddItem(v)
     local line, why = C.AddItem(list, v)
     if line then
         st.sel, st.otherMins = line, false
-        SetStatus("Added " .. C.Name(line) .. ".", COL.goEdge)
+        SetStatus("Added " .. C.Name(line) .. ".", GO)
         if ui.addBox then
             ui.addBox:SetText("")
             ui.addBox:ClearFocus()
         end
     else
-        SetStatus(why or "Not an item ID.", COL.dangerEdge)
+        SetStatus(why or "Not an item ID.", BAD)
     end
     Refresh()
 end
@@ -1476,10 +1564,13 @@ local function MakeItemRow(sub, i, lb)
     selBg:SetTexture(AT.WHITE)
     selBg:SetAllPoints()
     selBg:SetVertexColor(COL.sel[1], COL.sel[2], COL.sel[3], 1)
+    RowArt(selBg, "select")
     local hl = row:CreateTexture(nil, "BACKGROUND", nil, 1)
     hl:SetTexture(AT.WHITE)
     hl:SetAllPoints()
-    hl:SetVertexColor(COL.btnHover[1], COL.btnHover[2], COL.btnHover[3], 0.6)
+    hl:SetVertexColor(HOVER[1], HOVER[2], HOVER[3], 0.6)
+    RowArt(hl, "hover")
+    Stripe(row, i)
     hl:Hide()
     row.head = MakeHead(row)
     local item = CreateFrame("Frame", nil, row)
@@ -1593,7 +1684,7 @@ local function ItemEntries(list)
     local out, pseudo = {}, {}
     for k, l in ipairs(list and list.lines or {}) do pseudo[#pseudo + 1] = { line = l, index = k, tag = C.LineTag(l) } end
     for _, g in ipairs(C.ByTag(pseudo, "all")) do
-        out[#out + 1] = { head = true, h = HEAD_H, label = g.tag.name, color = g.tag.color, count = tostring(#g.rows) }
+        out[#out + 1] = { head = true, h = HEAD_H, label = g.tag.name, color = TagInk(g.tag), count = tostring(#g.rows) }
         for k, x in ipairs(g.rows) do
             out[#out + 1] = { line = x.line, index = x.index, h = ITEM_H,
                 prev = g.rows[k - 1] and g.rows[k - 1].index, next = g.rows[k + 1] and g.rows[k + 1].index }
@@ -1621,6 +1712,7 @@ local function AddRow(pg)
     box:SetSize(180, 20)
     box:SetPoint("LEFT", slot, "RIGHT", 8, 0)
     AT.Skin(box, COL.well)
+    if Look.Field then Look.Field(box) end
     box:SetFont(AT.FONT, 11, "")
     box:SetTextInsets(6, 6, 0, 0)
     box:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
@@ -1870,12 +1962,13 @@ local function BuildLists(pg)
             b:SetPoint("LEFT", x, 0)
             x = x + w + 6
             local on = b.key == cur
-            local c = C.Tag(b.key).color
-            local f = on and { c[1] * 0.25, c[2] * 0.25, c[3] * 0.25 } or COL.well
+            local c = TagInk(C.Tag(b.key))
+            local fill, ink = ChipOn(c)
+            local f = on and fill or COL.well
             local e = on and c or COL.line2
             b:SetBackdropColor(f[1], f[2], f[3], 1)
             b:SetBackdropBorderColor(e[1], e[2], e[3], 1)
-            Paint(b.fs, on and COL.ink or COL.dim)
+            Paint(b.fs, on and ink or COL.dim)
         end
     end
     ui.tagRow = tagRow
@@ -1984,6 +2077,7 @@ local function BuildLists(pg)
     mbox:SetSize(50, 20)
     mbox:SetPoint("LEFT", ldd, "RIGHT", 8, 0)
     AT.Skin(mbox, COL.well)
+    if Look.Field then Look.Field(mbox) end
     mbox:SetFont(AT.FONT, 11, "")
     mbox:SetTextInsets(6, 6, 0, 0)
     mbox:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
@@ -2160,13 +2254,13 @@ local function BuildShare(pg)
         AT.CloseDropdown()
         local l, why = NS.Share.Import(im.edit:GetText())
         if l then
-            st.importStatus = { ('Imported "%s", %d items: it is your list now.'):format(l.name, #l.lines), COL.goEdge }
+            st.importStatus = { ('Imported "%s", %d items: it is your list now.'):format(l.name, #l.lines), GO }
             im.edit:SetText("")
             im.edit:ClearFocus()
             st.sel = nil
             C.SetActive(l.id)
         else
-            st.importStatus = { why or "That is not a Consume Planner list.", COL.dangerEdge }
+            st.importStatus = { why or "That is not a Consume Planner list.", BAD }
         end
         Refresh()
     end)
@@ -2206,6 +2300,25 @@ end
 
 -- what the addon adds to the game's own auction house and bank frames, each one removable
 local function BuildSettings(pg)
+    -- the window's look, where the standalone offers more than one: a pick takes effect after a reload, so the
+    -- button beside it acts only while the pick differs from the look in use
+    local LC = NS.LookChoice
+    if LC then
+        AT.Section(pg, "Look")
+        local row = AT.RowDropdown(pg, win, "Window look", LC.get, function(v) LC.set(v) end,
+            function() return LC.items end, nil, function() AT.LayoutPage(pg) end)
+        AT.Tooltip(row._colCtrl, "Window look", "The game's own window, or the Arc look. It changes after a reload.")
+        local reload = AT.MakeSmallButton(row, "Reload now", 100)
+        reload:SetPoint("LEFT", row._colCtrl, "RIGHT", 10, 0)
+        reload:SetScript("OnClick", function() ReloadUI() end)
+        AT.Tooltip(reload, "Reload now", "Reloads the interface to show the look you picked.")
+        local sync = row._sync
+        row._sync = function()
+            if sync then sync() end
+            Able(reload, LC.get() ~= LC.live())
+        end
+        ui.lookPick, ui.lookReload = row, reload
+    end
     AT.Section(pg, "Auction house and bank")
     ui.showAH = AT.RowToggle(pg, "Auction house", function() return C.ShowOn("ah") end,
         function(v) C.SetShowOn("ah", v) end, nil,
@@ -2383,7 +2496,7 @@ local function RcSync()
         pick = function() C.SetTagShown("all") end }
     for _, t in ipairs(C.TAGS) do
         local key = t.key
-        entries[#entries + 1] = { text = t.name, note = tostring(n[key] or 0), on = shown == key, color = t.color,
+        entries[#entries + 1] = { text = t.name, note = tostring(n[key] or 0), on = shown == key, color = TagInk(t),
             pick = function() C.SetTagShown(key) end }
     end
     local names = C.SearchList(SearchRows())

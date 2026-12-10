@@ -3,7 +3,7 @@
 ## Title: Arc Auras: Consume Planner
 ## Notes: Plan raid consumables: bag and bank counts, what to carry, and a small on-screen checklist. Part of Arc Auras; set it up on its Modules page.
 ## Author: Arc
-## Version: 0.4.1
+## Version: 0.6.0
 ## IconTexture: Interface\AddOns\ArcAuras\Textures\Modules\consumes
 ## Dependencies: ArcAuras
 ## LoadOnDemand: 1
@@ -11,6 +11,7 @@
 ## SavedVariablesPerCharacter: ConsumePlannerCharDB
 
 ACS_Theme.lua
+ACS_GameLook.lua
 ACS_Data.lua
 ACS_Templates.lua
 ACS_Core.lua

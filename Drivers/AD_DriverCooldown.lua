@@ -808,7 +808,17 @@ local function SchedulePostGCDRepush(a)
     end)
 end
 
-Feed = function(a)
+-- An icon's last updates for /arcauras why: a few reused slots, nothing made per update.
+Driver.LOG_N = 8
+function Driver.Note(a, why, shown)
+    local i = (a.logI or 0) % Driver.LOG_N + 1
+    a.logI = i
+    if not a.logT then a.logT, a.logW, a.logC = {}, {}, {} end
+    a.logT[i], a.logW[i], a.logC[i] = GetTime(), why, shown
+end
+
+Feed = function(a, why)
+    Driver.Note(a, why or "feed")
     local d = a.rec.driver
     local sid = d and d.spellID
     if not sid or not C_Spell.GetSpellCooldownDuration then return end
@@ -1408,7 +1418,7 @@ function Driver.FollowArt(a, iid)
     if f._adArtWait then Driver.itemDataWanted = true end
 end
 
-local function FeedItem(a)
+local function FeedItem(a, why)
     local rec = a.rec
     local d = rec.driver or {}
     -- several items: the one it shows gives the art, cooldown and count
@@ -1435,6 +1445,7 @@ local function FeedItem(a)
         if Store.Resolve(rec, "text", "stackText") ~= false then
             a.frame.stackText:SetText(cnt)
         end
+        Driver.Note(a, why or "feed", (issecretvalue and issecretvalue(cnt)) and "secret" or cnt)
         if cnt ~= nil and not (issecretvalue and issecretvalue(cnt)) then
             a.cnt, a.cntItem = cnt, iid
             if several then
@@ -1444,6 +1455,8 @@ local function FeedItem(a)
                 a.frame._adItemEmpty = (cnt == 0)
             end
         end
+    elseif rec.kind ~= "item" then
+        Driver.Note(a, why or "feed")
     end
     -- an item worn in a slot: on or off, a plain read (a secret keeps the last)
     if rec.kind == "item" then
@@ -1512,7 +1525,7 @@ local function FeedItem(a)
             a.frame.cooldown:SetScript("OnCooldownDone", function(w)
                 w:SetScript("OnCooldownDone", nil)
                 local live = attachedItems[id]
-                if live then FeedItem(live) end
+                if live then FeedItem(live, "cooldown done") end
             end)
             FinishItemState(a, Driver.Shown(a.frame.cooldown))
         end
@@ -1547,7 +1560,7 @@ local function FeedItem(a)
             C_Timer.After(math.max(rem, 0) + 0.05, function()
                 a.expiryQueued = nil
                 local live = attachedItems[rec.id]
-                if live then FeedItem(live) end
+                if live then FeedItem(live, "cooldown end") end
             end)
         end
     else
@@ -1763,7 +1776,7 @@ end
 Driver.FeedTotems = FeedAllTotems
 
 local function FeedAllItems()
-    for _, a in pairs(attachedItems) do FeedItem(a) end
+    for _, a in pairs(attachedItems) do FeedItem(a, "all items") end
 end
 
 -- The bag cooldown event comes with every global cooldown: an item icon is fed
@@ -1774,7 +1787,7 @@ local function FeedMovedItems()
     for _, a in pairs(attachedItems) do
         if ItemCdMoved(a) then
             moved = true
-            FeedItem(a)
+            FeedItem(a, "cooldown moved")
         end
     end
     if moved then FeedItemUsabilitySoon() end
@@ -1800,6 +1813,11 @@ local function FeedAmmoAll()
     FeedAllItems()
 end
 
+-- A spell's casts left move as it is cast, with no bag event.
+function Driver.FeedCastCounts()
+    for _, a in pairs(attached) do ApplyAmmoText(a) end
+end
+
 -- Whether an item icon can show itemID: its item (a category icon keeps its last used there) or one of its list.
 function Driver.ItemShows(rec, itemID)
     local d = rec.driver
@@ -1818,7 +1836,7 @@ end
 function Driver.OnItemCount(_, itemID)
     if type(itemID) ~= "number" or (issecretvalue and issecretvalue(itemID)) then return end
     for _, a in pairs(attachedItems) do
-        if a.rec.kind == "item" and Driver.ItemShows(a.rec, itemID) then FeedItem(a) end
+        if a.rec.kind == "item" and Driver.ItemShows(a.rec, itemID) then FeedItem(a, "count event") end
     end
 end
 
@@ -1836,7 +1854,7 @@ function Driver.RecountItems()
             local c = iid and F(iid, false, true)
             if c ~= nil and not (issecretvalue and (issecretvalue(c) or issecretvalue(iid)))
                 and (c ~= a.cnt or iid ~= a.cntItem) then
-                FeedItem(a)
+                FeedItem(a, "bag recount")
             end
         end
     end
@@ -1933,6 +1951,11 @@ local function EnsureEvents()
         Events.Coalesce("adcd_feedammo", FeedAmmoAll)
     end)
     if EventValid("ITEM_COUNT_CHANGED") then Events.On("ITEM_COUNT_CHANGED", "adcd", Driver.OnItemCount) end
+    if EventValid("SPELL_UPDATE_USES") then
+        Events.On("SPELL_UPDATE_USES", "adcd_uses", function()
+            Events.Coalesce("adcd_castcounts", Driver.FeedCastCounts)
+        end)
+    end
     -- Ammo shrinks as you shoot; Blizzard's paper doll tracks it by this event.
     Events.On("UNIT_INVENTORY_CHANGED", "adcd_ammo", function(_, unit)
         if unit and unit ~= "player" then return end
@@ -2146,7 +2169,7 @@ function Driver.Attach(rec, f)
             end
             ai.rec, ai.frame = rec, f
             EnsureEvents()
-            FeedItem(ai)
+            FeedItem(ai, "attach")
             ApplyKeybind(ai)
             -- what shows over an item's or a trinket's cooldown, as on a spell icon
             if rec.kind ~= "ammo" then
@@ -2290,7 +2313,7 @@ function Driver.Refeed(id)
     local a = attached[id]
     if a then Feed(a) end
     local ai = attachedItems[id]
-    if ai then FeedItem(ai) end
+    if ai then FeedItem(ai, "refeed") end
     local at = attachedTotems[id]
     if at then FeedTotem(at) end
     if NS.DriverEnchant then NS.DriverEnchant.Refeed(id) end
@@ -2315,6 +2338,33 @@ function Driver.StateLine(id)
     return ("  diag spell %s: charges %s (max %s) | game: max %s, now %s | cooldown shown %s, recharge shown %s | onGCD %s, enabled %s, usable %s"):format(
         P(sid), P(a.isCharge), P(a.maxCharges), P(info and info.maxCharges), P(info and info.currentCharges),
         P(Driver.Shown(a.sCD)), P(Driver.Shown(a.sCharge)), P(cd and cd.isOnGCD), P(cd and cd.isEnabled), P(usable))
+end
+
+-- /arcauras why (UI\AD_WhyReport.lua words it): what this driver holds for an
+-- icon, the game's reads now next to what it wrote, its last updates newest first.
+function Driver.Report(id)
+    local a, which = attached[id], "spell"
+    if not a then a, which = attachedItems[id], "item" end
+    if not a then a, which = attachedTotems[id], "totem" end
+    local r = { events = registered, which = a and which or nil }
+    if not a then return r end
+    local f = NS.Factory and NS.Factory.frames[id]
+    r.frameMatch = f ~= nil and a.frame == f
+    if which == "item" and a.rec.kind == "item" then
+        local iid = Driver.liveItems[id] or (a.rec.driver and a.rec.driver.itemID)
+        local F = C_Item and C_Item.GetItemCount
+        r.itemID, r.wrote = iid, a.cnt
+        if F and iid then r.count, r.countUses = F(iid), F(iid, false, true) end
+    elseif which == "spell" then
+        r.stateLine = Driver.StateLine(id)
+    end
+    r.log = {}
+    local now, n = GetTime(), a.logT and #a.logT or 0
+    for k = 0, n - 1 do
+        local i = ((a.logI or 1) - 1 - k) % Driver.LOG_N + 1
+        if a.logT[i] then r.log[#r.log + 1] = { now - a.logT[i], a.logW[i], a.logC[i] } end
+    end
+    return r
 end
 
 -- A spell icon whose spell has charges (its current rank or override once

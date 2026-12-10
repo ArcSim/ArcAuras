@@ -13610,6 +13610,13 @@ local function BuildBarPane()
     BarSub(tickVis, "Spell costs", "ticks", {
         "tickSpellIcons", "tickIconSize", "tickIconSide", "tickIconDim",
     })
+    -- a potion's or rune's mark, while one is in the bags and ready (Bars\AD_ItemTicks.lua)
+    BarSub(tickVis, "Item marks", "ticks", {
+        "itemMarkItems", "itemMarkAmount", "itemMarkItems2", "itemMarkAmount2",
+        "itemMarkItems3", "itemMarkAmount3", "itemMarkItems4", "itemMarkAmount4", "itemMarkCount",
+    }, function(r)
+        return r ~= nil and r.barKind == "resource" and Store.Resolve(r, "ticks", "ticksShow") == true
+    end)
     -- Color each tick: the custom list's colours, one row per number typed
     BarSub(tickVis, "Marks", "ticks", {
         "tickChannelOnly", "castStageMarks", "castStageMarkColors",
@@ -18811,6 +18818,13 @@ Options.Search.SHAPES = {
         Store.SetOverride(r, "regen", "fsrOn", true)
         Store.SetOverride(r, "regen", "fsrText", true)
         Store.SetOverride(r, "regen", "fsrTextPinTo", "cdm")
+    end },
+    -- item marks added: their rows show only once a mark is
+    { "resItemMarks", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "resource", { powerType = 0 }, "items"))
+        if not r then return end
+        Store.SetOverride(r, "ticks", "ticksShow", true)
+        Store.SetOverride(r, "ticks", "itemMarkCount", 4)
     end },
     -- the old power bar kind (Divider color, Power type)
     { "legacyStack", function(L, G, add) add(Store.NewBar(L.id, "stack", { powerType = 0 }, "legacy")) end },

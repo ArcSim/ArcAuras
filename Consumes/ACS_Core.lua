@@ -574,29 +574,42 @@ function C.Template(id)
     return hidden[id]
 end
 
+-- one template line as a list made from the template gets it
+local function TemplateLineFor(t, key)
+    local line = CopyLine(D.ITEMS[key])
+    if line.rule == "pull" or line.rule == "fixed" then line.n = PullCount(t.base, key, t.long) end
+    -- a template whose counts differ from the item's says so on its own line
+    local note = t.base.notes and t.base.notes[key]
+    if note then line.note = note end
+    -- on a lasting line the template's count is a fixed carry (a raid list's "x20"); its `each` how many go on at a
+    -- time (a stone on each of two weapons)
+    local c = t.base.counts and t.base.counts[key]
+    if line.rule == "time" and c and c.n then line.carry = c.n end
+    local each = t.base.each and t.base.each[key]
+    if line.rule == "time" and each and each > 1 then line.each = each end
+    local also = t.base.also and t.base.also[key]
+    if also then
+        line.also = nil
+        for _, id in ipairs(also) do
+            line.also = line.also or {}
+            line.also[#line.also + 1] = id
+        end
+    end
+    return line
+end
+
+-- the line a list made from template tid has for key, for a list made before the template had it
+function C.TemplateLineOf(tid, key)
+    local t = C.Template(tid)
+    if not t or not D.ITEMS[key] then return nil end
+    return TemplateLineFor(t, key)
+end
+
 function C.FromTemplate(tid)
     local t = C.Template(tid)
     if not t then return nil, "No such template." end
     local lines = {}
-    for i, key in ipairs(t.base.keys) do
-        local line = CopyLine(D.ITEMS[key])
-        if line.rule == "pull" or line.rule == "fixed" then line.n = PullCount(t.base, key, t.long) end
-        -- on a lasting line the template's count is a fixed carry (a raid list's "x20"); its `each` how many go on at a
-        -- time (a stone on each of two weapons)
-        local c = t.base.counts and t.base.counts[key]
-        if line.rule == "time" and c and c.n then line.carry = c.n end
-        local each = t.base.each and t.base.each[key]
-        if line.rule == "time" and each and each > 1 then line.each = each end
-        local also = t.base.also and t.base.also[key]
-        if also then
-            line.also = nil
-            for _, id in ipairs(also) do
-                line.also = line.also or {}
-                line.also[#line.also + 1] = id
-            end
-        end
-        lines[i] = line
-    end
+    for i, key in ipairs(t.base.keys) do lines[i] = TemplateLineFor(t, key) end
     local list, why = C.NewList(t.base.list, lines)
     if list then list.from = tid end
     return list, why

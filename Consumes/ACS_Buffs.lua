@@ -14,7 +14,7 @@ local huge = math.huge
 -- AURA: item = { buff spell, use spell, seconds } for flasks, elixirs and potions; FOOD: item = its Well Fed spell;
 -- ENCHANT: item = the temporary weapon enchant its use puts on; WELL_FED: every Well Fed spell.
 local AURA = {
-    [8423] = { 10692, 10692, 3600 },
+    [6373] = { 7844, 7844, 1800 }, [8423] = { 10692, 10692, 3600 },
     [13452] = { 17538, 17538, 1800 }, [13454] = { 17539, 17539, 3600 }, [13512] = { 17628, 17628, 7200 },
     [250337] = { 1250940, 1250940, 1800 }, [250338] = { 1250941, 1250941, 1800 },
     [250340] = { 1250944, 1250944, 1800 }, [250341] = { 1250948, 1250948, 1800 },

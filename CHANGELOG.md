@@ -1,5 +1,25 @@
 # Arc Auras
 
+## 3.4.7
+
+Mana bar marks, a report command and fixes.
+
+### New Features
+
+- **Mana bars** - Potion and rune marks that show while ready.
+- **Reports** - /arcauras why <icon> shows what happened to an icon.
+
+### Improvements
+
+- **Consume Planner** - New Elemental lists, updated items, click to use on.
+
+### Bug Fixes
+
+- **Stack bars** - Every segment is the same width.
+- **Item counts** - No longer freeze after spending items in combat.
+- **Raids** - No more hitches when players join or leave.
+- **Count text** - Casts left, like Void Volley, now count down.
+
 ## 3.4.6.a
 
 A retail fix; nothing changes on WoW Forever.

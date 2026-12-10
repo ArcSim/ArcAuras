@@ -18,6 +18,7 @@ local UA = {
     armed = {},      -- [unit] = true while its swap event listens
     platesArmed = false,
     pending = false, -- a build, a setting or a restyle waits for the settle edge
+    waiting = {},    -- [groupId] = true: what waits, placed again then by its own pass
     loadWindowOver = false,
 }
 NS.DriverUnitAuras = UA
@@ -40,6 +41,9 @@ UA.UNITS = { player = true, pet = true, target = true, focus = true, nameplate =
 -- container re-reads only on its own unit's aura events.
 UA.SWAP = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED", pet = "UNIT_PET",
     group = "GROUP_ROSTER_UPDATE" }
+-- A raid sends roster updates several a second while members zone and die:
+-- the frames check runs at most this often out of combat.
+UA.ROSTER_GAP = 0.5
 UA.PLATE_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 UA.SORTS = { default = "Default", time = "ExpirationOnly" }
 -- Blizzard_AuraContainerShared's values, for a client that has not loaded it
@@ -419,6 +423,19 @@ function UA.CanMake()
     return not (UA.loadWindowOver and (InCombatLockdown() or NS.DriverAuraGroups.AurasSecretNow()))
 end
 
+-- Something of g waits for the settle edge; only g is placed again then.
+function UA.Wait(g)
+    UA.pending = true
+    if g and g.id then UA.waiting[g.id] = true end
+end
+
+-- Who a token names, as the last read is remembered: false while secret, "" for nobody.
+function UA.GuidOf(unit)
+    local guid = UnitGUID(unit)
+    if issecretvalue and issecretvalue(guid) then return false end
+    return guid or ""
+end
+
 -- A new, empty container following `unit`, hidden; nil without aura groups.
 function UA.NewContainer(unit)
     if C_AddOns and C_AddOns.IsAddOnLoaded and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
@@ -447,7 +464,8 @@ function UA.MakeContainer(g, rt, cfg, unit, withD)
     if not c then return nil end
     local filters, sig = UA.Filters(cfg)
     c:AddAuraGroup(UA.KEY, cfg.filter, UA.GroupOptions(rt, cfg, filters, 1, nil, c))
-    c._adSent = { unit = unit, filter = cfg.filter, cap = cfg.cap, order = cfg.order, hide = sig }
+    c._adSent = { unit = unit, filter = cfg.filter, cap = cfg.cap, order = cfg.order, hide = sig,
+        guid = UA.GuidOf(unit) }
     if withD then
         rt.slotRecs[2] = UA.LookRec(g, cfg, true)
         local fD, sigD = UA.Filters(cfg, true)
@@ -506,7 +524,7 @@ end
 function UA.Halves(g, rt, cfg)
     if (rt.hasD == true) == (cfg.both == true) then return end
     if not UA.CanMake() then
-        UA.pending = true
+        UA.Wait(g)
         return
     end
     local c = UA.MakeContainer(g, rt, cfg, UA.TokenFor(cfg, 1), cfg.both)
@@ -579,7 +597,7 @@ end
 function UA.MakeFull(g, rt, cfg)
     if rt.full or not cfg.full then return end
     if not UA.CanMake() then
-        UA.pending = true
+        UA.Wait(g)
         return
     end
     local c = UA.NewContainer(cfg.unit)
@@ -608,7 +626,7 @@ function UA.PushFull(g, rt, cfg)
     local s = c._adSent
     if s.unit ~= cfg.unit then
         if InCombatLockdown() then
-            UA.pending = true
+            UA.Wait(g)
             return
         end
         c:SetUnit(cfg.unit)
@@ -618,7 +636,7 @@ function UA.PushFull(g, rt, cfg)
         local key = UA.KEY_T .. t.key
         local filters, sig = UA.TypeFilters(cfg, t.key)
         if UA.SendHalf(c, key, s.groups[key], cfg.filter, filters, sig, cfg) then
-            UA.pending = true
+            UA.Wait(g)
             return
         end
     end
@@ -657,7 +675,7 @@ function UA.Build(g)
     if not UA.Available() then return nil end
     if not UA.CanMake() then
         UA.blocked[g.id] = true
-        UA.pending = true
+        UA.Wait(g)
         return nil
     end
     local cfg = UA.Config(g)
@@ -683,7 +701,7 @@ function UA.Pool(g, rt, cfg)
     rt.want = want
     while #rt.cs < want do
         if not UA.CanMake() then
-            UA.pending = true
+            UA.Wait(g)
             break
         end
         local c = UA.MakeContainer(g, rt, cfg, UA.TokenFor(cfg, #rt.cs + 1))
@@ -712,14 +730,14 @@ function UA.Push(g, rt)
         local unit = UA.TokenFor(cfg, i)
         if s.unit ~= unit then
             if InCombatLockdown() then
-                UA.pending = true
+                UA.Wait(g)
                 return
             end
             c:SetUnit(unit)
-            s.unit = unit
+            s.unit, s.guid = unit, UA.GuidOf(unit)
         end
         if UA.SendHalf(c, UA.KEY, s, cfg.filter, filters, sig, cfg) then
-            UA.pending = true
+            UA.Wait(g)
             return
         end
     end
@@ -731,7 +749,7 @@ function UA.Push(g, rt)
     local on = cfg.both == true
     if s.on ~= on then
         if InCombatLockdown() then
-            UA.pending = true
+            UA.Wait(g)
             return
         end
         if c.SetAuraGroupEnabled then
@@ -740,7 +758,7 @@ function UA.Push(g, rt)
         end
     end
     local fD, sigD = UA.Filters(cfg, true)
-    if on and UA.SendHalf(c, UA.KEY_D, s, cfg.filterD, fD, sigD, cfg) then UA.pending = true end
+    if on and UA.SendHalf(c, UA.KEY_D, s, cfg.filterD, fD, sigD, cfg) then UA.Wait(g) end
 end
 
 -- One half's filter, hide list, order and cap, each sent only when changed:
@@ -1073,7 +1091,7 @@ function UA.Place(g, gf, editMode)
         UA.Layout(rt, gf, p, cfg)
         UA.Push(g, rt)
         UA.PushFull(g, rt, cfg)
-        if G.StyleButtons(rt) then UA.pending = true end
+        if G.StyleButtons(rt) then UA.Wait(g) end
         -- the full look's container stands in for the first once it exists
         rt.fullOn = cfg.full and rt.full ~= nil and not cfg.plates
         if cfg.plates then
@@ -1089,7 +1107,14 @@ function UA.Place(g, gf, editMode)
             end
             if rt.full and rt.full ~= live then rt.full:Hide() end
         end
-        if NS.UnitAuraClicks then NS.UnitAuraClicks.Place(g, rt, gf, cfg, p, editMode) end
+        if NS.UnitAuraClicks then
+            -- a wait the click buttons raise is this group's
+            local was = UA.pending
+            UA.pending = false
+            NS.UnitAuraClicks.Place(g, rt, gf, cfg, p, editMode)
+            if UA.pending then UA.Wait(g) end
+            UA.pending = UA.pending or was
+        end
     end
     UA.ArmSwaps()
     UA.ArmPlates()
@@ -1161,33 +1186,79 @@ function UA.ArmSwaps()
 end
 
 -- UNIT_PET names whose pet changed: another unit's is ignored, and a secret
--- token is never compared, so it counts as yours.
+-- token is never compared, so it counts as yours. A roster update names most
+-- members again unchanged, so only a token now naming someone new reads again.
 function UA.OnSwap(unit, who)
     if unit == "pet" and who ~= nil and not (issecretvalue and issecretvalue(who)) and who ~= "player" then
         return
     end
+    local roster = unit == "group"
     for gid in pairs(UA.placed) do
         local rt = UA.runtimes[gid]
         if rt and UA.SwapKey(rt.sent.unit) == unit then
             local many = rt.mode == "members"
             for i = 1, many and UA.Covered(rt) or 1 do
                 local c = many and rt.cs[i] or UA.Shown(rt)
-                if c and c:IsShown() and c.UpdateAllAuras then c:UpdateAllAuras() end
-            end
-            -- the members' frames may have changed hands
-            if rt.onFrames then
-                UA.pending = true
-                if not InCombatLockdown() then UA.Settle() end
+                if c and (not roster or UA.NamesNew(c)) and c:IsShown() and c.UpdateAllAuras then
+                    c:UpdateAllAuras()
+                end
             end
         end
     end
+    -- the members' frames may have changed hands: one look once a burst
+    -- settles; in a fight the combat end looks (UA.Settle)
+    if roster and not InCombatLockdown() then
+        Events.CoalesceCapped("adua_roster", UA.Repin, UA.ROSTER_GAP)
+    end
+end
+
+-- True when the container's token names someone other than at its last read
+-- (a secret answer always counts); the answer is kept for the next one.
+function UA.NamesNew(c)
+    local s = c._adSent
+    if not (s and s.unit) then return true end
+    local guid = UA.GuidOf(s.unit)
+    if guid ~= false and guid == s.guid then return false end
+    s.guid = guid
+    return true
+end
+
+-- True when a member's frame is another than the one its line hangs on.
+function UA.FramesMoved(gid, rt)
+    local g = Store.Get(gid)
+    if not g then return false end
+    local n = UA.Covered(rt)
+    local found = UA.FindFrames(UA.Config(g), n)
+    for i = 1, n do
+        if (rt.frames and rt.frames[i]) ~= found[i] then return true end
+    end
+    return false
+end
+
+-- The engine's pass for this one group and what is anchored to it: a full
+-- pass redraws every layout and costs a visible hitch.
+function UA.PlaceAgain(gid)
+    local E = NS.LayoutEngine
+    if E and E.OnDirty and Store.Get(gid) then E.OnDirty("style", gid) end
+end
+
+-- ids: groups already due; added to them, each on-frames group whose
+-- members' frames changed hands. Frames are asked out of combat only.
+function UA.Repin(ids)
+    if InCombatLockdown() then return end
+    ids = ids or {}
+    for gid in pairs(UA.placed) do
+        local rt = UA.runtimes[gid]
+        if not ids[gid] and rt and rt.onFrames and UA.FramesMoved(gid, rt) then ids[gid] = true end
+    end
+    for gid in pairs(ids) do UA.PlaceAgain(gid) end
 end
 
 -- Settle edges
 
 -- Every drawn plate group asks its plates again (hostility reads secret in
 -- combat, so a friendly plate's row showed). A runtime its place has not
--- reached yet (no pin) waits for the rebuild UA.pending brings.
+-- reached yet (no pin) waits for the pass UA.Replace brings.
 function UA.RebindPlates()
     for gid, gf in pairs(UA.placed) do
         local rt, g = UA.runtimes[gid], Store.Get(gid)
@@ -1196,26 +1267,26 @@ function UA.RebindPlates()
 end
 
 -- Combat end and loading screens: the plates are asked again a frame later
--- (the engine no longer rebuilds at combat end), and a rebuild lands what
--- waited; secrecy can lift a beat after combat, so one more try a second later.
+-- (the engine no longer rebuilds at combat end), and each group that waited or
+-- whose members' frames changed hands is placed again by its own pass.
+-- Secrecy can lift a beat after combat and party frames can come a beat after
+-- a load, so one more look a second later.
 function UA.Settle()
     Events.Coalesce("adua_rebind", UA.RebindPlates)
-    -- frames shift during a fight and party frames can appear after the load
-    for gid in pairs(UA.placed) do
-        local rt = UA.runtimes[gid]
-        if rt and rt.onFrames then UA.pending = true end
+    UA.Replace()
+    C_Timer.After(1, UA.Replace)
+end
+
+-- A wait that named no group places every drawn one again. In a fight it all
+-- keeps for the combat end.
+function UA.Replace()
+    if InCombatLockdown() then return end
+    local ids = UA.waiting
+    if UA.pending and next(ids) == nil then
+        for gid in pairs(UA.placed) do ids[gid] = true end
     end
-    if not UA.pending then return end
-    UA.pending = false
-    local E = NS.LayoutEngine
-    if not E then return end
-    E.QueueRebuild()
-    C_Timer.After(1, function()
-        if UA.pending and not InCombatLockdown() then
-            UA.pending = false
-            E.QueueRebuild()
-        end
-    end)
+    UA.pending, UA.waiting = false, {}
+    UA.Repin(ids)
 end
 
 -- A deleted group is never released by the engine, and its containers are not

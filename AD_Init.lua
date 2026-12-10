@@ -134,6 +134,12 @@ local function Slash(msg)
             or (def and (def.name .. " count reset.")) or ("no Arc Proc called " .. tracker .. ".")))
         return
     end
+    -- "/arcauras why <name or ID>": a copyable report on one item (UI\AD_WhyReport.lua)
+    local whyArg = msg:match("^why%s*(.-)$")
+    if whyArg and NS.WhyReport then
+        NS.WhyReport.Open(whyArg)
+        return
+    end
     -- "/arcauras mirror": the Cooldown Manager against its mirrored layout
     if msg == "mirror" and NS.MirrorCheck then
         NS.MirrorCheck.Open()

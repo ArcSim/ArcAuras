@@ -141,28 +141,50 @@ end
 -- Next-frame coalescer: each key runs at most once per frame, however many
 -- times it was requested.
 local pending = {}   -- [key] = fn
-local queued = false
+local queued, queuedAt = false, 0
+-- what a run had not reached when one of its functions threw: it runs next time
+local left = nil
+Events.STALL_SECS = 1
 
 -- Named, so the deep profiler can time everything queued work runs.
 function Events.RunPending()
     queued = false
+    Events.runs, Events.ranAt = (Events.runs or 0) + 1, GetTime()
     local run = pending
     pending = {}
+    if left then
+        for key, f in pairs(left) do
+            if run[key] == nil then run[key] = f end
+        end
+    end
+    left = run
     local P = NS.Perf
-    if P and P.on then
-        for key, f in pairs(run) do P.Top(P.Key("next frame", "", key), f) end
-        return
+    local key, f = next(run)
+    while key do
+        run[key] = nil
+        if P and P.on then P.Top(P.Key("next frame", "", key), f) else f() end
+        key, f = next(run)
     end
-    for _, f in pairs(run) do
-        f()
-    end
+    left = nil
 end
 
+-- The run is asked for first and marked after, so a request that fails leaves
+-- the next one to try again; one asked for that never ran is asked again.
 function Events.Coalesce(key, fn)
     pending[key] = fn
-    if queued then return end
-    queued = true
+    if queued and GetTime() - queuedAt < Events.STALL_SECS then return end
     C_Timer.After(0, Events.RunPending)
+    queued, queuedAt = true, GetTime()
+end
+
+-- /arcauras why (UI\AD_WhyReport.lua words it): the queue as it stands.
+function Events.Report()
+    local now, keys, held = GetTime(), {}, 0
+    for key in pairs(pending) do keys[#keys + 1] = tostring(key) end
+    table.sort(keys)
+    for _ in pairs(left or {}) do held = held + 1 end
+    return { askedAgo = queued and (now - queuedAt) or nil, runs = Events.runs or 0,
+        ranAgo = Events.ranAt and (now - Events.ranAt) or nil, waiting = keys, held = held }
 end
 
 -- Coalescing with a cap, for event storms (SPELL_UPDATE_USABLE comes ten
@@ -192,12 +214,14 @@ function Events.CoalesceCapped(key, fn, gap, urgent, combatGap)
         Events.Coalesce(key, c.run)
         return
     end
-    if c.armed then return end
-    c.armed = true
-    local gen = c.gen
+    -- armed only once the timer is asked for, and asked again once it is overdue
+    if c.armed and GetTime() < c.due + Events.STALL_SECS then return end
+    local gen = c.gen + 1
+    c.gen = gen
     C_Timer.After(wait, function()
         if c.gen ~= gen then return end
         c.armed = false
         Events.Coalesce(key, c.run)
     end)
+    c.armed, c.due = true, GetTime() + wait
 end

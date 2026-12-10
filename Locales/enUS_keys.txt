@@ -12,6 +12,7 @@
   no reminder groups
   not on any action bar button (Blizzard or addon)
  (Off Hand)
+ (item IDs)
  (moves with it)
  Addon
  Auras
@@ -376,6 +377,7 @@
 + Add color
 + Add effect
 + Add health text
++ Add item mark
 + Add new sound...
 + Add resource text
 + Add rule
@@ -3003,11 +3005,15 @@ Item icon
 Item icons
 Item level
 Item list
+Item mark 
+Item mark %d (item IDs)
+Item marks
 Item stacks
 Item time left
 Item tooltips show what gear is worth to your own stat weights, against what you wear.
 Items in the string that you do not have yet come in, where it puts them.
 Items that came from this pack but are no longer in the string go. Anything you added yourself always stays.
+Items that share one cooldown, as a comma list. The mark shows while one is in your bags and ready.
 Items you deleted
 Its Dynamic group hides it on cooldown.
 Its Masque skin draws the border and the shadow.
@@ -3727,6 +3733,7 @@ Number of ammo thresholds
 Number of charge bands
 Number of glows
 Number of health texts
+Number of item marks
 Number of resource texts
 Number of spells
 Number of stack bands
@@ -4228,6 +4235,7 @@ Power at or above a value
 Power at or below %s
 Power at or below a value
 Power color
+Power it gives
 Power shown
 Power texture
 Power type
@@ -4534,6 +4542,7 @@ Remove last
 Remove last band
 Remove last color
 Remove last health text
+Remove last item mark
 Remove last resource text
 Remove last stack picture
 Remove last stage color
@@ -5496,6 +5505,7 @@ The look while you are in the stance (any stance, for your current one). Drag an
 The look while you are not in it (no stance, for your current one).
 The macro this keeps updated. A new name takes over when you save.
 The mana the next tick adds glows past the fill, brightens as the tick nears, then lands. Empty while the five-second rule runs.
+The mark sits this far below the max, where using the item fills the bar without going over.
 The marker picker
 The marker your kick macros put on your focus and your group message names.
 The middle of your screen

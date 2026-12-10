@@ -13,6 +13,32 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.7",
+        intro = "Mana bar marks, a report command and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Mana bars",
+                    desc = "Potion and rune marks that show while ready." },
+                { title = "Reports",
+                    desc = "/arcauras why <icon> shows what happened to an icon." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Consume Planner",
+                    desc = "New Elemental lists, updated items, click to use on." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Stack bars",
+                    desc = "Every segment is the same width." },
+                { title = "Item counts",
+                    desc = "No longer freeze after spending items in combat." },
+                { title = "Raids",
+                    desc = "No more hitches when players join or leave." },
+                { title = "Count text",
+                    desc = "Casts left, like Void Volley, now count down." },
+            } },
+        },
+    },
+    {
         version = "3.4.6.a",
         intro = "A retail fix; nothing changes on WoW Forever.",
         sections = {
@@ -2158,6 +2184,28 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.7",
+        intro = "Mana bar marks, a report command and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Mana bars",
+                    desc = "Potion and rune marks that show while ready." },
+                { title = "Reports",
+                    desc = "/arcauras why <icon> shows what happened to an icon." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Stack bars",
+                    desc = "Every segment is the same width." },
+                { title = "Item counts",
+                    desc = "No longer freeze after spending items in combat." },
+                { title = "Raids",
+                    desc = "No more hitches when players join or leave." },
+                { title = "Count text",
+                    desc = "Casts left, like Void Volley, now count down." },
+            } },
+        },
+    },
     {
         version = "3.4.6.a",
         intro = "Doom Winds for 12.2 updated.",

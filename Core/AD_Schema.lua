@@ -4895,6 +4895,19 @@ Schema.bar = {
         tickThicknessAnchor = { d = "center", t = "enum", values = { "center", "start", "end" }, kinds = BK_RES,
             labels = { center = "Centered on the value", start = "Starts at the value", ["end"] = "Ends at the value" },
             label = "Tick thickness anchor", dep = { field = "ticksShow" } },
+        -- Item marks (Bars\AD_ItemTicks.lua): a tick where an item's gain just
+        -- fits under the max, while one of its items is in the bags and ready.
+        -- Mark 1's fields; Schema.NumberItemMarks copies them for 2 to 4.
+        itemMarkItems = { inherit = false, noDefault = true, d = "", t = "text", kinds = BK_RES,
+            showIf = function(r) return Schema.ItemMarkShown(r, 1) end,
+            label = "Item mark 1 (item IDs)", dep = { field = "ticksShow" },
+            desc = "Items that share one cooldown, as a comma list. The mark shows while one is in your bags and ready." },
+        itemMarkAmount = { inherit = false, noDefault = true, d = 0, t = "int", min = 0, max = 9999999, input = true,
+            kinds = BK_RES, showIf = function(r) return Schema.ItemMarkShown(r, 1) end,
+            label = "Power it gives", dep = { field = "ticksShow" },
+            desc = "The mark sits this far below the max, where using the item fills the bar without going over." },
+        itemMarkCount = { inherit = false, noDefault = true, d = 0, t = "int", min = 0, max = 4, kinds = BK_RES,
+            adds = "item mark", label = "Number of item marks", dep = { field = "ticksShow" } },
     } },
     -- Deck bars (Bars\AD_SpecialBar.lua): a Special Aura tracker's deck. The fill
     -- colour by procs used, a mark where each proc landed, and two texts (the
@@ -5708,6 +5721,30 @@ function Schema.NumberCastSpells()
     end
 end
 Schema.NumberCastSpells()
+
+-- Item marks 2 to 4: mark 1's fields again, numbered, shown once the resource
+-- bar has that many (itemMarkCount, the "+ Add item mark" row).
+Schema.ITEM_MARK_SLOTS = 4
+Schema.ITEM_MARK_FIELDS = { "itemMarkItems", "itemMarkAmount" }
+function Schema.ItemMarkShown(rec, k)
+    local Store = NS.Store
+    if not (rec and Store and rec.barKind == "resource") then return false end
+    return (tonumber(Store.Resolve(rec, "ticks", "itemMarkCount")) or 0) >= k
+end
+function Schema.NumberItemMarks()
+    local fields = Schema.bar.ticks.fields
+    for k = 2, Schema.ITEM_MARK_SLOTS do
+        local suf = tostring(k)
+        for _, name in ipairs(Schema.ITEM_MARK_FIELDS) do
+            local src, def = fields[name], {}
+            for key, v in pairs(src) do def[key] = v end
+            if name == "itemMarkItems" then def.label = "Item mark " .. suf .. " (item IDs)" end
+            def.showIf = function(r) return Schema.ItemMarkShown(r, k) end
+            fields[name .. suf] = def
+        end
+    end
+end
+Schema.NumberItemMarks()
 
 
 -- A resource bar with a States row that marks its spells' cost.

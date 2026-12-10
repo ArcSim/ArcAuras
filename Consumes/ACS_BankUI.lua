@@ -48,7 +48,7 @@ local function NeedText()
     local n = B.ToTake(list) or 0
     if n > 0 then return ("%s to take for tonight."):format(NS.W.Items(n)), COL.ink end
     local s = C.Summary(C.Rows(list))
-    if s.inBags == s.total then return "Your bags already hold the night.", COL.goEdge end
+    if s.inBags == s.total then return "Your bags already hold the night.", NS.TableUI.ROLE.go end
     return "The bank holds none of what your bags are short of.", COL.dim
 end
 
@@ -248,16 +248,16 @@ local function MakeRow(sub, i)
         local r = x.r
         W.SetIcon(row.icon, C.Icon(r.line))
         row.name:SetText(C.Name(r.line))
-        W.Paint(row.name, W.QualityColor(C.Quality(r.line)) or COL.ink)
+        W.Paint(row.name, TU.NameColor(r.line))
         row.need:SetText(tostring(r.need))
         row.bags:SetText(tostring(r.bags))
         row.bank:SetText(tostring(r.bank or 0))
         row.take:SetText(tostring(r.fromBank))
-        W.Paint(row.take, COL.arc)
+        W.Paint(row.take, TU.ROLE.info)
     end
     row:SetScript("OnEnter", function(self)
         if not self.r then return end
-        W.ItemTip(self, self.r.line.item, { { ("Take %d for tonight."):format(self.r.fromBank), COL.arc } })
+        W.ItemTip(self, self.r.line.item, { { ("Take %d for tonight."):format(self.r.fromBank), NS.TableUI.TIP.arc } })
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return row

@@ -2844,6 +2844,19 @@ function Driver.AttachOverlay(rec, f)
     if rec.kind == "spell" then SyncGate(rec, f) end
 end
 
+-- /arcauras why (UI\AD_WhyReport.lua words it): this driver's hold on an icon.
+-- Nothing on a button is read.
+function Driver.Report(id)
+    local e = entries[id]
+    if not e then return { attached = false } end
+    local slots = {}
+    for _, s in ipairs(e.subs or {}) do
+        slots[#slots + 1] = { unit = s.unit, harmful = s.harmful == true, quiet = s.quiet == true }
+    end
+    return { attached = true, parked = e.parked == true, slots = slots,
+        shared = e.share ~= nil and e.subs == e.share }
+end
+
 function Driver.Detach(id)
     local entry = entries[id]
     if not entry then return end

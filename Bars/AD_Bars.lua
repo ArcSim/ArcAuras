@@ -2658,6 +2658,8 @@ end
 function Bars.EvenParts(entry)
     local rec, kind = entry.rec, entry.kind
     if not rec or kind == "swing" or Bars.RingOn(rec) then return nil end
+    -- Equal parts off: the bar keeps its exact length, parts may differ by a pixel
+    if R(rec, "size", "evenParts") == false then return nil end
     local KT = Bars.KINDS[kind]
     if KT and KT.TickFractions then return nil end
     local n, gap = 1, 0
@@ -2679,8 +2681,31 @@ function Bars.EvenParts(entry)
             gap = math.max(1, math.floor((R(rec, "ticks", "tickThickness") or 2) + 0.5))
         end
     end
+    -- a bar-style rune or essence bar with no marks: its recharge slots are
+    -- the parts, side by side
+    local RC = Bars.ResCells
+    if n < 2 and kind == "resource" and not entry.pipsOn and RC and RC.Recharges(entry) then
+        local m = Bars.PlainMax(entry)
+        n = (m and m >= 1 and m <= 20) and RC.CellCount(entry, math.floor(m)) or 1
+        gap = 0
+    end
     if n < 2 or n > 60 then return nil end
     return n, gap
+end
+
+-- Whether a bar can be cut into equal parts at all, from its settings alone:
+-- the Equal parts switch shows only there
+function Bars.CanEvenParts(rec)
+    if not rec or rec.barKind == "swing" or Bars.RingOn(rec) then return false end
+    local k = rec.barKind
+    if k == "cooldown" and rec.barMode == "stack" then return true end
+    if k == "stack" and R(rec, "segments", "segmentsShow") then return true end
+    if k == "resource" and R(rec, "resource", "style") ~= "pips" and R(rec, "resource", "style") ~= "segmented"
+        and R(rec, "resource", "style") ~= "icons" and NS.IsForever ~= true then
+        local pt = NS.Schema and NS.Schema.ResPower and NS.Schema.ResPower(rec)
+        if pt == 5 or pt == 19 then return true end
+    end
+    return R(rec, "ticks", "ticksShow") == true and R(rec, "ticks", "tickMode") == "all"
 end
 
 -- Where mark i of n starts on a fill of lenPx whole pixels, marks of k pixels
@@ -3775,6 +3800,8 @@ local function ResourceRefresh(entry)
             entry.segments = 1
             LayoutDividers(shell, rec, 1)
         end
+        -- the equal-parts trim needs the count: styling ran before it was known
+        Bars.EvenFill(entry)
         LayoutPips(entry)
         LayoutTicks(entry)
         PredictLayout(entry)
@@ -3824,7 +3851,8 @@ local function ResourceRefresh(entry)
         local interp = (R(rec, "fill", "smoothing") ~= false) and INTERP_SMOOTH or INTERP_NONE
         -- under bar-style rune / essence slots the count steps, never glides
         if Bars.ResCells and Bars.ResCells.NoSmooth(entry) then interp = INTERP_NONE end
-        if interp then shell.fill:SetValue(cur, interp) else shell.fill:SetValue(cur) end
+        local shown = (Bars.ResCells and Bars.ResCells.SlotsDrawAll(entry)) and 0 or cur
+        if interp then shell.fill:SetValue(shown, interp) else shell.fill:SetValue(shown) end
     end
     -- the readout may take another read of the same power (whole shards)
     ResourceText(entry, (RP and RP.Owns(pt) and RP.TextValue(pt, cur)) or cur, range)

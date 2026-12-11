@@ -1,5 +1,17 @@
 # Arc Auras
 
+## 3.5.1
+
+An Equal parts switch for bars.
+
+### New Features
+
+- **Equal parts** - Pick equal parts or the bar's exact length.
+
+### Bug Fixes
+
+- **Resource bars** - Same size before and after opening the options.
+
 ## 3.5.0
 
 Debuff types, party auras and a Speech page.

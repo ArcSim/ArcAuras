@@ -13,6 +13,20 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.1",
+        intro = "An Equal parts switch for bars.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Equal parts",
+                    desc = "Pick equal parts or the bar's exact length." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Resource bars",
+                    desc = "Same size before and after opening the options." },
+            } },
+        },
+    },
+    {
         version = "3.5.0",
         intro = "Debuff types, party auras and a Speech page.",
         sections = {
@@ -2232,6 +2246,24 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.1",
+        intro = "Rune bar fixes and an Equal parts switch.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Equal parts",
+                    desc = "Pick equal parts or the bar's exact length." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Rune bars",
+                    desc = "The background shows behind recharging runes." },
+                { title = "Rune and essence bars",
+                    desc = "Recharging slots line up with the tick marks." },
+                { title = "Resource bars",
+                    desc = "Same size before and after opening the options." },
+            } },
+        },
+    },
     {
         version = "3.5.0",
         intro = "Debuff types, party auras and a Speech page.",

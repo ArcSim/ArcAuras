@@ -2149,6 +2149,7 @@ Entrance length (s)
 Entries
 Entry ID
 Entry duration (s)
+Equal parts
 Equipped
 Essence
 Evenly spaced
@@ -2181,6 +2182,7 @@ Every item of this kind: the icon follows the one you last used, as the Cooldown
 Every module is enabled.
 Every other kind
 Every other kind of %s (%d)
+Every part the same width. The bar may draw a few pixels shorter than its width.
 Every piece back where it ships, both shown, the default spacing. Asks for a second click.
 Every piece you can get outside raids that beats your gear, by where it comes from.
 Every point

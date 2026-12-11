@@ -67,6 +67,13 @@ function RC.NoSmooth(entry)
     return not entry.pipsOn and entry.rsOn == true
 end
 
+-- Runes 1 to 6 in their own slots: a ready rune need not sit at the left, so
+-- a count fill from the left would show through a recharging slot.
+function RC.SlotsDrawAll(entry)
+    return not entry.pipsOn and entry.rsOn == true and entry.powerType == RC.RUNES
+        and K.R(entry.rec, "resource", "runeOrder") == "fixed"
+end
+
 function RC.Drain(entry)
     return K.R(entry.rec, "resource", "rechargeFill") == "down"
 end
@@ -390,11 +397,23 @@ function RC.BarLaid(entry)
     local px = K.Px(shell)
     local L, cross = vertical and H or W, vertical and W or H
     local path = K.ResolveBarTexture(K.R(rec, "fill", "texture"))
+    -- marks that cut the fill into n equal parts: each slot is exactly its part,
+    -- so no recharge starts under a mark
+    local en, gap = Bars.EvenParts(entry)
+    local lenPx = math.floor(L / px + 0.5)
+    local partW = (en == n and Bars.EvenAt(lenPx, n, gap, 1)) or nil
     for i = 1, n do
         local s = RC.EnsureSlot(entry, i)
-        local a = math.floor(L * (i - 1) / n / px + 0.5) * px
-        local b = math.floor(L * i / n / px + 0.5) * px
-        local len = math.max(px, b - a)
+        local a, len
+        if partW then
+            a, len = (i - 1) * (partW + gap) * px, partW * px
+        else
+            -- edges round up: the count fill under the slots ends at i / n,
+            -- inside slot i, never a sliver into the next
+            a = math.ceil(L * (i - 1) / n / px - 1e-6) * px
+            local b = (i == n) and L or math.ceil(L * i / n / px - 1e-6) * px
+            len = math.max(px, b - a)
+        end
         if rech then
             PlaceAlong(s.bar, host, vertical, rev, a, len, cross)
             s.bar:SetFrameLevel(host:GetFrameLevel() + 1)

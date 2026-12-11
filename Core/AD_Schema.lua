@@ -4001,6 +4001,11 @@ Schema.bar = {
         height  = { d = 24, t = "int", min = 1, max = 600, label = "Bar height", showIf = function(r) return Schema.NotInBarGroup(r) end },
         -- Multiplies width and height rather than calling SetScale.
         scale   = { d = 1, t = "num", min = 0.25, max = 4, label = "Bar scale", showIf = function(r) return Schema.NotInBarGroup(r) end },
+        -- on: every part between marks, slots or dividers the same width, the
+        -- bar a few pixels short; off: the exact length, parts a pixel apart
+        evenParts = { d = true, t = "bool", label = "Equal parts",
+            desc = "Every part the same width. The bar may draw a few pixels shorter than its width.",
+            showIf = function(r) return NS.Bars ~= nil and NS.Bars.CanEvenParts ~= nil and NS.Bars.CanEvenParts(r) end },
         opacity = { d = 1, t = "num", min = 0.1, max = 1, label = "Opacity" },
     } },
     fill = { push = true, inherit = true, kinds = BK_DRAWN, fields = {

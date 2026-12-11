@@ -2151,6 +2151,7 @@ L["Entrance length (s)"] = true
 L["Entries"] = true
 L["Entry ID"] = true
 L["Entry duration (s)"] = true
+L["Equal parts"] = true
 L["Equipped"] = true
 L["Essence"] = true
 L["Evenly spaced"] = true
@@ -2183,6 +2184,7 @@ L["Every item of this kind: the icon follows the one you last used, as the Coold
 L["Every module is enabled."] = true
 L["Every other kind"] = true
 L["Every other kind of %s (%d)"] = true
+L["Every part the same width. The bar may draw a few pixels shorter than its width."] = true
 L["Every piece back where it ships, both shown, the default spacing. Asks for a second click."] = true
 L["Every piece you can get outside raids that beats your gear, by where it comes from."] = true
 L["Every point"] = true

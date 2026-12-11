@@ -116,7 +116,34 @@ function RP.IsPoint(pt) return RP.POINT_MAX[pt] ~= nil end
 function RP.Pseudo(pt) return pt ~= nil and pt >= RP.STAGGER end
 
 -- the powers whose value this file reads instead of a plain UnitPower
-function RP.Owns(pt) return pt == RP.SHARDS or RP.Pseudo(pt) end
+function RP.Owns(pt) return pt == RP.SHARDS or pt == RP.RUNES or RP.Pseudo(pt) end
+
+-- Ready runes, counted from the same rune reads the cells draw from, so the
+-- count fill under bar-style slots never shows past them. A secret read
+-- leaves it to UnitPower. The reads are kept for the cell feed that follows
+-- in the same refresh, so each rune is read once per event.
+local runeS, runeD, runeR, runeN, runeAt = {}, {}, {}, 0, nil
+local function ReadyRunes()
+    if not GetRuneCooldown then return nil end
+    local max = UnitPowerMax("player", RP.RUNES)
+    if not Plain(max) or max < 1 then max = RP.POINT_MAX[RP.RUNES] end
+    local n, hidden = 0, false
+    for i = 1, max do
+        local s, d, ready = GetRuneCooldown(i)
+        runeS[i], runeD[i], runeR[i] = s, d, ready
+        if issecretvalue and issecretvalue(ready) then hidden = true
+        elseif ready == true then n = n + 1 end
+    end
+    runeN, runeAt = max, GetTime()
+    if hidden then return nil end
+    return n
+end
+
+-- rune i: the read the count just made, else a fresh one
+local function RuneRead(i)
+    if runeAt == GetTime() and i <= runeN then return runeS[i], runeD[i], runeR[i] end
+    return GetRuneCooldown(i)
+end
 
 function RP.FallbackMax(pt)
     if pt == RP.STAGGER then return 100 end
@@ -136,6 +163,11 @@ function RP.Current(pt)
     if pt == RP.SHARDS then
         if not RP.PartShards() then return UnitPower("player", RP.SHARDS) end
         return UnitPower("player", RP.SHARDS, true)
+    end
+    if pt == RP.RUNES then
+        local n = ReadyRunes()
+        if n ~= nil then return n end
+        return UnitPower("player", RP.RUNES)
     end
     if pt == RP.STAGGER then return UnitStagger and UnitStagger("player") or 0 end
     if pt == RP.MSW then return AuraStacks(SPELL.msw) end
@@ -387,7 +419,7 @@ function RP.FeedRunes(entry)
         local rd = runeReads[i] or {}
         runeReads[i] = rd
         rd.i = i
-        rd.key, rd.start, rd.duration = RuneKey(GetRuneCooldown(i))
+        rd.key, rd.start, rd.duration = RuneKey(RuneRead(i))
         rd.rank = RUNE_RANK[rd.key:sub(1, 1)]
         runeOrder[i] = rd
     end

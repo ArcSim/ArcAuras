@@ -13175,7 +13175,7 @@ local function BuildBarPane()
     BarBlock("Shape", "fill", "Appearance", { "shape", "ringThick", "ringStart", "ringDir" }, nil, SF, true)
     -- bar style only: the bar's own size
     local sizeVis = BarBlock("Bar Size", "size", "Appearance", {
-        "width", "height", "scale", "opacity",
+        "width", "height", "scale", "evenParts", "opacity",
     }, function(r) return NotPips(r) and not IsText(r) and not IsTexture(r) and r.barKind ~= "wheel" end, SF)
     -- An anchored bar can take its size from its target: the Anchor block's
     -- match rows again, where the size is set. Not a BarSub: these are anchor

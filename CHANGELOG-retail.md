@@ -1,5 +1,19 @@
 # Arc Auras
 
+## 3.5.1
+
+Rune bar fixes and an Equal parts switch.
+
+### New Features
+
+- **Equal parts** - Pick equal parts or the bar's exact length.
+
+### Bug Fixes
+
+- **Rune bars** - The background shows behind recharging runes.
+- **Rune and essence bars** - Recharging slots line up with the tick marks.
+- **Resource bars** - Same size before and after opening the options.
+
 ## 3.5.0
 
 Debuff types, party auras and a Speech page.

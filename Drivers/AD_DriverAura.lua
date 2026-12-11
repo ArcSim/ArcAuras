@@ -117,14 +117,27 @@ end
 --   driver.auraType  "buff" | "debuff" ("petbuff" reads as a pet buff)
 --   driver.unit      player | target | focus | pet | party1..party4
 --   driver.caster    nil = anyone | "mine" | "others" (ownOnly reads as "mine")
+--   driver.dispelType nil = the spell IDs | "Magic" | "Curse" | "Disease" | "Poison":
+--                    any debuff of that type, the game's own dispel-type filter
 
 local AURA_UNITS = { player = true, target = true, focus = true, pet = true,
     party1 = true, party2 = true, party3 = true, party4 = true }
 Driver.AURA_UNITS = AURA_UNITS
 
+-- The game filters dispel types on every unit (only spell IDs are refused on
+-- a friendly unit's debuffs), so a type icon reads its party's debuffs.
+Driver.DISPEL_TYPES = { Magic = true, Curse = true, Disease = true, Poison = true }
+function Driver.TypeOf(d)
+    local t = type(d) == "table" and d.dispelType or nil
+    return Driver.DISPEL_TYPES[t] and t or nil
+end
+
 local function ShapeOf(d)
     d = d or {}
     local t = d.auraType or "buff"
+    -- a debuff type (Driver.TypeOf) is a debuff; spelled out so the bars' lift of this function stands alone
+    local dt = d.dispelType
+    if dt == "Magic" or dt == "Curse" or dt == "Disease" or dt == "Poison" then t = "debuff" end
     local unit = d.unit
     if not AURA_UNITS[unit] then
         unit = (t == "debuff" and "target") or (t == "petbuff" and "pet") or "player"
@@ -261,7 +274,7 @@ end
 -- unless two or more.
 Driver.LIST_MAX = 6
 local function ListRanks(d)
-    if type(d) ~= "table" or d.sort ~= "list" then return nil end
+    if type(d) ~= "table" or d.sort ~= "list" or Driver.TypeOf(d) then return nil end
     local ids = Store.AuraIDList(d)
     if #ids < 2 then return nil end
     local out = {}
@@ -414,8 +427,28 @@ Driver.TrackedIDs = TrackedIDs
 
 -- Every tracked id on the one button. No ids gets the never-matching id 0,
 -- never an empty set: a HELPFUL slot with no id filter shows an arbitrary buff.
-local IncludeMap = Store.AuraIncludeMap
+-- A type icon's map holds its type's name instead, which Driver.Cand turns
+-- into the type filter, so its slot is never left open either.
+local function IncludeMap(d)
+    local t = Driver.TypeOf(d)
+    if t then return { [t] = true } end
+    return Store.AuraIncludeMap(d)
+end
 Driver.IncludeMap = IncludeMap
+
+-- The candidate filters for a map: a type's name filters by dispel type, the
+-- never-matching id 0 parks, anything else filters by spell ID.
+function Driver.Cand(ids)
+    local types
+    for k in pairs(ids) do
+        if Driver.DISPEL_TYPES[k] then
+            types = types or {}
+            types[k] = true
+        end
+    end
+    if types and ids[0] == nil then return { includeDispelTypes = types } end
+    return { includeSpellIDs = ids }
+end
 -- A lane's own ids: its rank's in list order, else every tracked id.
 local function LaneMap(d, lane)
     if lane.rankIDs then
@@ -883,6 +916,8 @@ local function LaneIDs(rec, slot, row)
     local listed = not row and ListRanks(d) ~= nil
     -- an overlay has Glow for only in list order: else its glow follows every id it tracks
     local pick = (overlay and not listed) and 0 or (tonumber(R("activeGlowFor")) or 0)
+    -- a type icon has no spell to pick: its glow follows the type
+    if Driver.TypeOf(d) then pick = 0 end
     -- in list order each aura's own button draws its glow (RankOpts); a lane
     -- only for what a button cannot do: wait for combat, or its own strata
     if listed and R("activeGlowCombatOnly") ~= true and not timed and not OwnGlowStrata(rec, suf) and not gated then
@@ -1126,6 +1161,8 @@ end
 
 local function SideBlind(side, harmful, ids)
     if side == SIDE_UNKNOWN then return false end
+    -- the dispel-type filter is honoured on every side
+    if Driver.Cand(ids).includeDispelTypes then return false end
     local own, assist = side >= 2, side % 2 == 1
     if harmful then
         if not assist then return false end
@@ -1676,7 +1713,7 @@ function MG.Make(iconId, entry, k, startParked)
                     MG.Piece(b, ml)
                     MG.Rung(b, ml)
                 end,
-                candidateFilters = { includeSpellIDs = ids },
+                candidateFilters = Driver.Cand(ids),
             })
             -- off until its stage holds its picture (MG.Alpha)
             SlotOn(c, key, false, lane.harmful, ids, lane.unit)
@@ -1744,7 +1781,7 @@ local function EnsureGlowSlots(iconId, entry, startParked)
                                 GlowOpts(e, AuraButtonOpts(e), g))
                         end
                     end,
-                    candidateFilters = { includeSpellIDs = ids },
+                    candidateFilters = Driver.Cand(ids),
                 })
                 SlotOn(c, key, not (startParked or not gids), lane.harmful, ids, lane.unit)
             end
@@ -1789,7 +1826,7 @@ local function EnsureSlots(iconId, rec, startParked)
             RepointContainer(c, lane.unit)
             if not stage then FollowScale(c, entry.holder) end
             c:SetAuraSlotFilterString(s.key, FilterForLane(d, lane))
-            c:SetAuraSlotCandidateFilters(s.key, { includeSpellIDs = ids })
+            c:SetAuraSlotCandidateFilters(s.key, Driver.Cand(ids))
             s.unit, s.harmful, s.rise, s.rank, s.rankIDs = lane.unit, lane.harmful, lane.rise, lane.rank, lane.rankIDs
             s.ids, s.filterSig, s.quiet = ids, FilterSig(ids), nil
             c:Show()
@@ -1833,7 +1870,7 @@ local function EnsureSlots(iconId, rec, startParked)
                     end
                     Factory.AuraButtonMouse(b, r)
                 end,
-                candidateFilters = { includeSpellIDs = ids },
+                candidateFilters = Driver.Cand(ids),
             }, lane))
             SlotOn(c, key, not startParked, lane.harmful, ids, lane.unit)
         end
@@ -1979,7 +2016,7 @@ local function ApplySubs(entry, list, parked)
         local sig = FilterSig(ids)
         if sub.filterSig ~= sig then
             sub.filterSig = sig
-            c:SetAuraSlotCandidateFilters(sub.key, { includeSpellIDs = ids })
+            c:SetAuraSlotCandidateFilters(sub.key, Driver.Cand(ids))
         end
         sub.ids = ids
         SlotOn(c, sub.key, not parked and not sub.quiet, sub.harmful, ids, sub.unit)
@@ -2000,7 +2037,7 @@ local function ApplySlotFilters(entry, parked)
         local sig = FilterSig(ids)
         if g.filterSig ~= sig then
             g.filterSig = sig
-            c:SetAuraSlotCandidateFilters(g.key, { includeSpellIDs = ids })
+            c:SetAuraSlotCandidateFilters(g.key, Driver.Cand(ids))
         end
         g.ids = ids
         SlotOn(c, g.key, gids ~= nil and not g.quiet, g.harmful, ids, g.unit)
@@ -2017,7 +2054,7 @@ local function ApplySlotFilters(entry, parked)
             local sig = FilterSig(ids)
             if s.filterSig ~= sig then
                 s.filterSig = sig
-                c:SetAuraSlotCandidateFilters(s.key, { includeSpellIDs = ids })
+                c:SetAuraSlotCandidateFilters(s.key, Driver.Cand(ids))
             end
             s.ids = ids
             SlotOn(c, s.key, on and not s.off, s.harmful, ids, s.unit)
@@ -2080,6 +2117,7 @@ Driver.IsAccessible = IsAccessible
 -- d: the aura shape the lane tracks (a bar glow's own, Bars\AD_BarGlow.lua).
 function Driver.LaneBlindFor(unit, harmful, d)
     if not NS.AuraEngine1210 or (unit ~= "target" and unit ~= "focus") then return false end
+    if Driver.TypeOf(d) then return false end
     if not (UnitExists and UnitCanAssist) then return false end
     local on = UnitExists(unit)
     if (issecretvalue and issecretvalue(on)) or on ~= true then return false end

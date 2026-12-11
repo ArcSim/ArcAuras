@@ -36,7 +36,7 @@ UA.NO_KEYS = {}
 -- a type with no look of its own reads through this (never written)
 UA.NO_LOOK = setmetatable({}, { __newindex = function() end })
 UA.UNITS = { player = true, pet = true, target = true, focus = true, nameplate = true,
-    party = true, party1 = true, party2 = true, party3 = true, party4 = true, raid = true }
+    partyme = true, party = true, party1 = true, party2 = true, party3 = true, party4 = true, raid = true }
 -- The unit token stays the same when it points at someone new, and the
 -- container re-reads only on its own unit's aura events.
 UA.SWAP = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED", pet = "UNIT_PET",
@@ -65,7 +65,8 @@ function UA.Token(i) return "nameplate" .. i end
 -- The token container i follows: a plate's, a member's, or the unit.
 function UA.TokenFor(cfg, i)
     if cfg.plates then return UA.Token(i) end
-    if cfg.members then return cfg.members.prefix .. i end
+    local m = cfg.members
+    if m then return (m.tokens and m.tokens[i]) or (m.prefix .. i) end
     return cfg.unit
 end
 
@@ -73,6 +74,13 @@ end
 function UA.SwapKey(unit)
     if unit:find("^party%d") or unit:find("^raid%d") then return "group" end
     return unit
+end
+
+-- A runtime's swap: member rows all follow the roster, the player's own row
+-- among them too.
+function UA.KeyOf(rt)
+    if rt.mode == "members" then return "group" end
+    return UA.SwapKey(rt.sent.unit)
 end
 
 function UA.ModeOf(cfg)
@@ -863,7 +871,10 @@ function UA.FrameUnit(f, map)
     local unit = f.unit
     if unit == nil and f.GetAttribute then unit = f:GetAttribute("unit") end
     if (issecretvalue and issecretvalue(unit)) or type(unit) ~= "string" then return end
-    map[unit] = map[unit] or f
+    if map[unit] then return end
+    map[unit] = f
+    -- the order found, so a character shown twice always takes the same frame
+    map[#map + 1] = unit
 end
 
 function UA.FindFrames(cfg, n)
@@ -874,7 +885,28 @@ function UA.FindFrames(cfg, n)
     for g = 1, 8 do
         for m = 1, 5 do UA.FrameUnit(_G["CompactRaidGroup" .. g .. "Member" .. m], map) end
     end
-    for i = 1, n do out[i] = map[UA.TokenFor(cfg, i)] end
+    local byGuid = cfg.members and cfg.members.byGuid
+    local seen
+    for i = 1, n do
+        local token = UA.TokenFor(cfg, i)
+        local f = map[token]
+        if not f and byGuid then
+            seen = seen or UA.FramesByGuid(map)
+            local guid = UA.GuidOf(token)
+            if guid then f = seen[guid] end
+        end
+        out[i] = f
+    end
+    return out
+end
+
+-- The frames by who they show; a secret or empty answer names nobody.
+function UA.FramesByGuid(map)
+    local out = {}
+    for _, unit in ipairs(map) do
+        local guid = UA.GuidOf(unit)
+        if guid and guid ~= "" and not out[guid] then out[guid] = map[unit] end
+    end
     return out
 end
 
@@ -1171,7 +1203,7 @@ function UA.ArmSwaps()
     local want = {}
     for gid in pairs(UA.placed) do
         local rt = UA.runtimes[gid]
-        local key = rt and UA.SwapKey(rt.sent.unit)
+        local key = rt and UA.KeyOf(rt)
         if key and UA.SWAP[key] then want[key] = true end
     end
     for unit, event in pairs(UA.SWAP) do
@@ -1195,7 +1227,7 @@ function UA.OnSwap(unit, who)
     local roster = unit == "group"
     for gid in pairs(UA.placed) do
         local rt = UA.runtimes[gid]
-        if rt and UA.SwapKey(rt.sent.unit) == unit then
+        if rt and UA.KeyOf(rt) == unit then
             local many = rt.mode == "members"
             for i = 1, many and UA.Covered(rt) or 1 do
                 local c = many and rt.cs[i] or UA.Shown(rt)

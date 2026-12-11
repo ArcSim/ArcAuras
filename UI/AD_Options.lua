@@ -767,7 +767,27 @@ function Options.AuraUnitAllowed(d, unit, auraType)
         return false
     end
     if t ~= "debuff" or unit == "target" or unit == "focus" then return true end
+    -- a debuff type is filtered on every unit
+    if NS.DriverAura ~= nil and NS.DriverAura.TypeOf and NS.DriverAura.TypeOf(d) then return true end
     return NS.DriverAura ~= nil and NS.DriverAura.IDsNeverSecret(d)
+end
+-- What an aura icon lights for: its spell IDs, or any debuff of one type
+-- (driver.dispelType, Drivers\AD_DriverAura.lua TypeOf). One dropdown, as the
+-- choices exclude each other; the spell IDs stay saved for a switch back.
+Options.AURA_TRACK_ITEMS = { { value = "spells", text = "These spells" },
+    { value = "Magic", text = "Any Magic debuff" }, { value = "Curse", text = "Any Curse debuff" },
+    { value = "Disease", text = "Any Disease debuff" }, { value = "Poison", text = "Any Poison debuff" } }
+function Options.AuraTrackOf(d)
+    return (NS.DriverAura and NS.DriverAura.TypeOf and NS.DriverAura.TypeOf(d)) or "spells"
+end
+-- A type reads debuffs: the units it keeps are every one it had.
+function Options.SetAuraTrack(d, v)
+    if NS.DriverAura.DISPEL_TYPES[v] then
+        d.dispelType = v
+        d.auraType = "debuff"
+    else
+        d.dispelType = nil
+    end
 end
 -- "You, then your target", the Cooldown Manager's rule, as one pick on a unit
 -- row: stored as unit = player + unit2 = target. The icon's own buttons run it
@@ -828,8 +848,9 @@ function Options.UnitPickItems(rec, d)
         table.insert(items, at, { value = Options.TWO_UNITS, text = "You, then your target" })
     end
     -- an aura icon's own units (not the aura on a spell icon)
+    -- a debuff type draws a piece per unit in a Dynamic aura group's rows too
     if rec and rec.kind == "aura" and d == rec.driver
-        and (Options.TwoUnitsOK(rec) or NS.DriverAura.UnitList(d)) then
+        and (Options.TwoUnitsOK(rec) or NS.DriverAura.UnitList(d) or NS.DriverAura.TypeOf(d)) then
         items[#items + 1] = { value = Options.SEVERAL_UNITS, text = "Several units" }
     end
     return items
@@ -8972,6 +8993,23 @@ local function BuildIconEditor(parent)
         return trackVis() and r ~= nil and r.kind == "aura"
     end
     Options.BuildYield()
+    -- its spell IDs or any debuff of a type (Options.AURA_TRACK_ITEMS)
+    AT.Tooltip(AT.RowDropdown(pg, win, "Tracks",
+        function()
+            local r = SelIcon()
+            return r and Options.AuraTrackOf(r.driver) or "spells"
+        end,
+        function(v)
+            local r = SelIcon()
+            if not r then return end
+            Options.SetAuraTrack(r.driver, v)
+            Store.Dirty("style", r.id)
+            RefreshAll()
+        end,
+        function() return Options.AURA_TRACK_ITEMS end,
+        auraVis), "Tracks",
+        "These spells: the spell IDs below. A debuff type: any debuff of that type on the units you pick, with its own icon.")
+    Options.BuildYield()
     AT.RowInput(pg, "Spell IDs",
         function()
             local r = SelIcon()
@@ -8994,7 +9032,7 @@ local function BuildIconEditor(parent)
             Store.Dirty("tree")
             RefreshAll()
         end,
-        auraVis,
+        function() return auraVis() and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
         "Spell IDs this icon lights for, separated by commas or spaces. One icon covers all of them. The first ID sets its art and name.",
         "e.g. 2825, 32182, 80353")
     -- Forever's ranks share only a name: the icon can follow the one you know
@@ -9011,7 +9049,7 @@ local function BuildIconEditor(parent)
             if v then r.driver.followRank = nil else r.driver.followRank = false end
             Store.Dirty("style", r.id)
         end,
-        function() return auraVis() and NS.IsForever == true end,
+        function() return auraVis() and NS.IsForever == true and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
         Options.FOLLOW_RANK_DESC)
     Options.BuildYield()
     Options.AuraSortRow(pg, win, function(r) return r and r.driver end, auraVis)
@@ -9050,7 +9088,8 @@ local function BuildIconEditor(parent)
             { value = "buff", text = "Buff" },
             { value = "debuff", text = "Debuff" },
         } end,
-        auraVis)
+        -- a debuff type is always a debuff
+        function() return auraVis() and Options.AuraTrackOf(SelIcon().driver) == "spells" end)
     Options.BuildYield()
     local unitRow = AT.RowDropdown(pg, win, "On unit",
         function()
@@ -10475,8 +10514,8 @@ local function BuildIconEditor(parent)
                 end })
         end
     end
-    -- the channel row waits for a picked sound (Schema SoundFileShows): speech
-    -- plays on no channel
+    -- the channel shows with every sound card, ready before a sound is picked;
+    -- speech plays on no channel (its tooltip says so)
     Block(CT, nil, "Sound channel", "alerts", { "soundChannel" }, { fxKind = "sound",
         lineName = false })
 
@@ -15702,6 +15741,11 @@ local function BuildSettingsPane()
     if Options.MySounds then
         Options.BuildYield()
         Options.MySounds.SettingsRows(pg, win)
+    end
+    -- the voice every spoken line uses, icons included (UI\AD_SoundOptions.lua)
+    if Options.Sound and Options.Sound.SpeechRows then
+        Options.BuildYield()
+        Options.Sound.SpeechRows(pg)
     end
     -- The game's Cooldown Manager, switched off here as in the game's own
     -- options: Arc Auras reads its lists, which work either way.

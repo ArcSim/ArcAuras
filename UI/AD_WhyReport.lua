@@ -49,7 +49,7 @@ end
 local function DriverLine(d)
     if type(d) ~= "table" then return nil end
     local parts = {}
-    for _, k in ipairs({ "spellID", "itemID", "category", "slotID", "unit", "auraType", "powerType" }) do
+    for _, k in ipairs({ "spellID", "itemID", "category", "slotID", "unit", "auraType", "dispelType", "powerType" }) do
         if d[k] ~= nil then parts[#parts + 1] = k .. " " .. P(d[k]) end
     end
     if type(d.itemIDs) == "table" then parts[#parts + 1] = "items " .. table.concat(d.itemIDs, ",") end

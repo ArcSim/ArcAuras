@@ -40,7 +40,21 @@ NS.DriverAuraRows = AR
 AR.OPT_IN = "DisableUntrustedLayoutScriptsTemplate"
 
 AR.KEY = "adPiece"
-AR.BASE = { player = "HELPFUL", target = "HARMFUL", pet = "HELPFUL" }
+AR.BASE = { player = "HELPFUL", target = "HARMFUL", pet = "HELPFUL",
+    party1 = "HARMFUL", party2 = "HARMFUL", party3 = "HARMFUL", party4 = "HARMFUL" }
+-- The units a debuff type icon gets a piece on, one each: those the row's
+-- swaps follow (focus has no swap here, raid tokens are too many pieces).
+AR.TYPE_UNITS = { player = true, target = true, pet = true, party1 = true, party2 = true, party3 = true, party4 = true }
+
+-- A pool's list for a unit, made on first use (party units join on demand).
+function AR.ListOf(pool, unit)
+    local list = pool[unit]
+    if not list then
+        list = {}
+        pool[unit] = list
+    end
+    return list
+end
 -- A centered row's copy runs at this scale, so on screen it is half as wide
 -- as the real row: the real row starts at the copy's left edge.
 AR.COPY_SCALE = 0.5
@@ -216,7 +230,7 @@ function AR.Make(unit, staged, lane)
 end
 
 function AR.Take(unit, staged, lane)
-    local list = ((lane and AR.lpool) or (staged and AR.spool) or AR.pool)[unit]
+    local list = AR.ListOf((lane and AR.lpool) or (staged and AR.spool) or AR.pool, unit)
     local p = list[#list]
     if p then
         list[#list] = nil
@@ -239,7 +253,7 @@ function AR.Give(p)
     p.rec, p.slotRecs[1], p.copy, p.shape, p.slot, p.rowLanes, p.piece = nil, nil, nil, nil, nil, nil, nil
     p.flow = nil
     if AR.Send(p, nil) then AR.pending = true end
-    local list = ((p.lane and AR.lpool) or (p.stage and AR.spool) or AR.pool)[p.unit]
+    local list = AR.ListOf((p.lane and AR.lpool) or (p.stage and AR.spool) or AR.pool, p.unit)
     list[#list + 1] = p
 end
 
@@ -248,6 +262,8 @@ end
 function AR.Send(p, rec)
     local G = NS.DriverAuraGroups
     local ids, fstr, exempt = G.ParkMap(), AR.BASE[p.unit], false
+    -- a type icon shows one debuff a unit
+    p.one = rec ~= nil and NS.DriverAura.TypeOf ~= nil and NS.DriverAura.TypeOf(rec.driver) ~= nil
     if rec then
         local i, f, e = G.MemberMapFor(rec, p.unit)
         if i and i[0] == nil then
@@ -267,7 +283,7 @@ function AR.SendSet(p, ids, fstr, exempt, n, order)
     local G, DA = NS.DriverAuraGroups, NS.DriverAura
     local parked = ids[0] ~= nil
     -- the cap while the target's hostility gate is open (AR.Recap)
-    p.capOpen = (G.SLOT_CAP[p.unit] or 1) * n
+    p.capOpen = ((not p.one and G.SLOT_CAP[p.unit]) or 1) * n
     local cap = 0
     if not parked then
         cap = p.capOpen
@@ -282,7 +298,7 @@ function AR.SendSet(p, ids, fstr, exempt, n, order)
     if parked then c:SetAuraGroupMaxFrameCount(AR.KEY, 0) end
     if s.filter ~= fstr then c:SetAuraGroupFilterString(AR.KEY, fstr) end
     if s.order ~= order and c.SetAuraGroupSortMethod then c:SetAuraGroupSortMethod(AR.KEY, AR.Sort(order)) end
-    if s.sig ~= sig then c:SetAuraGroupCandidateFilters(AR.KEY, { includeSpellIDs = ids }) end
+    if s.sig ~= sig then c:SetAuraGroupCandidateFilters(AR.KEY, DA.Cand(ids)) end
     if not parked then c:SetAuraGroupMaxFrameCount(AR.KEY, cap) end
     -- parked, the piece stops listening too (Drivers\AD_DriverAura.lua SlotOn)
     if c.SetAuraGroupEnabled then c:SetAuraGroupEnabled(AR.KEY, not parked) end
@@ -306,6 +322,8 @@ end
 -- narrowed to the picked spell and its ranks by name; nil = no lane.
 function AR.LaneIDs(rec, slot, pieceIDs)
     if not (rec and slot and NS.DriverAura.RowGlowIDs(rec, slot)) then return nil end
+    -- a type icon's glow follows its type: there is no spell to narrow to
+    if NS.DriverAura.TypeOf(rec.driver) then return pieceIDs end
     local suf = (slot > 1) and tostring(slot) or ""
     local pick = tonumber(Store.Resolve(rec, "auraActive", "activeGlowFor" .. suf)) or 0
     if pick <= 0 then return pieceIDs end
@@ -410,6 +428,30 @@ function AR.UnitOf(rec)
     return nil
 end
 
+-- Every unit a member draws on in play, in its order. A debuff type icon gets
+-- a piece on each unit it lists, side by side in its spot: the game sizes
+-- each, so a unit without one takes no room, in combat too; nothing here can
+-- know which units have one (that read is secret), so a debuff on two
+-- members shows twice. Any other member: its one unit, or none.
+function AR.UnitsOf(rec)
+    local DA = NS.DriverAura
+    if DA.TypeOf(rec.driver) then
+        local out = {}
+        for _, l in ipairs(DA.UnitLanes(rec.driver)) do
+            if AR.TYPE_UNITS[l.unit] then out[#out + 1] = l.unit end
+        end
+        return out
+    end
+    local unit = AR.UnitOf(rec)
+    return unit and { unit } or {}
+end
+
+-- A member's piece key on one of its units: the first keeps the icon's id.
+function AR.PieceKey(rec, i, unit)
+    if i == 1 then return rec.id end
+    return rec.id .. "@" .. unit
+end
+
 -- The grid as the editor draws it (PlaceGroup's cells, nothing written): its
 -- box, each member's visual row and column, the steps.
 function AR.Grid(g, members)
@@ -470,17 +512,18 @@ end
 -- The piece for rec in `set` (a group's pieces or its copies), kept while its
 -- unit and stage are the same, else taken from the pool; nil while none can be
 -- made. staged: rec wears its Missing look in the row.
-function AR.Piece(set, rec, unit, staged)
-    local p = set[rec.id]
+function AR.Piece(set, rec, unit, staged, key)
+    key = key or rec.id
+    local p = set[key]
     if p and (p.unit ~= unit or (p.stage ~= nil) ~= (staged == true)) then
         AR.Give(p)
-        set[rec.id] = nil
+        set[key] = nil
         p = nil
     end
     if not p then
         p = AR.Take(unit, staged)
         if not p then return nil end
-        set[rec.id] = p
+        set[key] = p
     end
     p.rec, p.slotRecs[1] = rec, rec
     return p
@@ -538,10 +581,11 @@ function AR.CopyLine(rt, list, keepCopy, grid, dir, a, horizontal)
         local e = list[i]
         local q
         if e.mode ~= "both" then
-            q = AR.Piece(rt.copies, e.rec, e.unit, false)
+            local key = e.key or e.rec.id
+            q = AR.Piece(rt.copies, e.rec, e.unit, false, key)
             if not q then return nil end
             q.copy = true
-            keepCopy[e.rec.id] = true
+            keepCopy[key] = true
             q.cfg.iconW, q.cfg.iconH = e.w, e.h
             if AR.Send(q, e.rec) then AR.pending = true end
             if E and E.FollowScale then
@@ -868,22 +912,35 @@ function AR.Place(g, gf, editMode)
     -- a line is a row (Horizontal) or a column (Vertical)
     local rows, keep, keepLane = {}, {}, {}
     for _, cell in ipairs(grid.cells) do
-        local unit = AR.UnitOf(cell.rec)
-        local mode = unit and AR.MissMode(cell.rec)
-        local p = unit and AR.Piece(rt.pieces, cell.rec, unit, mode ~= nil)
-        if p then
-            keep[cell.rec.id] = true
-            local w, h = AR.Dims(cell.rec, grid)
-            p.cfg.iconW, p.cfg.iconH = w, h
-            p.slotDims[1] = { w = w, h = h }
-            -- set before the piece's buttons style, so they leave these glows out
-            p.rowLanes = AR.Lanes(rt, cell.rec, unit, p, w, h, keepLane)
-            if AR.Send(p, cell.rec) then AR.pending = true end
-            if p.stage then AR.PaintLook(p, cell.rec, w, h) end
-            local line = vertical and cell.col or cell.row
-            rows[line] = rows[line] or {}
-            table.insert(rows[line], { p = p, rec = cell.rec, unit = unit, row = cell.row, col = cell.col,
-                w = w, h = h, mode = mode })
+        local units = AR.UnitsOf(cell.rec)
+        -- a member on several units wears no Missing look: it has no one piece
+        local mode = #units == 1 and AR.MissMode(cell.rec) or nil
+        for i, unit in ipairs(units) do
+            local key = AR.PieceKey(cell.rec, i, unit)
+            local p = AR.Piece(rt.pieces, cell.rec, unit, mode ~= nil, key)
+            if p then
+                keep[key] = true
+                local w, h = AR.Dims(cell.rec, grid)
+                p.cfg.iconW, p.cfg.iconH = w, h
+                p.slotDims[1] = { w = w, h = h }
+                -- set before the piece's buttons style, so they leave these glows out
+                p.rowLanes = AR.Lanes(rt, cell.rec, unit, p, w, h, keepLane, key)
+                if AR.Send(p, cell.rec) then AR.pending = true end
+                if unit:find("^party%d") then
+                    AR.ArmRoster()
+                    -- who it reads now, so the next roster change re-reads it only if that moved
+                    if p.guid == nil then
+                        local guid = UnitGUID(unit)
+                        if not (issecretvalue and issecretvalue(guid)) then p.guid = guid or "" end
+                    end
+                end
+                if p.stage then AR.PaintLook(p, cell.rec, w, h) end
+                local line = vertical and cell.col or cell.row
+                rows[line] = rows[line] or {}
+                -- i: a member's units keep their order inside its spot
+                table.insert(rows[line], { p = p, rec = cell.rec, unit = unit, row = cell.row, col = cell.col,
+                    w = w, h = h, mode = mode, key = key, i = i })
+            end
         end
     end
     for id, p in pairs(rt.pieces) do
@@ -901,10 +958,10 @@ function AR.Place(g, gf, editMode)
     local keepCopy = {}
     for line, list in pairs(rows) do
         if vertical then
-            table.sort(list, function(a, b) return a.row < b.row end)
+            table.sort(list, function(a, b) return a.row < b.row or (a.row == b.row and a.i < b.i) end)
             AR.LayCol(rt, gf, grid, list, align, grid.pad + line * (grid.w + grid.sx), keepCopy)
         else
-            table.sort(list, function(a, b) return a.col < b.col end)
+            table.sort(list, function(a, b) return a.col < b.col or (a.col == b.col and a.i < b.i) end)
             AR.LayRow(rt, gf, grid, list, align, -(grid.pad + line * (grid.h + grid.sy)), keepCopy)
         end
     end
@@ -926,11 +983,11 @@ end
 
 -- The lanes rec wants on piece p (kept, swapped or taken from the pool and
 -- sent their ids), marked in keepLane; returns the slots they carry, or nil.
-function AR.Lanes(rt, rec, unit, p, w, h, keepLane)
+function AR.Lanes(rt, rec, unit, p, w, h, keepLane, pkey)
     local DA, slots = NS.DriverAura, nil
     for k = 1, (NS.Schema and NS.Schema.AURA_GLOW_SLOTS) or 1 do
         if DA.RowGlowIDs(rec, k) then
-            local key = rec.id .. ":" .. k
+            local key = (pkey or rec.id) .. ":" .. k
             local L = rt.lanes[key]
             if L and L.unit ~= unit then
                 AR.Give(L)
@@ -1006,7 +1063,8 @@ function AR.FlowList(g, grid, axis)
     table.sort(cells, function(a, b) return Rank(a) < Rank(b) end)
     local list, byKey = {}, {}
     for _, cell in ipairs(cells) do
-        local unit = AR.UnitOf(cell.rec)
+        -- a debuff type icon cannot share a flow's spell ID filter
+        local unit = not NS.DriverAura.TypeOf(cell.rec.driver) and AR.UnitOf(cell.rec) or nil
         if unit then
             local ids, fstr, exempt = G.MemberMapFor(cell.rec, unit)
             local key = unit .. "|" .. fstr
@@ -1282,6 +1340,34 @@ function AR.OnPet(_, unit)
     end
 end
 
+-- A party token names someone new after a roster change, and a piece reads
+-- only on its own unit's aura events: a party piece whose token now names
+-- another character (a secret answer always counts) reads again, the rest
+-- not, so a raid's roster bursts cost nothing.
+function AR.OnRoster()
+    for _, rt in pairs(AR.runtimes) do
+        for _, set in ipairs({ rt.pieces, rt.copies, rt.lanes or {} }) do
+            for _, p in pairs(set) do
+                if p.rec and p.unit:find("^party%d") then
+                    local guid = UnitGUID(p.unit)
+                    if issecretvalue and issecretvalue(guid) then guid = false else guid = guid or "" end
+                    if guid == false or guid ~= p.guid then
+                        p.guid = guid
+                        if p.c:IsShown() and p.c.UpdateAllAuras then p.c:UpdateAllAuras() end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Listens from the first party piece on.
+function AR.ArmRoster()
+    if AR.rosterArmed then return end
+    AR.rosterArmed = true
+    Events.On("GROUP_ROSTER_UPDATE", "adar_roster", AR.OnRoster)
+end
+
 -- Combat end and loading screens: pool pieces still holding a filter park, and
 -- a rebuild lands what waited (pieces to make, filters to send, restyles).
 function AR.Settle()
@@ -1351,14 +1437,14 @@ function AR.PreBuild()
                 local grid = AR.Grid(g, AR.PreMembers(g))
                 local rows = {}
                 for _, cell in ipairs(grid.cells) do
-                    local unit = AR.UnitOf(cell.rec)
-                    if unit then
-                        local mode = AR.MissMode(cell.rec)
+                    local units = AR.UnitsOf(cell.rec)
+                    local mode = #units == 1 and AR.MissMode(cell.rec) or nil
+                    for _, unit in ipairs(units) do
                         for k = 1, (NS.Schema and NS.Schema.AURA_GLOW_SLOTS) or 1 do
-                            if DA.RowGlowIDs(cell.rec, k) then lanes[unit] = lanes[unit] + 1 end
+                            if DA.RowGlowIDs(cell.rec, k) then lanes[unit] = (lanes[unit] or 0) + 1 end
                         end
                         local t = mode and staged or need
-                        t[unit] = t[unit] + 1
+                        t[unit] = (t[unit] or 0) + 1
                         local line = AR.Pack(g) == "vertical" and cell.col or cell.row
                         rows[line] = rows[line] or {}
                         table.insert(rows[line], { unit = unit, mode = mode })
@@ -1369,7 +1455,7 @@ function AR.PreBuild()
                         if #items > 1 then
                             for _, it in ipairs(items) do
                                 -- a "both" element's step is constant: no copy
-                                if it.mode ~= "both" then need[it.unit] = need[it.unit] + 1 end
+                                if it.mode ~= "both" then need[it.unit] = (need[it.unit] or 0) + 1 end
                             end
                         end
                     end
@@ -1379,7 +1465,7 @@ function AR.PreBuild()
     end
     for _, set in ipairs({ { need, AR.pool, false }, { staged, AR.spool, true }, { lanes, AR.lpool, false, true } }) do
         for unit, n in pairs(set[1]) do
-            local list = set[2][unit]
+            local list = AR.ListOf(set[2], unit)
             while #list < n do
                 local p = AR.Make(unit, set[3], set[4])
                 if not p then break end

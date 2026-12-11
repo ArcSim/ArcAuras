@@ -13,6 +13,30 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.0",
+        intro = "Debuff types, party auras and a Speech page.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Aura icons",
+                    desc = "Track any Poison, Disease, Magic or Curse on your party." },
+                { title = "Aura groups",
+                    desc = "Show every aura on you and your party." },
+                { title = "Settings",
+                    desc = "Voice and speech rate now live in Settings." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Gear Value",
+                    desc = "Counts set bonuses and your own set pieces." },
+                { title = "Sound",
+                    desc = "The sound channel shows before a sound is picked." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Pack updates",
+                    desc = "Update my copy can switch settings off." },
+            } },
+        },
+    },
+    {
         version = "3.4.9",
         intro = "Resource bars that follow your stance.",
         sections = {
@@ -2208,6 +2232,32 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.0",
+        intro = "Debuff types, party auras and a Speech page.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Aura icons",
+                    desc = "Track any Poison, Disease, Magic or Curse on your party." },
+                { title = "Aura groups",
+                    desc = "Show every aura on you and your party." },
+                { title = "Settings",
+                    desc = "Voice and speech rate now live in Settings." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Gear Value",
+                    desc = "Counts set bonuses and your own set pieces." },
+                { title = "Sound",
+                    desc = "The sound channel shows before a sound is picked." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Pack updates",
+                    desc = "Update my copy can switch settings off." },
+                { title = "Soul shard bars",
+                    desc = "Affliction and Demonology fill whole shards only." },
+            } },
+        },
+    },
     {
         version = "3.4.9",
         intro = "Resource bars that follow your stance.",

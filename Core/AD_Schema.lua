@@ -579,22 +579,6 @@ local function AuraCovers(rec)
     return rec == nil or (F ~= nil and F.AuraCovers ~= nil and F.AuraCovers(rec) == true)
 end
 
--- The sound channel steers sound files only: the game's speech takes a volume
--- and no channel (C_VoiceChat.SpeakText), so the row waits for a picked sound.
-local function SoundFileShows(rec)
-    local Store, sec = NS.Store, Schema.icon and Schema.icon.alerts
-    if not (rec and Store and Store.Resolve and Store.KindOf and sec) then return true end
-    local kind = Store.KindOf(rec)
-    for f, def in pairs(sec.fields) do
-        if def.t == "sound" and Schema.Applies(def, sec, kind) and (not def.showIf or def.showIf(rec) == true) then
-            local v = Store.Resolve(rec, "alerts", f)
-            if type(v) == "string" and v ~= "" then return true end
-        end
-    end
-    return false
-end
-Schema.SoundFileShows = SoundFileShows
-
 -- "Show only when little time is left" needs the icon's own button.
 local function TimeGateShows(rec)
     local DA = NS.DriverAura
@@ -1628,8 +1612,7 @@ Schema.icon = {
                 return t
             end)(),
             label = "Sound channel",
-            desc = "Which of the game's volume sliders the sounds follow. Spoken words use WoW's text to speech volume.",
-            showIf = SoundFileShows },
+            desc = "Which of the game's volume sliders the sounds follow. Spoken words use WoW's text to speech volume." },
         readySoundEnabled = { d = false, t = "bool", kinds = USE_CD, label = "Play a sound when ready" },
         readySound = { d = "", t = "sound", kinds = USE_CD, label = "Ready sound", dep = { field = "readySoundEnabled" } },
         readySpeech = { noDefault = true, inherit = false, d = "", t = "text", kinds = USE_CD, label = "Say when ready",
@@ -3016,9 +2999,14 @@ Schema.UNIT_AURA_PLATES = 40
 -- debuffs on a unit you cannot assist (a target, a focus, an enemy plate);
 -- elsewhere an exclude list is skipped, so the hidden aura would still show.
 -- Buffs on group members are honoured too, debuffs on them never.
-Schema.UNIT_AURA_GROUP = { party = true, party1 = true, party2 = true, party3 = true, party4 = true, raid = true }
--- Any member: one container per token, wrap blocks to a line.
+Schema.UNIT_AURA_GROUP = { partyme = true, party = true, party1 = true, party2 = true, party3 = true, party4 = true,
+    raid = true }
+-- Any member: one container per token, wrap blocks to a line. tokens: each
+-- container's unit in order, else prefix .. i. byGuid: a raid's frames show
+-- raid tokens, so a member with no frame of its own token takes the frame
+-- showing the same character.
 Schema.UNIT_AURA_MEMBERS = { party = { prefix = "party", count = 4, wrap = 1 },
+    partyme = { tokens = { "player", "party1", "party2", "party3", "party4" }, count = 5, wrap = 1, byGuid = true },
     raid = { prefix = "raid", count = 40, wrap = 5 } }
 function Schema.UnitAuraHideOK(unit, harmful)
     if harmful then return unit == "target" or unit == "focus" or unit == "nameplate" end
@@ -3315,9 +3303,9 @@ Schema.iconGroup = {
             showIf = function() return NS.DriverAuraGroups ~= nil and NS.DriverAuraGroups.IsAvailable() end,
             desc = "Tracked auras: the aura icons you add, matched by spell ID. All auras on a unit: every buff or debuff on a unit, no icons to add." },
         unit = { d = "player", t = "enum", values = { "player", "pet", "target", "focus",
-                "party", "party1", "party2", "party3", "party4", "raid", "nameplate" },
+                "partyme", "party", "party1", "party2", "party3", "party4", "raid", "nameplate" },
             labels = { player = "Player", pet = "Pet", target = "Target", focus = "Focus",
-                party = "Any party member", party1 = "Party 1", party2 = "Party 2", party3 = "Party 3",
+                partyme = "Me and my party", party = "Any party member", party1 = "Party 1", party2 = "Party 2", party3 = "Party 3",
                 party4 = "Party 4", raid = "Any raid member", nameplate = "Enemy nameplates" }, label = "Unit",
             valueIf = { focus = function()
                 return not (C_EventUtils and C_EventUtils.IsEventValid)
@@ -3345,7 +3333,7 @@ Schema.iconGroup = {
             desc = "On: the debuffs start on the line after the buffs. Off: they follow straight on.",
             dep = { { field = "shows", value = "unit" }, { field = "auraType", value = "both" },
                 { field = "unit", notValue = "nameplate" }, { field = "unit", notValue = "party" },
-                { field = "unit", notValue = "raid" } } },
+                { field = "unit", notValue = "partyme" }, { field = "unit", notValue = "raid" } } },
         showAt = { d = "group", t = "enum", values = { "group", "frames" },
             labels = { group = "In the group's place", frames = "On each party frame" }, label = "Show at",
             dep = { field = "shows", value = "unit" } },

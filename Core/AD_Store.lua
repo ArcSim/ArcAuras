@@ -8331,7 +8331,9 @@ local function ApplyPart(loc, view, part, map)
         for f in pairs(type(vo) == "table" and vo or {}) do fields[f] = true end
         for f in pairs(fields) do
             if Store.PartOf(fam, s, f) == part then
-                local v = type(vo) == "table" and vo[f] or nil
+                -- a false from the string must survive: it switches a setting off
+                local v
+                if type(vo) == "table" then v = vo[f] end
                 loc.o = loc.o or {}
                 if v == nil then
                     if type(loc.o[s]) == "table" then loc.o[s][f] = nil end
@@ -8368,7 +8370,8 @@ local function ApplyPart(loc, view, part, map)
                 for f in pairs(type(vs[s]) == "table" and vs[s] or {}) do fields[f] = true end
                 for f in pairs(fields) do
                     if Store.PartOf(fk, s, f) == part then
-                        local v = type(vs[s]) == "table" and vs[s][f] or nil
+                        local v
+                        if type(vs[s]) == "table" then v = vs[s][f] end
                         loc.inh = loc.inh or {}
                         loc.inh[fk] = loc.inh[fk] or {}
                         loc.inh[fk][s] = loc.inh[fk][s] or {}

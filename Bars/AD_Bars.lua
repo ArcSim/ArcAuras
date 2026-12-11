@@ -3761,10 +3761,11 @@ local function ResourceRefresh(entry)
     -- no plain max read yet: a point power's own count, never 100 (3 holy
     -- power would draw as 3 %)
     local range = cachedMax[pt] or Bars.PlainMax(entry) or 100
-    -- the fill's units per point: tenths for soul shards
+    -- the fill's units per point: tenths for Destruction's shards, so a spec
+    -- swap re-ranges the bar too
     local scale = RP and RP.Scale(pt) or 1
-    if entry.lastMax ~= range then
-        entry.lastMax = range
+    if entry.lastMax ~= range or entry.lastScale ~= scale then
+        entry.lastMax, entry.lastScale = range, scale
         -- folded: the fill runs to the middle, the second lap lights past it
         local RC = Bars.ResCells
         shell.fill:SetMinMaxValues(0, ((RC and RC.FillRange(entry, range)) or range) * scale)

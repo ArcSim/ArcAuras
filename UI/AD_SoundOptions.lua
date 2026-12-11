@@ -339,7 +339,8 @@ end
 
 -- Speech, shared by every spoken line in Arc Auras (CU.Speak): the voice and
 -- the rate are ours, the volume and the tick between lines are WoW's own text
--- to speech settings. Test voice speaks the item's first line.
+-- to speech settings. Test voice speaks the item's first line. Drawn on a
+-- Sound item and in Settings (no item there, so no vis and no Rec).
 SO.VOICES = { { value = "default", text = "WoW's voice" }, { value = "male", text = "A male voice" },
     { value = "female", text = "A female voice" } }
 function SO.SpeechRows(pg, vis, Rec)
@@ -375,7 +376,8 @@ function SO.SpeechRows(pg, vis, Rec)
         local CU, SN = NS.DriverCustom, NS.SoundItems
         if not CU then return end
         local line = "This is how Arc Auras speaks."
-        for _, r in ipairs((SN and Rec()) and SN.Rules(Rec()) or {}) do
+        local rec = Rec and Rec()
+        for _, r in ipairs((SN and rec) and SN.Rules(rec) or {}) do
             if r.act == "speak" and type(r.text) == "string" and r.text ~= "" then
                 line = r.text
                 break

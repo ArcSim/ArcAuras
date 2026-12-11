@@ -68,6 +68,14 @@ end
 local function MemberMapFor(rec, unit)
     local DA = NS.DriverAura
     local d = rec.driver or {}
+    -- a debuff type on every unit it lists: the type filter works on any
+    -- unit and side, so no hostility gate holds it back
+    if DA.TypeOf and DA.TypeOf(d) then
+        for _, l in ipairs(DA.UnitLanes(d)) do
+            if l.unit == unit then return DA.IncludeMap(d), DA.FilterForLane(d, { harmful = true }), true end
+        end
+        return ParkMap()
+    end
     local lane, harmful = DA.LaneOf(d)
     -- "You, then your target" (a Cooldown Manager import): a row gives each
     -- member one lane, the one its aura type names: a debuff on your target

@@ -1,5 +1,25 @@
 # Arc Auras
 
+## 3.5.0
+
+Debuff types, party auras and a Speech page.
+
+### New Features
+
+- **Aura icons** - Track any Poison, Disease, Magic or Curse on your party.
+- **Aura groups** - Show every aura on you and your party.
+- **Settings** - Voice and speech rate now live in Settings.
+
+### Improvements
+
+- **Gear Value** - Counts set bonuses and your own set pieces.
+- **Sound** - The sound channel shows before a sound is picked.
+
+### Bug Fixes
+
+- **Pack updates** - Update my copy can switch settings off.
+- **Soul shard bars** - Affliction and Demonology fill whole shards only.
+
 ## 3.4.9
 
 Resource bars that follow your stance.

@@ -762,6 +762,8 @@ end
 -- scale.extras = { items = { [itemID] = value or true },
 --   sets = { [setID] = { item = a piece's itemID, [pieces] = value } } };
 -- true or no value: the number reads from the words where it can, else 0.
+-- A worn set the scale does not list still counts the bonuses a swap crosses, read from their words
+-- (GV.UnlistedSetDelta), so a swap that breaks a set shows the loss.
 
 function GV.ItemID(link)
     if type(link) ~= "string" or Secret(link) then return nil end
@@ -800,19 +802,65 @@ function GV.EffectLines(lines)
     return out
 end
 
--- A set's bonuses from a piece's lines: "(3) Set: ..." -> { { at = 3, text }, ... }.
-function GV.SetBonuses(lines)
-    local out = {}
-    if type(lines) ~= "table" or Secret(lines) then return out end
+-- A bonus the worn pieces already give, in the client's words ("Set: %s"): the game prints those with no count.
+local onPattern
+local function OnPattern()
+    if not onPattern then
+        local fmt = rawget(_G, "ITEM_SET_BONUS")
+        if type(fmt) == "string" and not Secret(fmt) and fmt:find("%s", 1, true) then
+            onPattern = "^" .. fmt:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%%s", "(.+)", 1) .. "$"
+        else
+            onPattern = "^Set: (.+)$"
+        end
+    end
+    return onPattern
+end
+
+-- A set piece's lines read: name and w (pieces worn) from "Name (w/N)", and bonuses { at, text } by count. A bonus
+-- printed with no count takes one only when the lines leave a single answer: the bonuses run in count order, all at w
+-- or less and under the first counted one, counts start at 2. Otherwise those stay in open, top = the most they need.
+function GV.SetRead(lines)
+    local r = { bonuses = {} }
+    if type(lines) ~= "table" or Secret(lines) then return r end
+    local on = {}
     for _, line in ipairs(lines) do
         local t = type(line) == "table" and line.leftText or nil
         if type(t) == "string" and not Secret(t) then
-            local at, text = Clean(t):match("^%((%d+)%)%s*[^:]+:%s*(.+)$")
-            if at then out[#out + 1] = { at = tonumber(at), text = text } end
+            local c = Clean(t)
+            local at, text = c:match("^%((%d+)%)%s*[^:]+:%s*(.+)$")
+            if at then
+                r.bonuses[#r.bonuses + 1] = { at = tonumber(at), text = text }
+            else
+                local name, w = c:match("^([^%(]-)%s*%((%d+)/%d+%)%s*$")
+                if name and name ~= "" and not r.name then
+                    r.name, r.w = name, tonumber(w)
+                else
+                    local text2 = c:match(OnPattern())
+                    if text2 then on[#on + 1] = text2 end
+                end
+            end
         end
     end
-    table.sort(out, function(a, b) return a.at < b.at end)
-    return out
+    table.sort(r.bonuses, function(a, b) return a.at < b.at end)
+    if #on > 0 then
+        local top = r.w
+        local first = r.bonuses[1] and r.bonuses[1].at - 1
+        if first and (not top or first < top) then top = first end
+        local k = #on
+        local from = top and ((k == top - 1) and 2 or (k == top) and 1) or nil
+        if from then
+            for i, text in ipairs(on) do r.bonuses[#r.bonuses + 1] = { at = from + i - 1, text = text } end
+            table.sort(r.bonuses, function(a, b) return a.at < b.at end)
+        else
+            r.open, r.top = on, top
+        end
+    end
+    return r
+end
+
+-- A set's bonuses from a piece's lines: "(3) Set: ..." -> { { at = 3, text }, ... }.
+function GV.SetBonuses(lines)
+    return GV.SetRead(lines).bonuses
 end
 
 -- How many pieces a set has, from a piece's "Name (n/N)" line; nil when unread.
@@ -981,15 +1029,188 @@ function GV.SetBonusList(scale, setID)
     return out
 end
 
--- How many pieces of each set are worn.
+-- How many pieces of each set are worn; once per GV.wornMemo slice.
 function GV.WornSetCounts()
+    local memo = GV.wornMemo
+    if type(memo) == "table" and memo.sets then return memo.sets end
     local out = {}
     for slot = 1, 19 do
         local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
         local s = GV.SetOf(link)
         if s then out[s] = (out[s] or 0) + 1 end
     end
+    if type(memo) == "table" then memo.sets = out end
     return out
+end
+
+-- The bank reads only while it is open: its set pieces, and pieces whose set is not known yet, are kept per character
+-- (gearBank[GUID] = links), so a tooltip can offer them later. Character and account bank tabs.
+GV.BANK_BAGS = { -2, -3 }
+for b = 6, 23 do GV.BANK_BAGS[#GV.BANK_BAGS + 1] = b end
+
+local function Me()
+    local guid = UnitGUID and UnitGUID("player")
+    if type(guid) ~= "string" or Secret(guid) then return nil end
+    return guid
+end
+
+function GV.ScanBank()
+    local C, data, me = C_Container, GV.Data(), Me()
+    if not (GV.bankOpen and data and me and C and C.GetContainerNumSlots and C.GetContainerItemLink) then return false end
+    local out = {}
+    for _, bag in ipairs(GV.BANK_BAGS) do
+        local n = C.GetContainerNumSlots(bag)
+        for slot = 1, (type(n) == "number" and not Secret(n)) and n or 0 do
+            local link = C.GetContainerItemLink(bag, slot)
+            local loc = type(link) == "string" and not Secret(link) and GV.EquipLoc(link)
+            if loc and GV.SLOTS[loc] then
+                local id = GV.ItemID(link)
+                GV.SetOf(link)
+                if id and GV.setOf[id] ~= false then out[#out + 1] = link end
+            end
+        end
+    end
+    if type(data.gearBank) ~= "table" then data.gearBank = {} end
+    data.gearBank[me] = out
+    return true
+end
+
+-- This character's bank as last seen; empty before it was ever opened.
+function GV.BankLinks()
+    local data, me = GV.Data(), Me()
+    local t = data and me and type(data.gearBank) == "table" and data.gearBank[me]
+    return type(t) == "table" and t or {}
+end
+
+-- A set's pieces the player has and does not wear: the bags now, then the bank as last seen. { { link, where } }
+function GV.OwnedPieces(setID)
+    local out, seen = {}, {}
+    for slot = 1, 19 do
+        local id = GV.ItemID(GetInventoryItemLink and GetInventoryItemLink("player", slot))
+        if id then seen[id] = true end
+    end
+    local function Add(link, where)
+        local id = GV.ItemID(link)
+        if id and not seen[id] and GV.SetOf(link) == setID then
+            seen[id] = true
+            out[#out + 1] = { link = link, where = where }
+        end
+    end
+    local C = C_Container
+    local last = rawget(_G, "NUM_BAG_SLOTS")
+    if C and C.GetContainerNumSlots and C.GetContainerItemLink then
+        for bag = 0, (type(last) == "number") and last or 4 do
+            local n = C.GetContainerNumSlots(bag)
+            for slot = 1, (type(n) == "number" and not Secret(n)) and n or 0 do
+                local link = C.GetContainerItemLink(bag, slot)
+                if type(link) == "string" and not Secret(link) then Add(link, "bags") end
+            end
+        end
+    end
+    for _, link in ipairs(GV.BankLinks()) do Add(link, "bank") end
+    return out
+end
+
+-- A set's name: from its piece's lines, else the game's.
+local function SetNameOf(setID, read)
+    if read and read.name then return read.name end
+    local get = C_Item and C_Item.GetItemSetInfo
+    local name = get and get(setID)
+    if type(name) == "string" and not Secret(name) and name ~= "" then return name end
+    return nil
+end
+
+-- A set read from the first piece whose lines say most: all counts placed beats some open. Worn pieces' reads kept
+-- per GV.wornMemo slice.
+local function ReadSet(cands)
+    local memo = GV.wornMemo
+    local best
+    for _, c in ipairs(cands) do
+        local key = (not c.lines and type(memo) == "table") and ("setread:" .. c.link) or nil
+        local r = key and memo[key]
+        if not r then
+            r = c.lines and GV.SetRead(c.lines)
+            if not (r and (#r.bonuses > 0 or r.open)) then r = GV.SetRead(LinesOfLink(c.link)) end
+            if key then memo[key] = r end
+        end
+        if #r.bonuses > 0 or r.open then
+            if not r.open then return r end
+            best = best or r
+        end
+    end
+    return best or { bonuses = {} }
+end
+
+-- The bonuses a set of moves crosses: ins = { { link, lines } } go on, outs = links come off; the pieces worn before
+-- and after each set touched, each crossed bonus read from its words (one that reads nothing counts 0). A set the
+-- scale lists counts its own values only with listedToo, and is skipped otherwise. Returns the value, a note per
+-- unlisted set crossed, { verb, name, n, set }: "breaks" with the pieces before, "completes" with the pieces after,
+-- "maybe" when a piece leaves a set whose lines cannot place the counts of the bonuses worn; and the sets a piece
+-- left below a bonus.
+local function SetsCrossed(scale, ins, outs, listedToo)
+    local listed = GV.Extras(scale).sets
+    local touched, cands = {}, {}
+    local function Touch(s, by, cand)
+        if not s or (listed[s] and not listedToo) then return end
+        touched[s] = (touched[s] or 0) + by
+        cands[s] = cands[s] or {}
+        cands[s][#cands[s] + 1] = cand
+    end
+    for _, x in ipairs(ins) do Touch(GV.SetOf(x.link), 1, x) end
+    for _, l in ipairs(outs) do Touch(GV.SetOf(l), -1, { link = l }) end
+    if not next(touched) then return 0, nil, nil end
+    local worn, d, notes, broken = nil, 0, nil, nil
+    for setID, change in pairs(touched) do
+        if change ~= 0 then
+            worn = worn or GV.WornSetCounts()
+            local before = worn[setID] or 0
+            local after = before + change
+            local lo, hi = math.min(before, after), math.max(before, after)
+            local sign = (after > before) and 1 or -1
+            local own = listed[setID] and true or false
+            local r = (not own) and ReadSet(cands[setID]) or nil
+            local crossed = false
+            for _, b in ipairs(own and GV.SetBonusList(scale, setID) or r.bonuses) do
+                if b.at > lo and b.at <= hi then
+                    crossed = true
+                    d = d + sign * (own and b.value or (GV.AutoOf(scale, b.text) or 0))
+                end
+            end
+            if crossed and sign < 0 then
+                broken = broken or {}
+                broken[#broken + 1] = setID
+            end
+            local verb
+            if own then
+                verb = nil
+            elseif crossed then
+                verb = (sign > 0) and "completes" or "breaks"
+            elseif sign < 0 and r.open and (not r.top or r.top > lo) then
+                verb = "maybe"
+            end
+            local name = verb and SetNameOf(setID, r)
+            if name then
+                notes = notes or {}
+                notes[#notes + 1] = { verb = verb, name = name, n = (sign > 0) and after or before, set = setID }
+            end
+        end
+    end
+    if notes then
+        -- what breaks first, then by name: one order whatever the sets' order
+        table.sort(notes, function(a, b)
+            local ka, kb = (a.verb == "completes") and 1 or 0, (b.verb == "completes") and 1 or 0
+            if ka ~= kb then return ka < kb end
+            return a.name < b.name
+        end)
+    end
+    return d, notes, broken
+end
+
+-- The bonuses a swap crosses in sets the scale does not list (the listed ones are GV.SetDelta's): the value and the
+-- notes, as SetsCrossed.
+function GV.UnlistedSetDelta(scale, link, takenLinks, lines)
+    local d, notes = SetsCrossed(scale, { { link = link, lines = lines } }, takenLinks, false)
+    return d, notes
 end
 
 -- The set bonuses' change from a swap: for each listed set it touches, the pieces
@@ -1078,26 +1299,31 @@ end
 -- slot reads secret), whether the place is empty, and the replaced item's name
 -- when there was a choice. goals = the goals the scale stops at, each with
 -- .worn (what the worn gear gives toward it); their stats count only up to them.
+-- Pieces' worth on a scale, { { stats, dpsShare }, ... }: with goals, each goal's stats only up to it (GoalWorth).
+local function ListValue(list, scale, goals, base)
+    if goals then return GoalWorth(list, scale, goals, base) end
+    local v = 0
+    for _, it in ipairs(list) do v = v + GV.Worth(it[1], scale, it[2]) end
+    return v
+end
+
+-- What the worn gear gives toward each goal without the given pieces' stats.
+local function GoalBases(goals, pieces)
+    local b = {}
+    for i, goal in ipairs(goals or {}) do
+        local took = 0
+        for _, st in ipairs(pieces) do took = took + GV.AmountOf(st, goal) end
+        b[i] = goal.worn - took
+    end
+    return b
+end
+
 function GV.BestSwap(stats, link, slots, loc, scale, goals, lines)
     if goals and #goals == 0 then goals = nil end
     -- extras (the player's values on effects and sets) count beside the stats, never toward a goal
     local mineX = GV.ItemExtra(scale, link, lines)
-    local function value(list, bases)
-        if goals then return GoalWorth(list, scale, goals, bases) end
-        local v = 0
-        for _, it in ipairs(list) do v = v + GV.Worth(it[1], scale, it[2]) end
-        return v
-    end
-    -- what the worn gear gives toward each goal without the given pieces' stats
-    local function bases(pieces)
-        local b = {}
-        for i, goal in ipairs(goals or {}) do
-            local took = 0
-            for _, st in ipairs(pieces) do took = took + GV.AmountOf(st, goal) end
-            b[i] = goal.worn - took
-        end
-        return b
-    end
+    local function value(list, base) return ListValue(list, scale, goals, base) end
+    local function bases(pieces) return GoalBases(goals, pieces) end
     local options = GV.Options(slots, loc)
     for _, opt in ipairs(options) do
         for _, slot in ipairs(opt.take) do
@@ -1124,16 +1350,90 @@ function GV.BestSwap(stats, link, slots, loc, scale, goals, lines)
         end
         local base = bases(pieces)
         local setD = GV.SetDelta(scale, link, links)
+        -- a worn set the scale does not list still loses or gains the bonuses a swap crosses
+        local freeD, notes = GV.UnlistedSetDelta(scale, link, links, lines)
         local was = value(taken, base) + wasX
         local v = value({ { stats, Share(opt.hand) } }, base) + mineX
-        local d = v - was + setD
+        local d = v - was + setD + freeD
         if not best or d > best.d then
-            best = { v = v, d = d, empty = empty, name = name, x = mineX - wasX + setD, was = was }
+            best = { v = v, d = d, empty = empty, name = name, x = mineX - wasX + setD, was = was, notes = notes }
         end
     end
-    -- the replaced pieces' worth last: a percent gain is a share of it
+    -- the replaced pieces' worth, then the sets the swap crosses that the scale does not list
     return best.v, best.d, best.empty, (#options > 1 and not best.empty) and best.name or nil, best.x,
-        (not best.empty) and best.was or nil
+        (not best.empty) and best.was or nil, best.notes
+end
+
+-- Keeping a set the swap breaks: the new piece in one of its places, plus one piece of that set the player has (the
+-- bags, or the bank as last seen) in a place the new piece leaves alone, taking off what is worn there unless that is
+-- of the same set. Only sets a piece leaves below a bonus, and only pieces of those sets, so a hover stays cheap.
+-- Returns the best such change, { d, link, where, set }, counted like BestSwap's (goals, extras, every set crossed);
+-- nil when no piece the player has fits.
+function GV.BestKeep(stats, link, slots, loc, scale, goals, lines)
+    if goals and #goals == 0 then goals = nil end
+    local mineX = GV.ItemExtra(scale, link, lines)
+    local mine = { link = link, lines = lines }
+    local best
+    for _, opt in ipairs(GV.Options(slots, loc)) do
+        local used, taken, pieces, links, wasX, ok = {}, {}, {}, {}, 0, true
+        for _, slot in ipairs(opt.take) do
+            used[slot] = true
+            local wl, ws = GV.Worn(slot)
+            if wl == false or (wl and GV.SameItem(wl, link)) then
+                ok = false
+                break
+            end
+            if wl then
+                taken[#taken + 1] = { ws, Share(slot) }
+                pieces[#pieces + 1] = ws
+                links[#links + 1] = wl
+                wasX = wasX + GV.ItemExtra(scale, wl)
+            end
+        end
+        local broken = ok and select(3, SetsCrossed(scale, { mine }, links, true)) or nil
+        for _, setID in ipairs(broken or {}) do
+            for _, own in ipairs(GV.OwnedPieces(setID)) do
+                local oLoc = GV.EquipLoc(own.link)
+                local oSlots = oLoc and GV.SLOTS[oLoc]
+                local oLines = oSlots and LinesOfLink(own.link)
+                local oStats = oSlots and GV.ItemStats(own.link, oLines)
+                for _, o in ipairs(oSlots and GV.Options(oSlots, oLoc) or {}) do
+                    local t2, p2, l2, x2, fits = {}, {}, {}, 0, true
+                    for _, slot in ipairs(o.take) do
+                        local wl, ws = GV.Worn(slot)
+                        -- a piece of the same set taken off keeps the count where it was: no keep
+                        if used[slot] or wl == false or (wl and GV.SetOf(wl) == setID) then
+                            fits = false
+                            break
+                        end
+                        if wl then
+                            t2[#t2 + 1] = { ws, Share(slot) }
+                            p2[#p2 + 1] = ws
+                            l2[#l2 + 1] = wl
+                            x2 = x2 + GV.ItemExtra(scale, wl)
+                        end
+                    end
+                    if fits then
+                        local allT, allP, allL = {}, {}, {}
+                        for i = 1, #taken do allT[i], allP[i], allL[i] = taken[i], pieces[i], links[i] end
+                        for i = 1, #t2 do
+                            allT[#allT + 1], allP[#allP + 1], allL[#allL + 1] = t2[i], p2[i], l2[i]
+                        end
+                        local base = GoalBases(goals, allP)
+                        local was = ListValue(allT, scale, goals, base) + wasX + x2
+                        local v = ListValue({ { stats, Share(opt.hand) }, { oStats, Share(o.hand) } }, scale, goals, base)
+                            + mineX + GV.ItemExtra(scale, own.link, oLines)
+                        local setD = SetsCrossed(scale, { mine, { link = own.link, lines = oLines } }, allL, true)
+                        local d = v - was + setD
+                        if not best or d > best.d then
+                            best = { d = d, link = own.link, where = own.where, set = setID }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
 end
 
 -- A gain as a percent of what the worn piece is worth; nil with nothing worth comparing (an empty slot, a piece
@@ -1175,8 +1475,9 @@ end
 -- One scale's line: "Elemental: 22 SP (-3 vs worn)"; the change and its words
 -- are each one sentence to translate; name = the item it replaces, when it
 -- could go in two places; extra = how much of it the scale's extras make; was = what the replaced piece is worth
--- (the percent beside the change, when ticked).
-function GV.Line(scale, v, delta, empty, name, extra, was)
+-- (the percent beside the change, when ticked); notes = the sets the swap crosses that the scale does not list;
+-- keep = a piece the player has that keeps a set the swap breaks (GV.BestKeep).
+function GV.Line(scale, v, delta, empty, name, extra, was, notes, keep)
     local unit = GV.Unit(scale)
     local s = GV.LINE_COLOR .. scale.name .. ": " .. GV.Num(v) .. (unit and (" " .. Tr(unit)) or "") .. "|r"
     local x = (type(extra) == "number" and math.abs(extra) >= 0.05) and GV.Num(extra) or nil
@@ -1203,7 +1504,37 @@ function GV.Line(scale, v, delta, empty, name, extra, was)
     else
         vs = x and Tr("(%s vs worn, %s from extras)"):format(n, x) or Tr("(%s vs worn)"):format(n)
     end
-    return s .. " " .. col .. vs .. "|r"
+    local tail = GV.SetNoteText(notes, keep)
+    return s .. " " .. col .. vs .. "|r" .. (tail and (" " .. GV.SAME_COLOR .. tail .. "|r") or "")
+end
+
+-- "breaks The Five Thunders (6)": each set a swap crosses that the scale does not list; then, with keep, the change
+-- once that piece goes on too: "with Gauntlets of The Five Thunders (bank): +27", in place of the kept set's own note
+-- (its name is in the piece's). nil for none.
+function GV.SetNoteText(notes, keep)
+    local out = {}
+    for _, t in ipairs(type(notes) == "table" and notes or {}) do
+        if not (keep and t.set == keep.set) then
+            local words
+            if t.verb == "breaks" then
+                words = Tr("breaks %s (%d)")
+            elseif t.verb == "completes" then
+                words = Tr("completes %s (%d)")
+            else
+                words = Tr("may break %s (%d)")
+            end
+            out[#out + 1] = words:format(t.name, t.n)
+        end
+    end
+    if keep then
+        local d = (math.abs(keep.d) < 0.05) and 0 or keep.d
+        local n = ((d > 0) and "+" or "") .. GV.Num(d)
+        local name = keep.link:match("%[(.-)%]") or "?"
+        local words = (keep.where == "bank") and Tr("with %s (bank): %s") or Tr("with %s (bags): %s")
+        out[#out + 1] = words:format(name, n)
+    end
+    if #out == 0 then return nil end
+    return table.concat(out, ", ")
 end
 
 -- "Regen: 10 / 12 MP5": a goal's name, then the worn amount against the goal.
@@ -1289,8 +1620,11 @@ function GV.LinesFor(link, lines, scales)
                 end
             end
         end
-        local v, delta, empty, name, extra, was = GV.BestSwap(stats, link, slots, loc, scale, mine, lines)
-        out[#out + 1] = GV.Line(scale, v, delta, empty, name, extra, was)
+        local v, delta, empty, name, extra, was, notes = GV.BestSwap(stats, link, slots, loc, scale, mine, lines)
+        -- a piece the player has that keeps a set the swap breaks, only when it beats the swap alone
+        local keep = (delta ~= nil) and GV.BestKeep(stats, link, slots, loc, scale, mine, lines) or nil
+        if keep and keep.d - delta < 0.05 then keep = nil end
+        out[#out + 1] = GV.Line(scale, v, delta, empty, name, extra, was, notes, keep)
     end
     local order = {}
     for i, k in ipairs(GV.GoalKinds()) do order[k.key] = i end
@@ -1597,6 +1931,22 @@ function GV.Append(tooltip, data)
     tooltip:AddLine(" ")
     for _, line in ipairs(out) do tooltip:AddLine(line, 1, 1, 1) end
     tooltip:Show()
+end
+
+-- The bank's pieces while it is open; its bag events only then.
+local Events = NS.Events
+if Events then
+    Events.On("BANKFRAME_OPENED", "GearValueBank", function()
+        GV.bankOpen = true
+        GV.ScanBank()
+        Events.On("BAG_UPDATE_DELAYED", "GearValueBank", GV.ScanBank)
+        Events.On("PLAYERBANKSLOTS_CHANGED", "GearValueBank", GV.ScanBank)
+    end)
+    Events.On("BANKFRAME_CLOSED", "GearValueBank", function()
+        GV.bankOpen = false
+        Events.Off("BAG_UPDATE_DELAYED", "GearValueBank")
+        Events.Off("PLAYERBANKSLOTS_CHANGED", "GearValueBank")
+    end)
 end
 
 -- Registered at load, before the ID block (installed at PLAYER_ENTERING_WORLD),

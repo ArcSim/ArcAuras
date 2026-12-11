@@ -124,10 +124,19 @@ function RP.FallbackMax(pt)
     return RP.POINT_MAX[pt]
 end
 
--- The fill value. Shards come unmodified (tenths), so a Destruction cell fills
--- part way; every warlock spec reads whole tens or tenths on the same scale.
+-- Only Destruction shows part of a shard, as Blizzard's own shard bar does:
+-- Affliction and Demonology hold hidden progress that must not draw.
+function RP.PartShards()
+    return NS.IsForever == true or SpecID() == 267
+end
+
+-- The fill value. Destruction's shards come unmodified (tenths), so a cell
+-- fills part way; the other specs read whole shards.
 function RP.Current(pt)
-    if pt == RP.SHARDS then return UnitPower("player", RP.SHARDS, true) end
+    if pt == RP.SHARDS then
+        if not RP.PartShards() then return UnitPower("player", RP.SHARDS) end
+        return UnitPower("player", RP.SHARDS, true)
+    end
     if pt == RP.STAGGER then return UnitStagger and UnitStagger("player") or 0 end
     if pt == RP.MSW then return AuraStacks(SPELL.msw) end
     if pt == RP.FRAGMENTS then
@@ -149,9 +158,9 @@ function RP.TextValue(pt, cur)
     return cur
 end
 
--- fill units per point: a plain display divisor, tenths for shards
+-- fill units per point: a plain display divisor, tenths for Destruction's shards
 function RP.Scale(pt)
-    if pt == RP.SHARDS and UnitPowerDisplayMod then
+    if pt == RP.SHARDS and UnitPowerDisplayMod and RP.PartShards() then
         local m = UnitPowerDisplayMod(RP.SHARDS)
         if Plain(m) and m > 1 then return m end
     end

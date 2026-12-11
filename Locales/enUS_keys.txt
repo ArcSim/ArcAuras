@@ -915,6 +915,10 @@ Answer now: no.
 Answer now: yes.
 Ants (border crawl)
 Any
+Any Curse debuff
+Any Disease debuff
+Any Magic debuff
+Any Poison debuff
 Any class
 Any class, bar
 Any class, group
@@ -3314,6 +3318,7 @@ Max stacks color at %s
 Max stacks color value
 Maximum
 Me (or my pet)
+Me and my party
 Me: only your own copy shows on this icon, the usual choice. Anyone: any copy. Anyone but me: only copies from other players.
 Measured from
 Medium
@@ -5624,6 +5629,8 @@ Their other triggers stay as they are.
 Their own class and spec checks
 Their own class checks
 Then
+These spells
+These spells: the spell IDs below. A debuff type: any debuff of that type on the units you pick, with its own icon.
 Thick
 Thick line
 Thick outline
@@ -5825,6 +5832,7 @@ Tracked spell
 Tracker inside dungeons
 Trackers we built
 Tracking
+Tracks
 Tracks %s  (%s)
 Tracks an unknown Arc Proc: this bar came from a newer version.
 Tracks an unknown Arc Proc: this icon came from a newer version.
@@ -6492,6 +6500,7 @@ You crit the target
 You dodged
 You entered combat
 You evaded, deflected or reflected
+You first, then each party member. In a raid, your own group.
 You gained a resource
 You gained extra attacks
 You have %s. This string is %s. Pick what to take from it:
@@ -6654,6 +6663,7 @@ between
 beyond %s yd
 bloodlust heroism time warp primal rage fury of the aspects harrier's cry drums
 both
+breaks %s (%d)
 buff
 build slice ends
 build slice starts
@@ -6670,6 +6680,7 @@ class and spec checks
 class checks
 class, spec and talent checks
 classes
+completes %s (%d)
 current power
 custom color
 custom icon, %s
@@ -6780,6 +6791,7 @@ level %d and up
 level %d only
 levels %d to %d
 little time is left
+may break %s (%d)
 melee range (%s yd)
 mixed
 more than
@@ -7034,6 +7046,8 @@ who has buff %s
 window show hook done
 window shows, edit mode turns on
 with %s
+with %s (bags): %s
+with %s (bank): %s
 within %s s of rule %d
 within %s yd
 without %s

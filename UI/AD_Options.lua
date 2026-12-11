@@ -13944,7 +13944,7 @@ local function BuildBarPane()
                 return inactiveVis() and r ~= nil and r.barKind == "swing"
             end }
     end
-    -- Effects > Power, Spells, Auras (resource bars): the States table, one row
+    -- Effects > Power, Spells, Auras, Conditions (resource bars): the States table, one row
     -- per state with what it changes: fill, texts, cost mark, glow
     -- (UI\AD_ResColorOptions.lua). One set of rows, filtered per trigger. The
     -- rows are the bar's own: no push bar, never over several. Titled, so the
@@ -13956,6 +13956,7 @@ local function BuildBarPane()
                 local RSO = Options.ResStateOptions
                 return RSO ~= nil and RSO.AurasOffered(r)
             end },
+            { sub = "Conditions", perItem = true },
         }, rows = function(vis)
             if Options.ResStateRows then Options.ResStateRows(pg, SelBar, vis, win) end
         end })

@@ -1,5 +1,13 @@
 # Arc Auras
 
+## 3.4.9
+
+Resource bars that follow your stance.
+
+### New Features
+
+- **Resource bars** - Color the bar by stance, form or any condition.
+
 ## 3.4.8
 
 Bar fixes.

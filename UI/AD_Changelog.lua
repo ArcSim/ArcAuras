@@ -13,6 +13,16 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.4.9",
+        intro = "Resource bars that follow your stance.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Resource bars",
+                    desc = "Color the bar by stance, form or any condition." },
+            } },
+        },
+    },
+    {
         version = "3.4.8",
         intro = "Bar fixes and a Shaman pack update.",
         sections = {
@@ -2198,6 +2208,16 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.4.9",
+        intro = "Resource bars that follow your stance.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Resource bars",
+                    desc = "Color the bar by stance, form or any condition." },
+            } },
+        },
+    },
     {
         version = "3.4.8",
         intro = "Bar fixes.",

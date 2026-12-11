@@ -5578,7 +5578,7 @@ end
 -- glows keep theirs. A rule from before the table (one spell, one colour)
 -- takes this shape.
 Store.RES_STATE_WHEN = { enough = true, usable = true, ready = true, recharging = true, cooldown = true,
-    up = true, missing = true, below = true, above = true, full = true }
+    up = true, missing = true, below = true, above = true, full = true, ["while"] = true }
 Store.RES_SPELL_WHEN = { enough = true, usable = true, ready = true, recharging = true, cooldown = true }
 local function ResUnit(v, dflt)
     v = tonumber(v)
@@ -5643,6 +5643,12 @@ function Store.CleanResStates(list)
                 r.units = (r.units == true) or nil
             else
                 r.value, r.units = nil, nil
+            end
+            -- a condition row's one condition key; a key this client lacks is kept, it decides nothing here
+            if w == "while" and type(r.cond) == "string" and r.cond:match("^[%w_]+$") and #r.cond <= 40 then
+                -- kept
+            else
+                r.cond = nil
             end
             r.fill = ResColor(r.fill, d)
             -- an aura row's state is never read, so it has no text colour

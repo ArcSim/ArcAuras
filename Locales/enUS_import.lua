@@ -472,6 +472,7 @@ L["A cast while it runs: start it over, add the seconds to what is left, leave i
 L["A charge left and another coming back, over and over: the Recharging look, with its opacity, grey out, tint and glow."] = true
 L["A condition"] = true
 L["A condition holds"] = true
+L["A condition is true"] = true
 L["A condition turns off"] = true
 L["A condition turns on"] = true
 L["A cooldown ID names a Cooldown Manager icon, so it stays at its own spot."] = true
@@ -5546,6 +5547,7 @@ L["The resize lands when you let go of the slider."] = true
 L["The resource texts change color at their own power values, apart from the bar's colors."] = true
 L["The resource texts wear the fill's color, the bar's own or a row's. A row's own text color wins."] = true
 L["The row holds for any spell left in it."] = true
+L["The row holds while this is true, such as a stance or a form."] = true
 L["The rule fires only while this spell is off its cooldown (the GCD never counts). Empty = no such condition."] = true
 L["The same enchant counting down, as it looks in play."] = true
 L["The same totem counting down, as it looks in play."] = true

@@ -31,6 +31,7 @@ RSO.KINDS = {
     { value = "below", text = "Power at or below a value" },
     { value = "above", text = "Power at or above a value" },
     { value = "full", text = "Full power" },
+    { value = "while", text = "A condition is true" },
 }
 -- The triggers that draw this table. A trigger only filters which rows it
 -- shows: a row keeps its place in the saved list, so what wins never changes.
@@ -38,8 +39,9 @@ RSO.VIEWS = {
     Power = { below = true, above = true, full = true },
     Spells = { enough = true, usable = true, ready = true, recharging = true, cooldown = true },
     Auras = { up = true, missing = true },
+    Conditions = { ["while"] = true },
 }
-RSO.VIEW_ORDER = { "Power", "Spells", "Auras" }
+RSO.VIEW_ORDER = { "Power", "Spells", "Auras", "Conditions" }
 -- a power row's rule, on the row itself
 RSO.RULES = { { value = "below", text = "At or below" }, { value = "above", text = "At or above" },
     { value = "full", text = "Full power" } }
@@ -137,6 +139,33 @@ RSO.SPELL_WORDS = {
     cooldown = { "%s is on cooldown", "A spell is on cooldown" },
 }
 
+-- A condition's words, from the conditions module's list
+function RSO.CondName(key)
+    local C = NS.Conditions
+    if not (key and C and C.VOCAB) then return nil end
+    for _, d in ipairs(C.VOCAB) do
+        if d.key == key then return Tr(d.text or key) end
+    end
+    return key
+end
+
+-- A condition row's choices: every condition this client offers, in the
+-- module's groups' order; the saved one even if not offered here.
+function RSO.CondItems(rec, keep)
+    local C = NS.Conditions
+    local out = {}
+    if not (C and C.VOCAB) then return out end
+    local catRank = {}
+    for i, c in ipairs(C.CATEGORIES or {}) do catRank[c.id] = i end
+    for i, d in ipairs(C.VOCAB) do
+        if d.key == keep or not C.Offered or C.Offered(d, rec, "showWhen") then
+            out[#out + 1] = { value = d.key, text = Tr(d.text or d.key), rank = (catRank[d.cat] or 99) * 1000 + i }
+        end
+    end
+    table.sort(out, function(a, b) return a.rank < b.rank end)
+    return out
+end
+
 -- A row in words, as drawn: what holds it.
 function RSO.Label(r)
     local w = r and r.when or "enough"
@@ -166,6 +195,10 @@ function RSO.Label(r)
     if w == "below" or w == "above" then
         local v = tostring(r.value or 0) .. (r.units and "" or "%")
         return ((w == "below") and Tr("Power at or below %s") or Tr("Power at or above %s")):format(v)
+    end
+    if w == "while" then
+        local nm = RSO.CondName(r.cond)
+        return nm and Tr("While %s"):format(nm) or Tr("A condition is true")
     end
     return Tr("Full power")
 end
@@ -353,6 +386,9 @@ do
         BX.TRIGGERS["Auras"] = { when = "While an aura is up or missing", line = "While an aura is up or missing",
             on = function(r) return RSO.Has(r, "Auras") end,
             remove = function(r) RSO.RemoveView(r, "Auras") end }
+        BX.TRIGGERS["Conditions"] = { when = "While a condition is true", line = "While a condition is true",
+            on = function(r) return RSO.Has(r, "Conditions") end,
+            remove = function(r) RSO.RemoveView(r, "Conditions") end }
     end
 end
 
@@ -1180,7 +1216,7 @@ function Options.ResStateRows(pg, ctx, vis, owner)
             end
             return out
         end,
-        function() return edVis() and not PowerView() end)
+        function() return edVis() and not PowerView() and RSO.View() ~= "Conditions" end)
     AT.Tooltip(whenRow, "State",
         "Enough power: you could pay its cost now. Usable: the game would let you cast it. Ready: off cooldown.")
     if edSec and edSec.title then
@@ -1231,6 +1267,19 @@ function Options.ResStateRows(pg, ctx, vis, owner)
             if l and l._owner == forDD then l:SetWidth(forDD:GetWidth()) end
         end)
     end
+
+    -- a condition row's one condition (stance, form, combat...)
+    local condVis = function()
+        local g = SelRow()
+        return edVis() and g ~= nil and CRm().COND[Kind(g)] == true
+    end
+    local condRow = AT.RowDropdown(pg, owner, "Condition",
+        function() local g = SelRow() return g and g.cond end,
+        function(v) Edit(function(S, r) S.SetRow(r, Sel(), "cond", v) end) end,
+        function() local g = SelRow() return RSO.CondItems(Rec(), g and g.cond) end,
+        condVis)
+    AT.Tooltip(condRow, "Condition", "The row holds while this is true, such as a stance or a form.")
+    Stamp(condRow, "resStateCond", "Condition", "Conditions")
 
     Pause()
     -- a spell row's spells: one chip each, a click takes it away

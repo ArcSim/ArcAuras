@@ -22,7 +22,7 @@ local CR = {}
 Bars.ResColor = CR
 
 CR.KEY = "adrescolor"
-CR.WHEN = { "enough", "usable", "ready", "recharging", "cooldown", "up", "missing", "below", "above", "full" }
+CR.WHEN = { "enough", "usable", "ready", "recharging", "cooldown", "up", "missing", "below", "above", "full", "while" }
 CR.SPELL = { enough = true, usable = true, ready = true, recharging = true, cooldown = true }
 -- read off a shared spell watch's cooldown states
 CR.CD = { ready = true, recharging = true, cooldown = true }
@@ -30,6 +30,8 @@ CR.CD = { ready = true, recharging = true, cooldown = true }
 CR.USAB = { enough = true, usable = true }
 CR.AURA = { up = true, missing = true }
 CR.POWER = { below = true, above = true, full = true }
+-- read off the conditions module (stance, form, combat...): plain on both clients
+CR.COND = { ["while"] = true }
 CR.LANE_KINDS = { "up", "miss" }
 -- usability passes while power moves out of combat, at most this often
 CR.USAB_GAP = 0.25
@@ -193,6 +195,7 @@ local function Build(list, rec, pt)
                 rr.rowSpells = type(r.rowSpells) == "table" and r.rowSpells or {}
                 rr.follow = r.follow
             end
+            if CR.COND[w] then rr.cond = type(r.cond) == "string" and r.cond or nil end
             if CR.AURA[w] and rr.fill then
                 if okFill and slot < CR.MaxAuraFills() then
                     slot = slot + 1
@@ -328,6 +331,14 @@ local function SpellHolds(rr)
     return false
 end
 
+-- A condition row holds while its condition is true; one this client cannot
+-- answer (another game's, a form read secret) never holds.
+function CR.CondHolds(rr)
+    local C = NS.Conditions
+    if not (rr and rr.cond and C and C.Read) then return false end
+    return C.Read(rr.cond) == true
+end
+
 -- Every row's state, then the fill colour of the highest row that holds (nil:
 -- the bar's own) and the texts' (e.crText). The fill's winner (e.crWin)
 -- darkens the aura rows under it; e.crColor is kept for the fold's second
@@ -351,7 +362,13 @@ function CR.Pick(e)
             -- the open row is named by its place in the list, as the table shows it
             h = (sel == rr.idx) or (CR.POWER[rr.when] == true and PowerHolds(e, rr))
         elseif rr.needs then
-            if CR.POWER[rr.when] then h = PowerHolds(e, rr) else h = SpellHolds(rr) end
+            if CR.POWER[rr.when] then
+                h = PowerHolds(e, rr)
+            elseif CR.COND[rr.when] then
+                h = CR.CondHolds(rr)
+            else
+                h = SpellHolds(rr)
+            end
         end
         -- a row that reads secret shows its glow through the client's alpha
         -- (CR.HiddenAlpha), wherever it sits in the list
@@ -539,6 +556,36 @@ local function SyncWatches(id, rows)
         if not now[key] then DC.UnwatchSpell(key) end
     end
     CR.watched[id] = next(now) and now or nil
+end
+
+-- Condition rows ride the conditions module's watchers, one per bar: after each
+-- of its passes the bar repaints only when a row's answer turned.
+CR.condFn = {}
+function CR.SyncConds(id, rows)
+    local C = NS.Conditions
+    if not (C and C.Watch) then return end
+    local keys
+    for _, rr in ipairs(rows or {}) do
+        if CR.COND[rr.when] and rr.needs and rr.cond then
+            keys = keys or {}
+            keys[rr.cond] = true
+        end
+    end
+    local owner = CR.KEY .. ":cond:" .. tostring(id)
+    if keys and not CR.condFn[id] then
+        CR.condFn[id] = function()
+            local e = K.live[id]
+            if not (e and e.crRows) then return end
+            for _, rr in ipairs(e.crRows) do
+                if CR.COND[rr.when] and rr.needs and CR.CondHolds(rr) ~= (rr.hold == true) then
+                    Recolor(e)
+                    return
+                end
+            end
+        end
+    end
+    C.Watch(owner, keys, CR.condFn[id])
+    if not keys then CR.condFn[id] = nil end
 end
 
 -- Cost marks: every spell of a row with its mark on, in the rank and form the
@@ -919,6 +966,7 @@ function CR.Styled(e)
     end
     if e.isPreview then return end
     SyncWatches(id, rows)
+    CR.SyncConds(id, rows)
     local st = CR.state[id]
     if not (e.crAura or st) then
         CR.SyncEvents()
@@ -1017,7 +1065,10 @@ end
 function CR.Release(e)
     if e.isPreview then return end
     local id = e.rec and e.rec.id
-    if id then SyncWatches(id, nil) end
+    if id then
+        SyncWatches(id, nil)
+        CR.SyncConds(id, nil)
+    end
     e.crRows, e.crWin, e.crColor, e.crText, e.crHidden, e.crHide, e.crGlowHidden = nil, nil, nil, nil, nil, nil, nil
     e.crIdx, e.crOff, e.crPowered = nil, nil, nil
     local st = id and CR.state[id]
@@ -1230,6 +1281,9 @@ function CR.SetRow(rec, i, key, v)
     elseif key == "power" then
         if type(v) ~= "number" then v = nil end
         if cur.power == v then return false end
+    elseif key == "cond" then
+        if not (CR.COND[cur.when] and type(v) == "string" and v:match("^[%w_]+$")) then return false end
+        if cur.cond == v then return false end
     else
         return false
     end
@@ -1240,6 +1294,7 @@ function CR.SetRow(rec, i, key, v)
         -- an aura row's state is never read: no text colour, no cost mark
         if CR.AURA[v] then r.text = nil end
         if not CR.SPELL[v] then r.mark = nil end
+        if not CR.COND[v] then r.cond = nil end
     end
     Changed(rec)
     return true

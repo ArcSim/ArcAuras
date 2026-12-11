@@ -470,6 +470,7 @@ A cast while it runs: start it over, add the seconds to what is left, leave it r
 A charge left and another coming back, over and over: the Recharging look, with its opacity, grey out, tint and glow.
 A condition
 A condition holds
+A condition is true
 A condition turns off
 A condition turns on
 A cooldown ID names a Cooldown Manager icon, so it stays at its own spot.
@@ -5544,6 +5545,7 @@ The resize lands when you let go of the slider.
 The resource texts change color at their own power values, apart from the bar's colors.
 The resource texts wear the fill's color, the bar's own or a row's. A row's own text color wins.
 The row holds for any spell left in it.
+The row holds while this is true, such as a stance or a form.
 The rule fires only while this spell is off its cooldown (the GCD never counts). Empty = no such condition.
 The same enchant counting down, as it looks in play.
 The same totem counting down, as it looks in play.

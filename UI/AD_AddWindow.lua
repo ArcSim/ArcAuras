@@ -57,7 +57,7 @@ function AW.Kinds(sec)
         K("item", Tr("Item"), nil, Tr("Potions, food, gear"), Tr("An item's cooldown and count, by item ID."))
         K("trinket", Tr("Trinket"), nil, Tr("Whatever is in the slot"), Tr("The cooldown of the trinket you wear in a slot."))
         if NS.TrinketGroup and NS.TrinketGroup.On() then
-            K("smarttrinket", Tr("Smart Trinket Icon"), nil, Tr("Swaps for you"), Tr("One icon for a trinket slot: your use trinket, and the passive it wears while that cools down."))
+            K("smarttrinket", Tr("Smart Gear Icon"), nil, Tr("Swaps for you"), Tr("One icon for a gear slot: your use item, and what it wears while that cools down."))
         end
         K("totem", Tr("Totem / Guardian Duration"), Tr("Totem / Guardian"), Tr("Time left on what you drop"), Tr("A totem or guardian in its slot, or one of them by the spell that puts it down."))
         if NS.IsForever == true then K("ammo", Tr("Ammo"), nil, Tr("How much is left"), Tr("Your equipped ammo and its count.")) end
@@ -89,7 +89,7 @@ function AW.Kinds(sec)
         K("aura", Tr("Aura Group"), nil, Tr("Aura icons that pack"), Tr("Aura icons only: they pack together as auras come and go."))
         if NS.BarGroups then K("bar", Tr("Bar Group"), nil, Tr("Bars that pack"), Tr("Your bars in a line: cooldown, timer and swing bars close the gaps as they come and go.")) end
         if NS.AuraBarRows and NS.AuraBarRows.Available() then K("aurabar", Tr("Aura Bar Group"), nil, Tr("Aura bars that pack"), Tr("Aura bars only: they pack together as auras come and go.")) end
-        if NS.TrinketGroup and NS.TrinketGroup.On() then K("trinket", Tr("Smart Trinket Group"), nil, Tr("Swap trinkets in a click"), Tr("Your two trinket slots, plus the bag trinkets you pick with their cooldowns: click one to wear it.")) end
+        if NS.TrinketGroup and NS.TrinketGroup.On() then K("trinket", Tr("Smart Gear Group"), nil, Tr("Swap gear in a click"), Tr("Your trinket slots and any gear slot you add, swapped by your rules: click one to wear it.")) end
         if NS.Reminders then K("reminder", Tr("Reminder Group"), nil, Tr("Pulses mid-screen"), Tr("A spot mid-screen where your cooldowns pulse as they come back.")) end
         if Options.MissingBuffsAddRows then K("missing", Tr("Missing Buffs"), nil, Tr("Shows what you forgot"), Tr("Each icon shows only while its buff is missing, in combat too.")) end
         if Options.BarImport then K("frombars", Tr("From my action bars"), Tr("My Action Bars"), Tr("Pick from your bars"), Tr("A new Icon Group: pick its spells and items from your action bars. Out of combat only.")) end

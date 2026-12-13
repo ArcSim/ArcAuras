@@ -1,5 +1,5 @@
 -- AD_Modules: the Modules page (two shelves of tiles: in use, more modules) and
--- each module's own page under a header block with its one switch and its pin;
+-- each module's own page under one header row with its one switch and its pin;
 -- the module registry, the pins and the one-version "new" marks
 -- (Options.NewBadge) live here. AD_Options owns the pane and its header: it
 -- calls Fill as the window builds and Refresh whenever the pane shows. The
@@ -486,9 +486,8 @@ function MOD.PaintTile(t, seen)
         if badge then t.new:SetText(badge) end
         t.new:SetShown(badge ~= nil)
     end
-    local nameW = math.max(40, (t:GetWidth() or 0) - MOD.TILE_NAME_X - (pinOn and 38 or 14)
-        - (t.new:IsShown() and (6 + (t.new:GetWidth() or 0)) or 0))
-    t.name:SetWidth(nameW)
+    t._pinOn = pinOn
+    MOD.FitTileName(t)
     t.set:SetShown(used)
     t.remove:SetShown(used and not own)
     local opens = own and MOD.AloneOpener(m) ~= nil
@@ -508,8 +507,37 @@ end
 -- The two shelves' columns: up to four tiles to a line, at least TILE_MIN wide.
 -- A row sits 12 inside the page and the tiles start on the label margin, so a
 -- page w wide gives them w - 44.
-function MOD.Cols(usable)
-    local cols = math.floor((usable + MOD.GAP) / (MOD.TILE_MIN + MOD.GAP))
+-- The name's room beside the pin and the NEW mark, from the tile's width.
+function MOD.FitTileName(t)
+    t.name:SetWidth(math.max(40, (t:GetWidth() or 0) - MOD.TILE_NAME_X - (t._pinOn and 38 or 14)
+        - (t.new:IsShown() and (6 + (t.new:GetWidth() or 0)) or 0)))
+end
+
+-- The width a painted tile needs so nothing on it spills or is cut: its shown
+-- buttons in one line 14 from each edge, its unavailable line, its state line.
+-- Whole units, from the words as drawn, so every language gets its own.
+MOD.TILE_BTN_GAP = 8
+function MOD.TileNeed(t)
+    local function TW(fs)
+        local w = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+        return math.ceil(w)
+    end
+    local btns, n = 0, 0
+    for _, b in ipairs({ t.remove, t.set, t.open, t.add }) do
+        if b:IsShown() then
+            btns, n = btns + math.ceil(b:GetWidth() or 0), n + 1
+        end
+    end
+    local need = 14 + btns + math.max(0, n - 1) * MOD.TILE_BTN_GAP + 14
+    if t.why:IsShown() then need = math.max(need, 14 + TW(t.why) + 14) end
+    -- the state line: the dot 6, 6 to its word, 10 to the edge
+    return math.max(need, MOD.TILE_NAME_X + 6 + 6 + TW(t.sub) + 10)
+end
+
+-- need: the widest tile's need; columns drop before a tile would spill.
+function MOD.Cols(usable, need)
+    local w = math.max(MOD.TILE_MIN, need or 0)
+    local cols = math.floor((usable + MOD.GAP) / (w + MOD.GAP))
     if cols < 1 then cols = 1 elseif cols > 4 then cols = 4 end
     return cols
 end
@@ -517,12 +545,18 @@ end
 function MOD.Shelves(row, pageW, seen)
     if pageW < 60 then row._pg._sizeUnresolved = true return end
     local usable = math.floor(pageW - 44)
-    local cols = MOD.Cols(usable)
+    -- paint first, so the columns come from what every tile really shows
+    local need = MOD.TILE_MIN
+    for _, t in ipairs(row._tiles) do
+        MOD.PaintTile(t, seen)
+        need = math.max(need, MOD.TileNeed(t))
+    end
+    local cols = MOD.Cols(usable, need)
     local cw = math.floor((usable - (cols - 1) * MOD.GAP) / cols)
     local used, more = {}, {}
     for _, t in ipairs(row._tiles) do
         t:SetWidth(cw)
-        MOD.PaintTile(t, seen)
+        MOD.FitTileName(t)
         if t._used then used[#used + 1] = t else more[#more + 1] = t end
     end
     local y = 4
@@ -584,14 +618,25 @@ end
 
 -- The pane
 
-MOD.TOP_H = 96
-MOD.PAGE_TOP = 36 + MOD.TOP_H + 4
+-- A module page's header row: a box over the pane's header bar, as wide as
+-- what it holds, starting on the page's section edge and never past it
+-- (AT.LayoutPage sets a section 6 in from the left and 6 plus the scroll
+-- bar's extra in from the right). Pages start their first section 4 down, so
+-- this puts it a section gap under the box.
+MOD.BOX_TOP, MOD.BOX_H, MOD.BOX_INSET, MOD.PAD = 4, 32, 6, 10
+MOD.PAGE_TOP = MOD.BOX_TOP + MOD.BOX_H + AT.LAY.gap - 4
+-- the icon sits 10 either side of a one-unit divider after the back link
+MOD.ICON_S, MOD.ICON_X = 20, 21
+-- the switch and the pin: one pair, one height
+MOD.PAIR_H, MOD.PAIR_GAP = 22, 6
+-- between the name and the pair
+MOD.NAME_GAP = 16
 
--- "< Modules" on a module page's header.
-function MOD.MakeBack(h)
-    local b = CreateFrame("Button", nil, h)
+-- "< Modules", the first part of a module page's header row.
+function MOD.MakeBack(parent)
+    local b = CreateFrame("Button", nil, parent)
     b:SetHeight(20)
-    b:SetPoint("LEFT", 0, 0)
+    b:SetPoint("TOPLEFT", MOD.PAD, -(MOD.BOX_H - 20) / 2)
     b.chev = AT.MakeChevron(b)
     b.chev:SetDir("left")
     b.chev:SetPoint("LEFT", 0, 0)
@@ -616,64 +661,78 @@ function MOD.MakeBack(h)
     return b
 end
 
--- m: the module whose page shows, nil for the shelves. The page's own header
--- block names the module, so the bar holds the back link alone.
+-- m: the module whose page shows, nil for the shelves. A page's row is the
+-- box (MakeTop / PaintTop), so the bar's own title stays empty there.
 function MOD.SetHeader(m)
-    local h, b = MOD.header, MOD.back
-    if not (h and b) then return end
+    local h = MOD.header
+    if not h then return end
+    -- the chips shown are decided here, so a narrow landing's hidden chip
+    -- never comes back on a page
+    if h._fitHid then wipe(h._fitHid) end
     h.name:ClearAllPoints()
+    h.name:SetPoint("LEFT", 4, 0)
     if m then
-        local tw = (b.fs.GetUnboundedStringWidth and b.fs:GetUnboundedStringWidth())
-            or b.fs:GetStringWidth() or 0
-        if type(tw) ~= "number" or tw <= 0 then tw = 46 end
-        b:SetWidth(14 + math.ceil(tw) + 4)
-        b:Show()
-        h.name:SetPoint("LEFT", b, "RIGHT", 10, 0)
         h.name:SetText("")
         h.chip1:Hide()
-        h._btns = { b }
     else
-        b:Hide()
-        h.name:SetPoint("LEFT", 4, 0)
         h.name:SetText(Tr("Modules"))
         if MOD.total then
             h.chip1:Set(Tr("%d of %d enabled"):format(MOD.inUse or 0, MOD.total), COL.dim)
         else
             h.chip1:Hide()
         end
-        h._btns = nil
     end
+    h._btns = nil
     h.chip2:Hide()
     Options.FitHeader(h)
 end
 
--- The header block over a module's page: its icon and name, the module's one
--- switch (or why it has none here), its line, and the pin.
-function MOD.MakeTop(pane)
-    local top = CreateFrame("Frame", nil, pane)
-    top:SetPoint("TOPLEFT", 0, -36)
-    top:SetPoint("TOPRIGHT", 0, -36)
-    top:SetHeight(MOD.TOP_H)
-    local bg = top:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(COL.well[1], COL.well[2], COL.well[3], 1)
-    local hr = top:CreateTexture(nil, "BORDER")
-    hr:SetColorTexture(COL.line[1], COL.line[2], COL.line[3], 1)
-    hr:SetPoint("BOTTOMLEFT", 0, 0)
-    hr:SetPoint("BOTTOMRIGHT", 0, 0)
-    hr:SetHeight(1)
-    top.icon = top:CreateTexture(nil, "ARTWORK")
-    top.icon:SetSize(60, 60)
-    top.icon:SetPoint("LEFT", 18, 0)
-    top.name = top:CreateFontString(nil, "OVERLAY")
-    top.name:SetFont(AT.FONT, 18, "")
-    top.name:SetPoint("TOPLEFT", top.icon, "TOPRIGHT", 14, -4)
-    top.name:SetWordWrap(false)
+-- A module page's header row, boxed: on the left "< Modules", a divider, the
+-- module's icon and name (its line is their tooltip); on the right its one
+-- switch (or why it has none here) and its pin as one pair. Every part is an
+-- even height centred in the box, so each sits on whole units.
+function MOD.MakeTop(h)
+    local B, P = MOD.BOX_H, MOD.PAIR_H
+    local top = {}
+    local box = CreateFrame("Frame", nil, h, "BackdropTemplate")
+    box:SetHeight(B)
+    box:SetPoint("TOPLEFT", MOD.BOX_INSET, -MOD.BOX_TOP)
+    AT.Skin(box, COL.well, COL.line)
+    -- a pane resize moves the edge a long name is cut at
+    h:HookScript("OnSizeChanged", function() MOD.FitTop() end)
+    top.box = box
+    local b = MOD.MakeBack(box)
+    top.div = box:CreateTexture(nil, "ARTWORK")
+    top.div:SetTexture(AT.WHITE)
+    top.div:SetVertexColor(COL.line[1], COL.line[2], COL.line[3], 1)
+    top.div:SetHeight(16)
+    top.div:SetPoint("TOPLEFT", b, "TOPRIGHT", 10, -(20 - 16) / 2)
+    -- anchored past the divider, not to it: a hairline is not a whole unit
+    top.icon = box:CreateTexture(nil, "ARTWORK")
+    top.icon:SetSize(MOD.ICON_S, MOD.ICON_S)
+    top.icon:SetPoint("TOPLEFT", b, "TOPRIGHT", MOD.ICON_X, -(20 - MOD.ICON_S) / 2)
+    top.name = box:CreateFontString(nil, "OVERLAY")
+    top.name:SetFont(AT.FONT, 15, "")
     top.name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
-    -- the switch: a box and its word, on a green or a quiet pill
-    local sw = CreateFrame("Button", nil, top, "BackdropTemplate")
-    sw:SetHeight(26)
-    sw:SetPoint("LEFT", top.name, "RIGHT", 12, 0)
+    top.name:SetWordWrap(false)
+    -- a whole-unit name box keeps its words where they were
+    top.name:SetJustifyH("LEFT")
+    top.name:SetPoint("LEFT", top.icon, "RIGHT", 8, 0)
+    top.hit = CreateFrame("Frame", nil, box)
+    top.hit:EnableMouse(true)
+    top.hit:SetPoint("TOPLEFT", top.icon, "TOPLEFT", 0, 0)
+    top.hit:SetPoint("BOTTOMRIGHT", top.name, "RIGHT", 0, -MOD.ICON_S / 2)
+    AT.Tooltip(top.hit, function() return top._mod and top._mod.name end,
+        function() return top._mod and top._mod.desc end)
+    -- the pin closes the row at the box's padding; its glow stays in the box
+    top.pin = MOD.MakePin(box, P)
+    top.pin:SetPoint("TOPRIGHT", -MOD.PAD, -(B - P) / 2)
+    top.pin.glow:SetSize(B - 2, B - 2)
+    -- the switch: a box and its word, on a green or a quiet pill. It keeps the
+    -- pin's spot beside it while the pin hides, so a click never moves it.
+    local sw = CreateFrame("Button", nil, box, "BackdropTemplate")
+    sw:SetHeight(P)
+    sw:SetPoint("TOPRIGHT", top.pin, "TOPLEFT", -MOD.PAIR_GAP, 0)
     sw.box = AT.MakeCheckbox(sw)
     sw.box:SetPoint("LEFT", 8, 0)
     sw.box:EnableMouse(false)
@@ -689,40 +748,43 @@ function MOD.MakeTop(pane)
     sw:SetScript("OnEnter", function(s) s._hot = true MOD.PaintTop(top._mod) end)
     sw:SetScript("OnLeave", function(s) s._hot = nil MOD.PaintTop(top._mod) end)
     top.sw = sw
-    top.tag = CreateFrame("Frame", nil, top, "BackdropTemplate")
-    top.tag:SetHeight(20)
-    top.tag:SetPoint("LEFT", top.name, "RIGHT", 12, 0)
+    top.tag = CreateFrame("Frame", nil, box, "BackdropTemplate")
+    top.tag:SetHeight(P)
+    top.tag:SetPoint("TOPRIGHT", top.pin, "TOPLEFT", -MOD.PAIR_GAP, 0)
     top.tag.fs = top.tag:CreateFontString(nil, "OVERLAY")
     top.tag.fs:SetFont(AT.FONT, 10, "")
     top.tag.fs:SetPoint("CENTER", 0, 0)
-    -- the same small pin the tiles wear, in the block's corner
-    top.pin = MOD.MakePin(top, 26)
-    top.pin:SetPoint("TOPRIGHT", -16, -14)
-    top.desc = top:CreateFontString(nil, "OVERLAY")
-    top.desc:SetFont(AT.FONT, 11, "")
-    top.desc:SetPoint("TOPLEFT", top.icon, "TOPRIGHT", 14, -34)
-    top.desc:SetPoint("RIGHT", top.pin, "LEFT", -18, 0)
-    top.desc:SetPoint("BOTTOM", 0, 10)
-    top.desc:SetJustifyH("LEFT")
-    top.desc:SetJustifyV("TOP")
-    top.desc:SetWordWrap(true)
-    top.desc:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    top:Hide()
     MOD.top = top
+    MOD.PaintTop(nil)
     return top
+end
+
+-- A font string's width for the words w, its own text kept.
+function MOD.TextW(fs, w)
+    local keep = fs:GetText()
+    fs:SetText(w)
+    local tw = fs:GetStringWidth() or 0
+    fs:SetText(keep)
+    return tw
 end
 
 function MOD.PaintTop(m)
     local top = MOD.top
     if not top then return end
     top._mod = m
-    top:SetShown(m ~= nil)
+    top.box:SetShown(m ~= nil)
+    MOD.back:SetShown(m ~= nil)
     if not m then return end
+    local box, b = top.box, MOD.back
+    top.div:SetWidth(AT.Hairline(box))
+    local tw = (b.fs.GetUnboundedStringWidth and b.fs:GetUnboundedStringWidth())
+        or b.fs:GetStringWidth() or 0
+    if type(tw) ~= "number" or tw <= 0 then tw = 46 end
+    b:SetWidth(14 + math.ceil(tw) + 4)
     local avail, own = MOD.Available(m), MOD.AloneLoaded(m)
     top.icon:SetTexture(MOD.Icon(m))
     top.icon:SetAlpha((avail or own) and 1 or 0.55)
     top.name:SetText(Tr(m.name))
-    top.desc:SetText(Tr(m.desc or ""))
     local sw = top.sw
     sw:SetShown(avail)
     top.tag:SetShown(not avail)
@@ -733,9 +795,11 @@ function MOD.PaintTop(m)
         if sw._hot then edge = COL.focus end
         AT.Skin(sw, fill, edge)
         sw.box:SetOn(on)
+        -- as wide as the longer word, so a click never resizes it
+        local ww = math.max(MOD.TextW(sw.fs, Tr("On")), MOD.TextW(sw.fs, Tr("Off")))
         sw.fs:SetText(Tr(on and "On" or "Off"))
         sw.fs:SetTextColor(ink[1], ink[2], ink[3])
-        sw:SetWidth(8 + 16 + 8 + math.ceil(sw.fs:GetStringWidth() or 20) + 12)
+        sw:SetWidth(8 + 16 + 8 + math.ceil(ww > 0 and ww or 20) + 12)
     else
         local text, c = MOD.Tag(m)
         top.tag.fs:SetText(Tr(text))
@@ -745,12 +809,66 @@ function MOD.PaintTop(m)
     MOD.WirePin(top.pin, m)
     top.pin:SetShown(MOD.InUse(m) or MOD.IsPinned(m.key))
     MOD.PaintPin(top.pin)
+    MOD.FitTop()
+end
+
+-- The box's width: its parts and the name's whole-unit box, set once per
+-- paint from measured text. Only a box that would pass the section edge cuts
+-- the name, never the pair.
+function MOD.FitTop()
+    local top = MOD.top
+    if not (top and top._mod) then return end
+    local name = top.name
+    local nw = (name.GetUnboundedStringWidth and name:GetUnboundedStringWidth())
+        or name:GetStringWidth() or 0
+    local w = (nw > 0) and (math.floor(nw) + 1) or 0
+    local pair = top.sw:IsShown() and top.sw or top.tag
+    local fixed = MOD.PAD + (MOD.back:GetWidth() or 0) + MOD.ICON_X + MOD.ICON_S + 8
+        + MOD.NAME_GAP + (pair:GetWidth() or 0) + MOD.PAIR_GAP + MOD.PAIR_H + MOD.PAD
+    -- the section box's width: the pane less both insets and the scroll bar's extra
+    local paneW = MOD.header:GetWidth() or 0
+    if paneW > 0 then
+        local maxW = paneW - 2 * MOD.BOX_INSET - AT.ScrollExtra()
+        if fixed + w > maxW then w = math.max(40, math.floor(maxW - fixed)) end
+    end
+    name:SetWidth(w)
+    top.box:SetWidth(fixed + w)
 end
 
 -- The "Its own addon" card
 
 MOD.CARD_H = 118
+-- shut, a card is its strip and the two edges
+MOD.CARD_SHUT = 28
 MOD.switched = {}
+
+-- The card's fold and the promo's x, saved per module with the panel's state.
+function MOD.AloneShut(m)
+    local u = Store.UI()
+    return (u and u.aloneShut and u.aloneShut[m.key]) == true
+end
+
+function MOD.SetAloneShut(m, shut)
+    local u = Store.UI()
+    if not u then return end
+    u.aloneShut = u.aloneShut or {}
+    u.aloneShut[m.key] = shut and true or nil
+    if next(u.aloneShut) == nil then u.aloneShut = nil end
+end
+
+-- Put away only while it is the download promo: once its own addon is
+-- installed the card holds which copy runs, so it shows again.
+function MOD.AloneHidden(m)
+    local u = Store.UI()
+    return (u and u.aloneHidden and u.aloneHidden[m.key]) == true and MOD.AloneState(m) == "none"
+end
+
+function MOD.HideAlone(m)
+    local u = Store.UI()
+    if not u then return end
+    u.aloneHidden = u.aloneHidden or {}
+    u.aloneHidden[m.key] = true
+end
 
 -- Which copy runs, and the way to the other: "alone" (its own addon runs),
 -- "rest" (it is turned off here, this copy runs after a reload), "back" (it is
@@ -828,31 +946,97 @@ function MOD.ShowCopy(text, anchor)
 end
 
 -- The card: a gold box above the module's options, its icon and title on a
--- head strip, two lines and up to two buttons.
+-- head strip, two lines and up to two buttons. The strip folds it the way the
+-- theme's collapsible sections fold; the download promo also has an x.
 function MOD.AloneCard(pg, m)
     local a = MOD.ALONE[m.key]
     AT.Section(pg, nil)
-    local row = AT.AddRow(pg, MOD.CARD_H + 8)
+    local row = AT.AddRow(pg, MOD.CARD_H + 8, function() return not MOD.AloneHidden(m) end)
     local c = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    -- top edge only: the fold sets its height (a row's height comes from its sync)
     c:SetPoint("TOPLEFT", 10, -2)
-    c:SetPoint("BOTTOMRIGHT", -10, 6)
+    c:SetPoint("TOPRIGHT", -10, -2)
+    c:SetHeight(MOD.CARD_H)
     AT.Skin(c, COL.box, MOD.GOLD_EDGE)
     local head = c:CreateTexture(nil, "BORDER")
     head:SetColorTexture(MOD.GOLD_HEAD[1], MOD.GOLD_HEAD[2], MOD.GOLD_HEAD[3], 1)
     head:SetPoint("TOPLEFT", 1, -1)
     head:SetPoint("TOPRIGHT", -1, -1)
     head:SetHeight(26)
+    local strip = CreateFrame("Button", nil, c)
+    strip:SetPoint("TOPLEFT", 1, -1)
+    strip:SetPoint("TOPRIGHT", -1, -1)
+    strip:SetHeight(26)
+    c.strip = strip
+    c.arrow = AT.MakeChevron(strip)
+    c.arrow:SetPoint("LEFT", 7, 0)
     local ic = c:CreateTexture(nil, "ARTWORK")
     ic:SetSize(18, 18)
-    ic:SetPoint("TOPLEFT", 8, -5)
+    ic:SetPoint("LEFT", c.arrow, "RIGHT", 6, 0)
     ic:SetTexture(MOD.Icon(m))
     local title = c:CreateFontString(nil, "OVERLAY")
     title:SetFont(AT.FONT, 11, "")
     title:SetPoint("LEFT", ic, "RIGHT", 8, 0)
-    title:SetTextColor(MOD.GOLD[1], MOD.GOLD[2], MOD.GOLD[3])
     title:SetText(Tr("Its own addon"))
+    local function hot(on)
+        local col = on and COL.ink or MOD.GOLD
+        title:SetTextColor(col[1], col[2], col[3])
+        c.arrow:SetColor(col)
+    end
+    hot(false)
+    strip:SetScript("OnEnter", function() hot(true) end)
+    strip:SetScript("OnLeave", function() hot(false) end)
+    strip:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        local shut = not MOD.AloneShut(m)
+        MOD.SetAloneShut(m, shut)
+        PlaySound(shut and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF
+                       or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, "Master")
+        AT.LayoutPage(pg)
+    end)
+    -- the promo's x, drawn from two bars like the theme's arrow
+    local x = CreateFrame("Button", nil, strip, "BackdropTemplate")
+    x:SetSize(18, 18)
+    x:SetPoint("RIGHT", -4, 0)
+    AT.Skin(x, COL.well, COL.line2)
+    x.bars = {}
+    for i, deg in ipairs({ 45, -45 }) do
+        local t = x:CreateTexture(nil, "OVERLAY")
+        t:SetTexture(AT.WHITE)
+        t:SetSize(9, 1.5)
+        t:SetPoint("CENTER", 0, 0)
+        t:SetRotation(math.rad(deg))
+        x.bars[i] = t
+    end
+    local function tint(on)
+        local col, edge = on and COL.arc or COL.dim, on and COL.arc or COL.line2
+        for _, t in ipairs(x.bars) do t:SetVertexColor(col[1], col[2], col[3], 1) end
+        x:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+    end
+    tint(false)
+    x:SetScript("OnEnter", function(s)
+        tint(true)
+        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(Tr("Hide this card for this module"), 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    x:SetScript("OnLeave", function()
+        tint(false)
+        GameTooltip:Hide()
+    end)
+    x:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        MOD.HideAlone(m)
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "Master")
+        AT.LayoutPage(pg)
+    end)
+    c.x = x
+    -- everything under the strip, hidden as one while shut
+    local body = CreateFrame("Frame", nil, c)
+    body:SetAllPoints(c)
+    c.body = body
     local function line(y)
-        local fs = c:CreateFontString(nil, "OVERLAY")
+        local fs = body:CreateFontString(nil, "OVERLAY")
         fs:SetFont(AT.FONT, 11, "")
         fs:SetPoint("TOPLEFT", 12, y)
         fs:SetPoint("RIGHT", -12, 0)
@@ -862,12 +1046,12 @@ function MOD.AloneCard(pg, m)
     end
     c.l1, c.l2 = line(-36), line(-56)
     -- while it runs: its own options first, then the switch to this copy
-    c.open = MOD.WordButton(c, "Open", 100, MOD.GOLD, MOD.GOLD_EDGE)
+    c.open = MOD.WordButton(body, "Open", 100, MOD.GOLD, MOD.GOLD_EDGE)
     c.open:SetPoint("BOTTOMLEFT", 12, 10)
     c.open:SetScript("OnClick", function() MOD.OpenAlone(m) end)
-    c.b1 = AT.MakeSmallButton(c, "Use this copy instead", 150)
+    c.b1 = AT.MakeSmallButton(body, "Use this copy instead", 150)
     c.b1:SetPoint("BOTTOMLEFT", 12, 10)
-    c.b2 = AT.MakeSmallButton(c, "Reload now", 100)
+    c.b2 = AT.MakeSmallButton(body, "Reload now", 100)
     c.b2:SetPoint("LEFT", c.b1, "RIGHT", 8, 0)
     c.b1:SetScript("OnClick", function()
         AT.CloseDropdown()
@@ -880,8 +1064,11 @@ function MOD.AloneCard(pg, m)
         AT.CloseDropdown()
         ReloadUI()
     end)
-    c._mod, c._alone = m, a
+    c._mod, c._alone, c._row = m, a, row
     row._sync = function() MOD.PaintAlone(c) end
+    -- found by its title; a jump into a shut card opens it before the flash
+    row._adSearch = function() return { "Its own addon" } end
+    row._adRevealFor = function() MOD.SetAloneShut(m, false) end
     MOD.cardsAlone = MOD.cardsAlone or {}
     MOD.cardsAlone[m.key] = c
     return c
@@ -926,6 +1113,15 @@ function MOD.PaintAlone(c)
     c.b1:ClearAllPoints()
     if canOpen then c.b1:SetPoint("LEFT", c.open, "RIGHT", 8, 0)
     else c.b1:SetPoint("BOTTOMLEFT", 12, 10) end
+    -- the x only on the promo; the other states hold which copy runs
+    c.x:SetShown(st == "none")
+    local shut = MOD.AloneShut(m)
+    c.body:SetShown(not shut)
+    c.arrow:SetDown(not shut)
+    local h = shut and MOD.CARD_SHUT or MOD.CARD_H
+    c:SetHeight(h)
+    c._row._h = h + 8
+    c._row:SetHeight(h + 8)
 end
 
 -- Every module page: the card for a module that is also its own addon, then
@@ -963,8 +1159,7 @@ function MOD.Fill(pane, header, win)
     header.name:SetText(Tr("Modules"))
     header.chip1:Hide()
     header.chip2:Hide()
-    MOD.MakeBack(header)
-    MOD.MakeTop(pane)
+    MOD.MakeTop(header)
     local pg = AT.NewPage(pane)
     AT.MakeScrollable(pg)
     pg:SetPoint("TOPLEFT", 0, -36)
@@ -1005,8 +1200,8 @@ function MOD.Refresh()
     list:SetShown(show == list)
     for _, pg in pairs(MOD.pages) do pg:SetShown(pg == show) end
     if show == list then AT.LayoutPage(list) end
-    MOD.SetHeader((show ~= list) and m or nil)
     MOD.PaintTop((show ~= list) and m or nil)
+    MOD.SetHeader((show ~= list) and m or nil)
     -- a module's page opened takes its tile's mark down
     if show ~= list and show:IsVisible() then Options.ClearNew(MOD.NewKey(m)) end
     -- the search's jump flashes its row on the page shown now

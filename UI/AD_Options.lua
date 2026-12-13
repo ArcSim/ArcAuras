@@ -144,7 +144,11 @@ local function IconTabsFor(rec)
         or KIND_TABS[rec.kind] or KIND_TABS.spell
     -- an icon of a Smart Trinket Group: the sequence it belongs to on Swapping
     local TGO = Options.TrinketGroupOptions
-    if TGO and TGO.MemberOf and TGO.MemberOf(rec) then
+    -- a Smart Gear Group's worn slot icon is that slot's folder (UI\AD_TrinketGroupOptions.lua)
+    local slotTabs = TGO and TGO.SlotIconTabs and TGO.SlotIconTabs(rec)
+    if slotTabs then
+        tabs = slotTabs
+    elseif TGO and TGO.MemberOf and TGO.MemberOf(rec) then
         local key = "member_" .. rec.kind
         if not KIND_TABS[key] then
             local t = {}
@@ -364,7 +368,7 @@ local function GroupPill(pill, groupKind)
     elseif groupKind == "reminder" then pill:Set("Reminder Group", Options.GROUP_COLORS.reminder)
     elseif groupKind == "bar" then pill:Set("Bar Group", YELLOW)
     elseif groupKind == "aurabar" then pill:Set("Aura Bar Group", PURPLE)
-    elseif groupKind == "trinket" then pill:Set("Smart Trinket Group", YELLOW)
+    elseif groupKind == "trinket" then pill:Set("Smart Gear Group", YELLOW)
     else pill:Set("Icon Group", YELLOW) end
 end
 
@@ -443,7 +447,10 @@ Options.ICON_TILE_WORDS = { spell = "CD icon", aura = "Aura icon", timer = "Cust
     enchant = "Enchant icon", special = "Arc Proc icon", groupbuff = "Group Buff icon", stance = "Stance icon" }
 function Options.IconPillText(kind, rec)
     -- a Smart Trinket is an item icon that swaps its slot
-    if kind == "smarttrinket" or (rec and rec.smart) then return "Smart Trinket Icon", Options.ICON_PILL_COLORS.trinket or COL.arc end
+    if kind == "smarttrinket" or (rec and rec.smart) then return "Smart Gear Icon", Options.ICON_PILL_COLORS.trinket or COL.arc end
+    -- a Smart Gear Group's worn slot icon stands for its slot
+    local TGO = Options.TrinketGroupOptions
+    if rec and kind == "trinket" and TGO and TGO.MemberOf(rec) then return "Smart Gear Slot", Options.ICON_PILL_COLORS.trinket or COL.arc end
     local text = Options.ICON_PILL_WORDS[kind]
     if not text then return "Icon", COL.dim end
     if kind == "spell" then return text, YELLOW end
@@ -460,7 +467,7 @@ function Options.RecPillText(rec)
         if rec.groupKind == "reminder" then return "Reminder Group", Options.GROUP_COLORS.reminder end
         if rec.groupKind == "bar" then return "Bar Group", YELLOW end
         if rec.groupKind == "aurabar" then return "Aura Bar Group", PURPLE end
-        if rec.groupKind == "trinket" then return "Smart Trinket Group", YELLOW end
+        if rec.groupKind == "trinket" then return "Smart Gear Group", YELLOW end
         return "Icon Group", YELLOW
     end
     if rec.type == "bar" then return BarPillText(rec.barKind, rec.barMode) end
@@ -2082,6 +2089,18 @@ local function SectionRows(pg, family, section, ctx, tabVisible, only, opts)
                     local r = ctx()
                     if r then
                         Store.SetOverride(r, section, field, v)
+                        if def.onSet then def.onSet(r, v) end
+                    end
+                end,
+                visible)
+        elseif def.t == "enum" and def.switch then
+            -- a two-value pick drawn as a switch: on = def.switch.on, off = def.switch.off
+            row = AT.RowToggle(pg, label,
+                function() local r = ctx() return r ~= nil and Store.Resolve(r, section, field) == def.switch.on end,
+                function(v)
+                    local r = ctx()
+                    if r then
+                        Store.SetOverride(r, section, field, v and def.switch.on or def.switch.off)
                         if def.onSet then def.onSet(r, v) end
                     end
                 end,
@@ -4842,9 +4861,16 @@ local function BuildRailList()
                     list[#list + 1] = { kind = "group", rec = m, open = gopen and (count > 0 or rem),
                         count = count, rem = rem }
                     if gopen then
-                        local function Row(ic)
+                        -- a guest kind may order its rows and nest some (a Smart Gear Group: each slot, then its list)
+                        local order = Options.GroupRailOrder and Options.GroupRailOrder(m, icons)
+                        if order then icons = order.icons end
+                        -- order.info is by row (an icon may show twice: an item in both trinket slots' lists)
+                        local function Row(ic, k)
+                            local o = order and order.info[k]
+                            if o and o.head then list[#list + 1] = { kind = "hidden", text = o.head, depth = 2 } end
                             list[#list + 1] = { kind = (ic.type == "reminder") and "reminder"
-                                or (ic.type == "bar" and "groupbar") or "groupicon", rec = ic, group = m }
+                                or (ic.type == "bar" and "groupbar") or "groupicon", rec = ic, group = m,
+                                indent = o and o.indent, label = o and o.label }
                         end
                         -- In a group that loads here, its members that do not
                         -- follow the add row in a fold of their own. A one-class
@@ -4853,13 +4879,13 @@ local function BuildRailList()
                         -- on this character folds there.
                         local ctx = not notLoaded and Store.IsLoaded(m)
                         local rest, gone = {}, 0
-                        for _, ic in ipairs(icons) do
+                        for k, ic in ipairs(icons) do
                             if not Keeps(ic) then
                                 gone = gone + 1
                             elseif ctx and not Store.IsLoaded(ic) and (not only or HoldsTo(ic, me)) then
                                 rest[#rest + 1] = ic
                             else
-                                Row(ic)
+                                Row(ic, k)
                             end
                         end
                         if gone > 0 then list[#list + 1] = { kind = "hidden", count = gone, depth = 2 } end
@@ -5227,7 +5253,8 @@ local function RefreshRail()
             else
                 key = here and "+%d layouts not loaded here" or "+%d layouts for other classes"
             end
-            row.name:SetText(AT.Tr(key):format(item.count or 0))
+            -- a guest's own heading in a group (a Smart Gear Group's "Not in a list")
+            row.name:SetText(item.text and AT.Tr(item.text) or AT.Tr(key):format(item.count or 0))
             PaintRailRow(row, false, "label")
         elseif item.kind == "nlsub" then
             -- the same divider inside a layout, at the children's indent; a
@@ -5303,7 +5330,8 @@ local function RefreshRail()
         elseif item.kind == "groupicon" then
             local rec, g = item.rec, item.group
             row.thumb:SetIcon(Factory.GetTexture(rec))
-            Child(row, rec, 36)
+            Child(row, rec, item.indent or 36)
+            if item.label then row.name:SetText(item.label) end
             row.pill:Set(Options.IconPillText(rec.kind, rec))
             PillRight(row)
             PaintRailRow(row, ui.selType == "group" and ui.selId == g.id and ui.grpMode == "ico"
@@ -8815,8 +8843,17 @@ local function BuildIconEditor(parent)
         local EF = Options.EffectsTab
         local ground = EF ~= nil and EF.SyncGround ~= nil and EF.SyncGround()
         tabRow._strip._openFill = ground and COL.bg or COL.panel
-        local h = tabRow._strip:Set(tabs, ui.icoTab, function(name)
-            ui.icoTab = name
+        -- a guest may show a tab under its own word (a Smart Gear slot's Tracking reads "Worn Icon")
+        local words = Options.IconTabWords and Options.IconTabWords(rec)
+        local shown = tabs
+        if words then
+            shown = {}
+            for i, t in ipairs(tabs) do shown[i] = words[t] or t end
+        end
+        local h = tabRow._strip:Set(shown, words and words[ui.icoTab] or ui.icoTab, function(name)
+            for i, t in ipairs(shown) do
+                if t == name then ui.icoTab = tabs[i] end
+            end
             AT.LayoutPage(pg)
         end, nil, ET and ET.Badges("icon", tabs, pg:IsVisible(), ui.icoTab))
         local want = (h or 24) + 6
@@ -9411,7 +9448,9 @@ local function BuildIconEditor(parent)
         function() return { { value = 13, text = "Trinket 1 (top)" }, { value = 14, text = "Trinket 2 (bottom)" } } end,
         function()
             local r = SelIcon()
-            return trackVis() and r ~= nil and r.kind == "trinket"
+            -- a Smart Gear Group's slot icon is its slot's folder: the slot is fixed
+            local TGO = Options.TrinketGroupOptions
+            return trackVis() and r ~= nil and r.kind == "trinket" and not (TGO and TGO.MemberOf(r))
         end)
     -- The slot shows whatever is equipped; this keeps it to trinkets with a
     -- use effect (they hide, and close a dynamic group's gap, while passive).
@@ -9842,7 +9881,9 @@ local function BuildIconEditor(parent)
     -- a Smart Trinket's slot, use trinkets, passive and swap rules (UI\AD_TrinketGroupOptions.lua)
     if Options.SmartTrinketRows then Options.SmartTrinketRows(pg, SelIcon, IconTabVisible("Swapping"), win, IconTabVisible("Tracking")) end
     -- a Smart Trinket Group's own icons: the sequence each belongs to
-    if Options.TrinketMemberRows then Options.TrinketMemberRows(pg, SelIcon, IconTabVisible("Swapping"), win) end
+    if Options.TrinketMemberRows then
+        Options.TrinketMemberRows(pg, SelIcon, IconTabVisible("Swapping"), win, IconTabVisible("Bag Icons"))
+    end
 
     Options.BuildYield()
     ConditionRows(pg, SelIcon, IconTabVisible("Load Conditions"))
@@ -10025,10 +10066,9 @@ local function BuildIconEditor(parent)
             local r = SelIcon()
             return sizeDef.vis() and r ~= nil and r.groupId ~= nil
         end)
-    -- a Time left group draws one sorted row per unit, so a member's own look
-    -- never reaches play
+    -- a Time left group draws one sorted row per unit in its first member's look
     Options.BuildYield()
-    AT.RowDesc(pg, "Its group orders by Time left, so in play it wears a new aura icon's look.", 20,
+    AT.RowDesc(pg, "Its group orders by Time left: in play every icon wears the first icon's look.", 20,
         function()
             local r = SelIcon()
             local _, packed = InAuraGroup(r)
@@ -10520,13 +10560,14 @@ local function BuildIconEditor(parent)
         lineName = false })
 
     -- Art: the picture while the aura is up (a spell icon's aura phase too)
-    -- or missing, lit while it is not the default.
+    -- or missing. A cooldown icon's aura card has it from the start, its
+    -- switch first; an aura icon's only while its picture is not the default.
     Block(CT, nil, "Art while active", "auraActive", {
         "overlayArt", "activeIconFrom", "activeIcon",
     }, { fx = "art.active", lineName = false,
-        labels = { overlayArt = "Show", activeIconFrom = "Icon from", activeIcon = "ID" }, lit = function(r)
+        labels = { activeIconFrom = "Icon from", activeIcon = "ID" }, lit = function(r)
         return (tonumber(Store.Resolve(r, "auraActive", "activeIcon")) or 0) ~= 0
-            or (r.kind ~= "aura" and NS.Schema.OverlayArtShows(r) and Store.Resolve(r, "auraActive", "overlayArt") == "spell")
+            or (r.kind ~= "aura" and NS.Schema.OverlayArtShows(r))
     end })
     -- The aura's swipe and its border's colour while it is up, as effects of
     -- the aura's trigger: the rows the Swipe and Border tabs already draw. The
@@ -10968,7 +11009,12 @@ local function RefreshGroupStrip()
         b:SetMark(mk and mk.badge, mk and mk.dim, mk and mk.tag, mk and mk.tagKey)
         b.tex:SetTexture(Factory.GetTexture(rec))
         b:SetSelected(ui.selIconId == rec.id and ui.grpMode == "ico")
-        b:SetScript("OnClick", function()
+        b:SetScript("OnClick", function(self)
+            -- a guest kind's square may open something else (a Smart Gear slot's folder, a menu)
+            if mk and mk.click then
+                Options.GoTo(mk.click(self))
+                return
+            end
             ui.selIconId = rec.id
             ui.grpMode = "ico"
             RefreshAll()
@@ -10981,6 +11027,19 @@ local function RefreshGroupStrip()
     groupStrip.add:SetShown(not Store.ShowsAll(group) and group.groupKind ~= "trinket")
     Options.FlowStrip(groupStrip, shown, groupStrip.add)
     if Options.TypeLookStrip then Options.TypeLookStrip(group, groupStrip) end
+end
+
+-- A guest's way into the group editor: to = { group = true } opens Group Settings, { icon = rec, tab = "..." } that
+-- icon on that tab; nil changes nothing.
+function Options.GoTo(to)
+    if type(to) ~= "table" then return end
+    if to.icon then
+        ui.selIconId, ui.grpMode = to.icon.id, "ico"
+        if to.tab then ui.icoTab = to.tab end
+    elseif to.group then
+        ui.grpMode = "grp"
+    end
+    RefreshAll()
 end
 
 local function RefreshGroupPane()
@@ -11019,17 +11078,39 @@ local function RefreshGroupPane()
     local iconRec = SelIcon()
     -- translated here with the name as typed; the strip's own pass leaves it be
     local icoTabName = iconRec and AT.Tr("Icon: %s"):format(iconRec.name) or AT.Tr("Icon: none")
-    switchStrip:Set({ "Group Settings", icoTabName },
-        ui.grpMode == "ico" and icoTabName or "Group Settings",
-        function(name)
-            if name == "Group Settings" then
-                ui.grpMode = "grp"
-                RefreshAll()
-            elseif ui.selIconId then
-                ui.grpMode = "ico"
-                RefreshAll()
-            end
+    -- a guest kind names its own folders (a Smart Gear Group: one per slot) and may put a button at the strip's end
+    local fold = Options.GroupFoldersFor and Options.GroupFoldersFor(group, ui.grpMode == "ico" and iconRec or nil)
+    if switchStrip._adBtn then switchStrip._adBtn:Hide() end
+    if fold then
+        switchStrip:Set(fold.list, fold.pick, function(name)
+            Options.GoTo(fold.set(name))
         end, 11)
+        local btn = fold.button and fold.button(switchStrip)
+        if btn then
+            btn:SetParent(switchStrip)
+            btn:ClearAllPoints()
+            btn:SetPoint("BOTTOMRIGHT", switchStrip, "BOTTOMRIGHT", -2, 3)
+            btn:Show()
+            switchStrip._adBtn = btn
+        end
+        -- a folder the guest wants open now (a slot just added), once this pass is done
+        if fold.go then
+            local go = fold.go
+            C_Timer.After(0, function() Options.GoTo(go) end)
+        end
+    else
+        switchStrip:Set({ "Group Settings", icoTabName },
+            ui.grpMode == "ico" and icoTabName or "Group Settings",
+            function(name)
+                if name == "Group Settings" then
+                    ui.grpMode = "grp"
+                    RefreshAll()
+                elseif ui.selIconId then
+                    ui.grpMode = "ico"
+                    RefreshAll()
+                end
+            end, 11)
+    end
     groupEditorPage:SetShown(ui.grpMode == "grp")
     iconEditorPage:SetParent(groupPane)
     iconEditorPage:ClearAllPoints()
@@ -11198,6 +11279,16 @@ local function BuildGroupPane()
     secRow._sync = function()
         local h
         local guest = Options.GroupSubsFor and Options.GroupSubsFor(SelGroup(), ui.grpTab)
+        -- a guest's own button at the strip's right end (a green + Add), the chips kept clear of it
+        local gb = guest and guest.button and guest.button(secRow)
+        if secRow._gb and secRow._gb ~= gb then secRow._gb:Hide() end
+        secRow._gb = gb
+        secRow._strip:SetPoint("BOTTOMRIGHT", gb and -((gb:GetWidth() or 0) + 16) or -8, 2)
+        if gb then
+            gb:ClearAllPoints()
+            gb:SetPoint("TOPRIGHT", -8, 0)
+            gb:Show()
+        end
         if guest then
             h = secRow._strip:Set(guest.list, guest.pick, function(name)
                 guest.set(name)
@@ -11358,7 +11449,7 @@ local function BuildGroupPane()
     Options.BuildYield()
     SectionRows(pg, "iconGroup", "arrangement", SelGroup, dynVis, { "dynamicSort" })
     Options.BuildYield()
-    AT.RowDesc(pg, "Time left shows only auras that are up, all in a new aura icon's look.", 20, function()
+    AT.RowDesc(pg, "Time left shows only auras that are up, all in the first icon's look.", 20, function()
         return auraDyn() and Store.Resolve(SelGroup(), "arrangement", "dynamicSort") == "time"
     end)
     do
@@ -15745,7 +15836,7 @@ local function BuildSettingsPane()
     -- the voice every spoken line uses, icons included (UI\AD_SoundOptions.lua)
     if Options.Sound and Options.Sound.SpeechRows then
         Options.BuildYield()
-        Options.Sound.SpeechRows(pg)
+        Options.Sound.SpeechRows(pg, nil, nil, win)
     end
     -- The game's Cooldown Manager, switched off here as in the game's own
     -- options: Arc Auras reads its lists, which work either way.
@@ -19068,6 +19159,11 @@ function Options.Search.StandIns(pause)
     -- a Smart Trinket icon
     local TG = NS.TrinketGroup
     if TG and TG.NewSmart then add(TG.NewSmart(nil, L.id)) end
+    -- a Smart Gear Group's slot icon: its slot's folder (Swapping, Worn Icon, Bag Icons)
+    if G.trinket and Store.NewTrinketMember then
+        local gs = add(Store.NewTrinketMember(G.trinket.id, "trinket", { slotID = 13 }, "Trinket 1"))
+        if gs then gs.standInShape = "gearslot" end
+    end
     -- the shapes: each record they make is walked under its own key
     for _, sh in ipairs(S.SHAPES) do
         pause()

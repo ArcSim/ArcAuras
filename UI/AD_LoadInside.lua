@@ -322,7 +322,10 @@ function LI.TableRow(pg, ctx, vis)
     fromW:SetFont(AT.FONT, 11, "")
     fromW:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
     fromW:SetPoint("LEFT", 84, 0)
-    local dd = AT.MakeDropdown(foot, foot, 170, function() return LI.SourceItems(ctx()) end,
+    -- the list opens on the window: the page would clip it under this last row
+    local lk = Options.LoadKit
+    local ddOwner = (lk and lk.Owner and lk.Owner()) or foot
+    local dd = AT.MakeDropdown(ddOwner, foot, 170, function() return LI.SourceItems(ctx()) end,
         function() return LI.src[pg] or "layout" end,
         function(v) LI.src[pg] = v; Refresh(pg) end)
     dd:SetPoint("LEFT", fromW, "RIGHT", 8, 0)

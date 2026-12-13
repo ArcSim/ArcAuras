@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 43
+AT.VERSION = 45
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -661,6 +661,17 @@ function AT.CloseDropdown()
     if AT.openDropdown then AT.openDropdown:Hide(); AT.openDropdown = nil end
 end
 
+-- A scroll inside the open pullout (its own list) leaves it open.
+function AT.CloseDropdownOutside(f)
+    local d = AT.openDropdown
+    if not d then return end
+    while f do
+        if f == d then return end
+        f = f:GetParent()
+    end
+    AT.CloseDropdown()
+end
+
 -- Controls
 
 -- Square checkbox. Only the mark toggles; the box never recolours. The
@@ -1026,6 +1037,7 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         Skin(list, COL.panel, COL.focus)
         list:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -1)
         list._owner = b
+        list:SetClampedToScreen(true)
         list:EnableMouse(true); list:EnableMouseWheel(true)
         local off, maxOff = 0, math.max(0, #items - vis)
         for i, it in ipairs(items) do
@@ -1143,7 +1155,7 @@ local function WireScrollDrag(track, thumb, padL, padR, geo, scrollTo, wheel)
     end
     hit:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" then return end
-        AT.CloseDropdown()
+        AT.CloseDropdownOutside(track)
         local over, travel, th, off = geo()
         es, top = track:GetEffectiveScale(), track:GetTop()
         if over <= 0 or travel <= 0 or not (es and es > 0 and top) then return end
@@ -1194,7 +1206,7 @@ function AT.MakeScroll(parent, child)
         if cur < 0 then cur = 0 elseif cur > over then cur = over end
         host:SetVerticalScroll(cur)
         host:UpdateScroll()
-        AT.CloseDropdown()
+        AT.CloseDropdownOutside(host)
     end
     local function Wheel(delta)
         ScrollTo((host:GetVerticalScroll() or 0) - delta * 32)

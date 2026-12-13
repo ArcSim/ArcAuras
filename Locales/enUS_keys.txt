@@ -236,9 +236,11 @@
 %s and %s
 %s bar
 %s border
+%s button
 %s color
 %s color wash
 %s dark backing line
+%s does not go in this slot.
 %s elements
 %s fade out (seconds)
 %s glow
@@ -260,7 +262,6 @@
 %s is %s
 %s is a nameplate, so it stays free.
 %s is already here.
-%s is already in the group.
 %s is hidden now, so it stays free.
 %s is installed and running on this character, so this copy rests.
 %s is installed but turned off for this character, so this copy runs.
@@ -362,7 +363,6 @@
 + %d more
 + Add
 + Add 
-+ Add %s
 + Add Icon
 + Add New
 + Add Reminder
@@ -371,6 +371,7 @@
 + Add a While
 + Add a condition
 + Add a look while...
++ Add a slot
 + Add a trigger
 + Add an %s look while...
 + Add band
@@ -488,7 +489,6 @@ A glow around the bar, with a trigger of its own. Works in combat.
 A grid of small tiles showing the art and the name. Click a tile to edit it. Hover it for its details, Edit and Delete.
 A group needs at least one column.
 A group needs at least one row.
-A group of your two trinket slots and the bag trinkets you pick: click one to wear it.
 A layout for 1 class
 A layout pack you use has a newer version.
 A line under item tooltips for each goal you tick: how far your gear is from it. The goals count either way.
@@ -540,6 +540,7 @@ A short word, like N
 A short word, like P
 A skin made from the default look. A bar's Skin dropdown makes one from that bar's look.
 A small 1 or 2 on the worn slots.
+A small bag on each item waiting in your bags.
 A small bag on each trinket waiting in your bags.
 A soft glow around the icon in this type's color. Glow size is under All.
 A sound
@@ -675,7 +676,6 @@ Add Item ID
 Add New window old tabs dropdowns New view
 Add Spell ID
 Add Weapon Enchant
-Add a Trinket
 Add a column on the left
 Add a column on the right
 Add a condition
@@ -709,6 +709,7 @@ Add stacks
 Add the marker line
 Add the seconds
 Add to
+Add to %s's list
 Add to both
 Add to group
 Add to layout
@@ -723,7 +724,6 @@ Adds a filter button and panel to the Looking For Group window.
 Adds a spell that is not on your bars, by its ID. Give it its own key below to ping it.
 Adds how much better or worse than the piece you wear, in percent, beside each change on item tooltips.
 Adds spell, item, icon and Cooldown Manager IDs to game tooltips.
-Adds the Smart Trinket Group to Add > Group. Off, none draws or swaps.
 Adds the checklist window, the small on-screen checklist and a search for what is missing at the auction house.
 Adds the finder's window: search every Forever item, see where it drops on your map, star favorites and get pop-ups for new finds.
 Adds the spell to your ping spells, or switches it off and keeps its settings.
@@ -947,6 +947,7 @@ Any rank: whichever rank you queue. Highest rank: only your best one. A rank: on
 Any shaman imbue, every rank
 Any slot
 Any spec
+Any spec, or tick the ones it goes on in.
 Any spell ID
 Any spell ID above lights this one icon.
 Any talent
@@ -1150,6 +1151,7 @@ Background opacity
 Background texture
 Background while editing
 Badge only
+Bag Icons
 Bag badge
 Bag icon size
 Bag trinkets
@@ -1170,6 +1172,7 @@ Banded bar
 Bands
 Bands from
 Bands in percent of the duration
+Bank
 Bar
 Bar 
 Bar %d
@@ -2042,6 +2045,7 @@ Each divider wears the color of the stage it closes (Fill & Colors > Empowered s
 Each element's own
 Each element's own, %d higher
 Each element's own, %d lower
+Each gear slot swaps by its own rules, with its on-screen icons and groups.
 Each icon group, and your free icons, gets a skin you pick in Masque's options: picture size and crop, border, backdrop and gloss.
 Each icon shows only while its buff is missing, in combat too.
 Each icon's Text > Custom Text & Keybind sets the text's size, color and position.
@@ -2159,6 +2163,7 @@ Every %s, by spec and talents
 Every 2 s
 Every 2nd press
 Every 3rd press
+Every Slot
 Every Style
 Every X percent
 Every bar in this layout uses these looks unless it sets its own.
@@ -2190,6 +2195,7 @@ Every press
 Every rank counts, from anyone.
 Every rank of the buff, and its group version, separated by commas or spaces. A member counts as having it with any of them on.
 Every row on this page back to Arc's value. It asks whether the items you have change too.
+Every slot is added
 Every stack added runs its own timer (the rule's seconds, else Default seconds) and drops off when it ends.
 Every texture and font it uses is on this PC.
 Every time I press its key
@@ -2444,10 +2450,13 @@ Game's own color
 Gap between cells
 Gap between segments
 Gathering every piece within reach...
+Gear
 Gear Checklist
 Gear Value
 Gear list
 Gear needs repair
+Gear slot
+Gear that swaps by your rules, slot by slot, with its icons, groups and character sheet swap icons.
 Gear tooltips show each scale you pick: what the item is worth to its weights, and the change from what you wear.
 Gear value in tooltips
 Give the new icons the Cooldown Manager's look: its rounded corners, border and shadow?\n\nAny icon's Appearance > Look switches it later.
@@ -2690,6 +2699,7 @@ Hide sidebar
 Hide the cooldown
 Hide the cooldown while the aura is up
 Hide these spells
+Hide this card for this module
 Hide when inactive
 Hide when ready
 Hide while editing
@@ -2835,7 +2845,6 @@ Icon size
 Icon size %s
 Icon spacing
 Icon tooltips show only while this window is open, never while you play. Normally it is the other way round.
-Icon while the aura is up
 Icon width
 Icon zoom
 Icon: %s
@@ -2882,7 +2891,6 @@ Imported: the new ProcTracker layout is in the sidebar.
 Importing
 Importing "%s"
 In %s
-In %s sequence
 In %s: %d piece for you
 In %s: %d pieces for you
 In Shadowform
@@ -3023,13 +3031,14 @@ Items that came from this pack but are no longer in the string go. Anything you 
 Items that share one cooldown, as a comma list. The mark shows while one is in your bags and ready.
 Items you deleted
 Its Dynamic group hides it on cooldown.
+Its List In Your Bags
 Its Masque skin draws the border and the shadow.
 Its Masque skin sets the picture's size, crop and shape.
 Its auras come after those of the type now on its right.
 Its auras come before those of the type now on its left.
 Its bars become a new layout of groups: same spells, sizes and places. Then it turns off.
 Its buff
-Its group orders by Time left, so in play it wears a new aura icon's look.
+Its group orders by Time left: in play every icon wears the first icon's look.
 Its group turns this look on: the group's Appearance > Icons.
 Its groups come from Arc UI's shared layout '%s'.
 Its layout is locked, so it stays put anyway.
@@ -3269,7 +3278,6 @@ Main Hand
 Main Hand Enchant
 Main hand
 Make a layout first.
-Make one from Add > Group > Smart Trinket Group, inside any layout.
 Make them follow
 Makes a copy of each selected item right beside it (a group with its icons) and selects the copies.
 Makes a copy of this reminder, every trigger included, in the same group.
@@ -3416,6 +3424,7 @@ NEW IN %s: TRY IT
 NEW SKIN
 NEW VERSION
 NO LONGER IN THE PACK
+NO SLOT
 NONE
 NOT LOADED
 NOT LOADED  (%d)
@@ -3551,7 +3560,6 @@ No texture has "%s" in its name.
 No time left
 No tooltip while the icon's art is hidden (Appearance).
 No totem you know for this slot gives you a buff.
-No trinkets worn or in your bags.
 No trinkets yet: pick what this slot swaps below.
 No type
 No type border
@@ -3646,7 +3654,8 @@ Not found. Put %s in Interface\\ArcAurasSounds and restart the game (not /reload
 Not in a Close gaps group: turn off Close gaps in Group Settings
 Not in a dungeon
 Not in a group
-Not in a sequence: give it a slot on the group's Trinkets tab.
+Not in a list
+Not in a list: add it to a slot's list from the strip above.
 Not in a stance.
 Not in bags
 Not in combat
@@ -3681,7 +3690,6 @@ Not taken: %s
 Not taken: click to drop it.
 Not there
 Not this run
-Not used
 Not while casting
 Not while dead
 Notes under the icons
@@ -3703,6 +3711,7 @@ Nothing here.
 Nothing here: it loads all the time.
 Nothing in %s beats your gear
 Nothing in it yet
+Nothing in its list yet: add items on its Swapping tab.
 Nothing in this layout yet.
 Nothing in your spellbook has that name: its spell ID still works
 Nothing in your spellbook matches: a spell ID below still works.
@@ -3730,7 +3739,9 @@ Nothing to add
 Nothing to set here.
 Nothing to undo.
 Nothing would change; importing again brings in a second copy.
-Now
+Nothing yet: pick what this slot swaps below.
+Nothing, it only swaps
+Nothing: no icons at all while this window is shut. It still swaps your gear.
 Nowhere
 Nudge down
 Nudge left
@@ -3781,12 +3792,14 @@ Off: silent while you are in a party.
 Off: silent while you are in a raid group.
 Off: silent while you are not in a group.
 Off: the bar shows its no-band look while the target is in this band.
+Off: the icon keeps its own picture while the aura is up, with the aura's time and stacks on it.
 Off: this trigger plays its sound or speech only, with no pulse.
 Off: this trigger pulses silently. A new trigger starts silent.
 Offset X
 Offset Y
 On
 On %s.
+On Screen
 On Your Action Bars
 On a click
 On a key, or by ear
@@ -3847,7 +3860,7 @@ Once the spell stops being usable, the pulse this trigger started leaves the scr
 One card per element with its preview, kind, load conditions, Edit and Delete.
 One color
 One editor for every selected icon (or bar): the rows they all share, read from the first one; a change lands on all of them.
-One icon for a trinket slot: your use trinket, and the passive it wears while that cools down.
+One icon for a gear slot: your use item, and what it wears while that cools down.
 One layer for every element of this layout, or each element's own layer moved up or down.
 One look
 One motion (seconds)
@@ -4107,6 +4120,7 @@ Pick an Arc Proc, then Create: it lands in the group under Add to, or free.
 Pick an aura
 Pick an icon or bar on screen.
 Pick an item
+Pick an item you carry
 Pick any color for the icon and bar previews to sit on.
 Pick at least one part.
 Pick each group's skin in Masque's options: /msq.
@@ -4256,7 +4270,9 @@ Press a key
 Press a key...
 Press again to delete
 Press again to update all %d
+Press it to switch every slot's swapping on or off. Escape here clears it.
 Press it to switch swapping on or off. Escape here clears it.
+Press it to switch this slot's swapping on or off. Escape here clears it.
 Press its key to put it on, again to take it off. In combat it waits for combat to end.
 Presses per ping
 Preview
@@ -4648,6 +4664,7 @@ Right to left
 Right-click clears it.
 Right-click: move layouts
 Righteous Fury
+Ring %d
 Ring runs
 Ring starts at (degrees from the top)
 Ring thickness
@@ -4785,7 +4802,6 @@ Sent to your group
 Separate X/Y spacing
 Separate aura swipe inset W/H
 Separate inset W/H
-Sequence
 Sequence Row
 Sequence row
 Set 
@@ -4915,6 +4931,7 @@ Show sidebar
 Show spell cost while casting
 Show tenths
 Show the Auto Shot windup
+Show the aura's icon
 Show the bar bigger. When it no longer fits, drag the preview to look around.
 Show the bar smaller. The mouse wheel over the preview zooms too.
 Show the icon
@@ -4948,6 +4965,7 @@ Shows Arc Pings above the window while it is unlocked or this page is open.
 Shows a drag handle on every layout. Drag it where you want, then lock.
 Shows as
 Shows it at full opacity
+Shows it in the bag row while it is in your bags. It stays in the list either way.
 Shows max
 Shows only the rows where your default differs from Arc's.
 Shows this class's talent tree here: click a talent to require it, again to exclude it, again to drop it.
@@ -4956,6 +4974,7 @@ Shows what you forgot
 Shows while the aura is missing
 Shows while you have none of: %s.
 Shrink the group to fit
+Sit
 Size
 Size & Frame
 Size & Position
@@ -4982,9 +5001,12 @@ Slots and Bag Row
 Slots and bag row
 Slots in use
 Slots in use: First is the lowest totem slot, and the one left moves up. Order out: each keeps its icon until it ends.
-Smart Trinket Group
-Smart Trinket Icon
-Smart trinket groups
+Smart Gear
+Smart Gear Group
+Smart Gear Icon
+Smart Gear Slot
+Smart Gear is off: switch it on in Modules to draw this group.
+Smart gear groups
 Smooth fill
 Snap back
 Soft light
@@ -5190,6 +5212,7 @@ Stays where it came back
 Stealthed
 Stop on screen
 Stop the timer
+Stop tracking it
 Stopped after an error: %s
 Stops it being dragged on screen.
 Storm Unleashed
@@ -5222,7 +5245,8 @@ Suggested glow style
 Suggested glow thickness
 Suggested: Sound
 Swap animation
-Swap trinkets in a click
+Swap another gear slot by its own list, like a neck for raids and another for dungeons.
+Swap gear in a click
 Swap trinkets on their own
 Swapping
 Swapping Rules
@@ -5385,7 +5409,6 @@ The Light's Potential potion: 30 seconds from the drink, each drink restarts it;
 The Not active look, with no timer running.
 The On cooldown look: the timer idle and its cooldown spell cooling down.
 The Ready look: the timer idle and its cooldown spell ready.
-The Smart Trinket Group module is off: switch it on in Modules to draw this group.
 The Timer running look, its timer frozen with its swipe and duration text. Drag any text on the icon to place it.
 The Tracked Bars entry this bar copies. Keep the Cooldown Manager's own bar on, and hide it with opacity 0 in Edit Mode.
 The action bar's yellow check on the icon while it waits for your next swing.
@@ -5645,6 +5668,7 @@ Third ammo threshold color
 Third threshold (%)
 Third threshold color
 This %s fails its load conditions on this character (%s). You can still edit it. Click its eye to show it on screen.
+This Slot
 This bar doesn't load on this character (%s). Click its eye to show it while you edit.
 This bar wears as many skins as it can.
 This bar's aura
@@ -5718,7 +5742,6 @@ Tick the trackers to bring over. They arrive in the same places with the same lo
 Tick thickness
 Tick thickness anchor
 Tick what to share above, then press Export selected. The string shows here.
-Ticked trinkets show by the slots while in your bags. Click one to wear it (in combat it waits); right-click: the other slot.
 Ticks
 Ticks in the cast
 Ticks them all, or unticks them all when all are ticked.
@@ -5729,7 +5752,7 @@ Time left
 Time left in
 Time left on a totem
 Time left on what you drop
-Time left shows only auras that are up, all in a new aura icon's look.
+Time left shows only auras that are up, all in the first icon's look.
 Time left text
 Time left under
 Time left, charges
@@ -5882,6 +5905,7 @@ Triggers order
 Trinket
 Trinket %d
 Trinket 1 (top)
+Trinket 1 button
 Trinket 2 (bottom)
 Trinket Icon
 Trinket icon
@@ -5890,7 +5914,6 @@ Trinket slot
 Trinket swapping off
 Trinket swapping on
 Trinkets
-Trinkets To Track
 Trueshot Aura
 Try again in a moment
 Try part of a name, an ID, or an option's name.
@@ -5921,7 +5944,7 @@ Type a spell name or ID; click a suggestion to fill it.
 Type a spell or a cooldown ID, or pick an icon.
 Type a spell or pick a button.
 Type a spell: your class has no usual one for this preset.
-Type a trinket's item ID.
+Type an item ID.
 Type order
 Type the aura's NAME and click a spell ID, or type IDs separated by commas or spaces. The first sets the icon's art and name.
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces and press Enter. Settings are kept.
@@ -6028,6 +6051,7 @@ Usable sound
 Use
 Use Arc Pings
 Use English
+Use Smart Gear
 Use as center
 Use group appearance
 Use group scale
@@ -6345,8 +6369,8 @@ While all procs used
 While an ability is queued or after its cast
 While an ability waits to go off with your next swing.
 While an aura is up or missing
+While another item is worn, its picture sits in the corner.
 While another spell is ready or on cooldown
-While another trinket is worn, its picture sits in the corner.
 While any of these holds
 While casting
 While equipped
@@ -6475,6 +6499,7 @@ Words you type
 World drop
 World drops
 Worn
+Worn Icon
 Worn adds 0
 Worn slots
 Worn, cooling %s
@@ -6601,7 +6626,7 @@ Your totem bar has no %s totem picked yet: pick one in its flyout.
 Your totem bar is not up yet: it comes with your first totem.
 Your trackers now run here, in the same places with the same looks: see the ProcTracker layout. They are switched off in ArcUI ProcTracker, so nothing shows twice.
 Your traps in a row: each shows while it is armed or burning, the rest close up.
-Your two trinket slots, plus the bag trinkets you pick with their cooldowns: click one to wear it.
+Your trinket slots and any gear slot you add, swapped by your rules: click one to wear it.
 Your version of the pack, for example 1.2. An update and its undo name it.
 Your weapon swings
 Yours or an enemy's
@@ -6909,7 +6934,8 @@ shows when %s is not set
 shows when %s is off
 shows when %s is on
 shows when %s is set
-smart trinket group
+smart gear group
+smart gear groups
 smart trinket groups
 sound
 sound registered

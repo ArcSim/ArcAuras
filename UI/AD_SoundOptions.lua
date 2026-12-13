@@ -333,7 +333,7 @@ function Options.SoundRows(pg, ctx, trackVis, owner)
         end, chVis, function() AT.LayoutPage(pg) end)
     AT.Tooltip(ch, "Sound channel", chDef.desc)
     if CO and CO.RuleRows then CO.RuleRows(pg, Rec, vis, owner, true, SO.RuleOpts(owner)) end
-    SO.SpeechRows(pg, vis, Rec)
+    SO.SpeechRows(pg, vis, Rec, owner)
     AT.Section(pg, nil)
 end
 
@@ -343,13 +343,13 @@ end
 -- Sound item and in Settings (no item there, so no vis and no Rec).
 SO.VOICES = { { value = "default", text = "WoW's voice" }, { value = "male", text = "A male voice" },
     { value = "female", text = "A female voice" } }
-function SO.SpeechRows(pg, vis, Rec)
+function SO.SpeechRows(pg, vis, Rec, owner)
     local AT, Store = NS.AT, NS.Store
     local TS = C_TTSSettings
     local TICK = Enum and Enum.TtsBoolSetting and Enum.TtsBoolSetting.PlaySoundSeparatingChatLineBreaks
     AT.Section(pg, "Speech", { visibleFn = vis })
     AT.RowDesc(pg, "Shared by every spoken line in Arc Auras. The volume and the tick are WoW's own text to speech settings.", 20, vis)
-    local voice = AT.RowDropdown(pg, pg, "Voice",
+    local voice = AT.RowDropdown(pg, owner or pg, "Voice",
         function() return Store.GetSetting("ttsVoice") or "default" end,
         function(v) Store.SetSetting("ttsVoice", (v ~= "default") and v or nil) end,
         function() return SO.VOICES end, vis)

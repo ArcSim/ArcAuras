@@ -1885,9 +1885,11 @@ Schema.icon = {
         -- On a spell, item or trinket icon the button wears the aura's own art by
         -- default: the icon turns into the aura while it is up. "Its own icon"
         -- keeps the cooldown's picture; Active icon below overrides both.
+        -- drawn as a switch (on = the aura's picture, off = the icon's own)
         overlayArt = { d = "aura", t = "enum", values = { "spell", "aura" }, kinds = SPX,
-            labels = { spell = "Its own icon", aura = "The aura's icon" },
-            label = "Icon while the aura is up", showIf = function(r) return Schema.OverlayArtShows(r) end },
+            labels = { spell = "Its own icon", aura = "The aura's icon" }, switch = { on = "aura", off = "spell" },
+            label = "Show the aura's icon", showIf = function(r) return Schema.OverlayArtShows(r) end,
+            desc = "Off: the icon keeps its own picture while the aura is up, with the aura's time and stacks on it." },
         -- Greys the cooldown under a spell icon's aura button for good. The
         -- button covers it while the aura is up, so it reads grey exactly while
         -- the aura is down. It wins over every other desaturation.
@@ -3226,7 +3228,10 @@ Schema.iconGroup = {
     -- A Trinket Group (Drivers\AD_TrinketGroup.lua): the two worn trinket slots,
     -- and beside them the bag trinkets it tracks; what it tracks lives on rec.trinket.
     trinketGroup = { push = true, inherit = true, kinds = { trinket = true }, fields = {
-        wornShow = { d = "both", t = "enum", values = { "both", "slot13", "slot14" },
+        onScreen = { d = "icons", t = "enum", values = { "icons", "none" },
+            labels = { icons = "Icons", none = "Nothing, it only swaps" }, label = "On screen",
+            desc = "Nothing: no icons at all while this window is shut. It still swaps your gear." },
+        wornShow ={ d = "both", t = "enum", values = { "both", "slot13", "slot14" },
             labels = { both = "Both slots", slot13 = "Slot 1 only", slot14 = "Slot 2 only" }, label = "Worn slots" },
         bagShow = { d = "always", t = "enum", values = { "always", "cd", "ready", "never" },
             labels = { always = "Always", cd = "While on cooldown", ready = "While ready", never = "Never" },

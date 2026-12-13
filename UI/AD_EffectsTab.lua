@@ -1519,6 +1519,9 @@ local function Menu(parent, owner)
     if owner then m:SetFrameLevel(owner:GetFrameLevel() + 30) else m:SetFrameStrata("FULLSCREEN_DIALOG") end
     m:SetClampedToScreen(true)
     m:EnableMouse(true)
+    -- the wheel over the menu stays here: the page behind would scroll and close it
+    m:EnableMouseWheel(true)
+    m:SetScript("OnMouseWheel", function() end)
     m:Hide()
     m._items = {}
     function m:Item(i, h)

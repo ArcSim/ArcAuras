@@ -1027,24 +1027,53 @@ end
 -- only inside one aura group, so here each unit's members share one flow: a
 -- piece holding all their spells, sorted by the game, which works in combat
 -- and reads nothing. The trade: no piece per icon, so no own look and no
--- Missing look; only auras that are up show, in the look a new aura icon in
--- the group would have.
+-- Missing look; only auras that are up show, all in its first member's look.
 function AR.TimeLeft(g)
     return Store.Resolve(g, "arrangement", "dynamicSort") == "time"
 end
 
--- A plain aura icon of the group, never saved: what a flow's buttons wear.
-function AR.LookRec(g, unit)
+-- What a flow takes from its first member: the look its buttons can share.
+-- Never what belongs to that one aura (its art, a glow for one of its spells,
+-- its custom texts): every member's aura wears these.
+AR.LOOK_SECTIONS = { "text", "auraSwipe", "appearance", "auraActive" }
+AR.LOOK_OWN = { customIcon = true, customIconFrom = true, activeIcon = true, activeIconFrom = true }
+function AR.LookOwn(field)
+    return AR.LOOK_OWN[field] == true or field:find("^activeGlowFor") ~= nil
+end
+
+local function CopyValue(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = CopyValue(x) end
+    return t
+end
+
+-- An aura icon of the group, never saved: what a flow's buttons wear, its
+-- first member's look on top (src), one per flow.
+function AR.LookRec(g, key, unit, src)
     local t = AR.looks[g.id] or {}
     AR.looks[g.id] = t
-    local r = t[unit]
+    local r = t[key]
     if not r then
         r = { type = "icon", kind = "aura", o = {}, c = {}, driver = {} }
-        t[unit] = r
+        t[key] = r
     end
     r.groupId = g.id
     r.driver.unit = unit
     r.driver.auraType = (unit == "target") and "debuff" or "buff"
+    local o = {}
+    local so = src and type(src.o) == "table" and src.o or {}
+    for _, sec in ipairs(AR.LOOK_SECTIONS) do
+        local s = so[sec]
+        if type(s) == "table" then
+            local c = {}
+            for field, v in pairs(s) do
+                if not AR.LookOwn(field) then c[field] = CopyValue(v) end
+            end
+            o[sec] = c
+        end
+    end
+    r.o = o
     return r
 end
 
@@ -1070,7 +1099,7 @@ function AR.FlowList(g, grid, axis)
             local key = unit .. "|" .. fstr
             local f = byKey[key]
             if not f then
-                f = { key = key, unit = unit, fstr = fstr, ids = {}, n = 0, exempt = true }
+                f = { key = key, unit = unit, fstr = fstr, ids = {}, n = 0, exempt = true, first = cell.rec }
                 byKey[key] = f
                 list[#list + 1] = f
             end
@@ -1160,7 +1189,7 @@ function AR.PlaceFlows(g, gf, rt, grid)
         if p then
             rt.flows[f.key] = p
             keep[f.key] = true
-            local look = AR.LookRec(g, f.unit)
+            local look = AR.LookRec(g, f.key, f.unit, f.first)
             p.rec, p.slotRecs[1], p.flow, p.rowLanes = look, look, f.key, nil
             p.cfg.iconW, p.cfg.iconH = grid.w, grid.h
             p.slotDims[1] = { w = grid.w, h = grid.h }

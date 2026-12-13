@@ -3,6 +3,10 @@
 # Forever stand-in (Bridge) stays out of this zip.
 package-as: ArcAuras
 
+# Smart Gear ships beside it (loaded on demand), as in the Forever build.
+move-folders:
+  ArcAuras/SmartGear: ArcAuras_SmartGear
+
 manual-changelog:
   filename: CHANGELOG-retail.md
   markup-type: markdown

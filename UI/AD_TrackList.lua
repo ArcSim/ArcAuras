@@ -15,6 +15,8 @@ local function Tr(s) return AT.Tr(s) end
 
 TL.ITEM_H, TL.ITEM_GAP = 22, 3
 TL.FIELD_W = 170
+-- a long list fills rows across its column, at most this wide, before it goes down
+TL.LIST_W = 420
 TL.LIST_ROWS, TL.LIST_ROW_H = 10, 22
 TL.POP_W = 260
 TL.SPELL_COLOR = { 0.95, 0.76, 0.31 }
@@ -278,10 +280,31 @@ function TL.RemoveButton(parent, text, onClick)
     return b
 end
 
--- The list of what a step tracks: one small item each, as wide as its words.
+-- The room right of the section's label column, measured the way
+-- AT.LayoutPage places that column (the page's width before the first layout).
+function TL.ListRoom(row)
+    local sec, pg = row._tlSec, row._tlPage
+    local col = 0
+    for _, r in ipairs(sec and sec.rows or {}) do
+        local fs = r._colLabel
+        if fs and ((not r._visibleFn) or r._visibleFn()) then
+            local w = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+            if 10 + w + 16 > col then col = 10 + w + 16 end
+        end
+    end
+    local bw = sec and sec.box and sec.box:GetWidth() or 0
+    if bw <= 60 and pg then bw = (pg:GetWidth() or 0) - (pg._leadX or 0) - 12 end
+    local room = bw - 12 - col - 12
+    if room <= 60 then return TL.LIST_W end
+    return math.min(TL.LIST_W, room)
+end
+
+-- The list of what a step tracks: one small item each, all as wide as the
+-- longest, filling rows across before going down.
 -- getList() -> { sid, ... }; the open one is drawn selected.
 function TL.ListRow(pg, label, vis, Rec, which, getList, onRemove, Relay)
     local row = AT.AddRow(pg, 26, vis)
+    row._tlSec, row._tlPage = pg._curSection, pg
     local lbl = AT.RowLabel(row, label)
     local host = CreateFrame("Frame", nil, row)
     host:SetSize(TL.FIELD_W, 24)
@@ -341,21 +364,29 @@ function TL.ListRow(pg, label, vis, Rec, which, getList, onRemove, Relay)
             local w = 3 + 16 + 6 + (it.name:GetStringWidth() or 0) + 6 + (it.id:GetStringWidth() or 0) + 6
             it.btn:SetWidth(math.ceil(w))
             w = math.ceil(w + (can and 20 or 0))
-            it:SetWidth(w)
             if w > widest then widest = w end
             local on = i == sel
             local e = on and COL.focus or COL.line2
             local f = on and COL.sel or COL.well
             it:SetBackdropBorderColor(e[1], e[2], e[3], 1)
             it:SetBackdropColor(f[1], f[2], f[3], 1)
-            it:ClearAllPoints()
-            it:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -(i - 1) * (TL.ITEM_H + TL.ITEM_GAP))
             it:Show()
         end
         for i = #list + 1, #row.items do row.items[i]:Hide() end
-        local n = math.max(1, #list)
+        -- as many across as the column holds, then the next row
+        local cols = math.floor((TL.ListRoom(row) + TL.ITEM_GAP) / (widest + TL.ITEM_GAP))
+        cols = math.max(1, math.min(#list, cols))
+        for i = 1, #list do
+            local it = row.items[i]
+            local c, l = (i - 1) % cols, math.floor((i - 1) / cols)
+            it:SetWidth(widest)
+            it:ClearAllPoints()
+            it:SetPoint("TOPLEFT", host, "TOPLEFT", c * (widest + TL.ITEM_GAP), -l * (TL.ITEM_H + TL.ITEM_GAP))
+        end
+        row.cols = cols
+        local n = math.max(1, math.ceil(#list / cols))
         local h = n * TL.ITEM_H + (n - 1) * TL.ITEM_GAP
-        host:SetSize(math.max(widest, 40), h)
+        host:SetSize(math.max(cols * widest + (cols - 1) * TL.ITEM_GAP, 40), h)
         local want = h + 4
         if row._h ~= want then row._h = want; row:SetHeight(want) end
         lbl:ClearAllPoints()
@@ -373,6 +404,10 @@ local function Pop()
     pop:SetFrameStrata("DIALOG")
     pop:SetToplevel(true)
     pop:EnableMouse(true)
+    pop:SetClampedToScreen(true)
+    -- the wheel over its edges stays here: the page behind would scroll and close it
+    pop:EnableMouseWheel(true)
+    pop:SetScript("OnMouseWheel", function() end)
     pop:Hide()
     local host, content = AT.MakeScroll(pop)
     host:SetPoint("TOPLEFT", pop, "TOPLEFT", 4, -4)

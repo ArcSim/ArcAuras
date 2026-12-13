@@ -2716,6 +2716,28 @@ function Driver.XCutStage(rec)
     return st._adDim, st, entry.staged == true and entry.fbOn == true and Factory.HoldsPicture(st)
 end
 
+-- An aura trigger's Active glow on a cooldown icon whose aura's buttons ride
+-- its stage (Drivers\AD_ExtAuraTrig.lua): the stage's inner frame and the top
+-- aura button's level. The stage draws as one picture at its own level, so a
+-- glow on a layer of its own would cover the aura's time and stacks; born in
+-- here at that level, it sits over the aura's art and under its texts.
+function Driver.XGlowStage(rec)
+    local entry = rec and rec.kind ~= "aura" and entries[rec.id]
+    local st = entry and entry.stage
+    if not st then return nil end
+    local base = st:GetFrameLevel()
+    if type(base) ~= "number" or (issecretvalue and issecretvalue(base)) then return nil end
+    local top
+    for _, sub in ipairs(entry.subs) do
+        if sub.inStage then
+            local lvl = base + Factory.AURA_LADDER.button + SubLift(entry, sub)
+            if not top or lvl > top then top = lvl end
+        end
+    end
+    if not top then return nil end
+    return st._adDim, top
+end
+
 -- A totem icon's count look (Totems at a count): built, moved or dropped at its attach.
 function Driver.SyncCountGate(rec, f)
     if not (IS_121 and rec and f) then return end

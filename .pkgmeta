@@ -5,11 +5,13 @@ package-as: ArcAuras
 # old Arc UI Forever save (ArcUI.lua) for the move, and replaces the old addon.
 # The share-only item finder, the LFG filter and the consumables checklist (Forever
 # only, loaded on demand) ship beside it too.
+# Smart Gear (both games, loaded on demand) as well.
 move-folders:
   ArcAuras/Bridge/ArcUI: ArcUI
   ArcAuras/Finds: ArcAuras_Finds
   ArcAuras/LFG: ArcAuras_LFG
   ArcAuras/Consumes: ArcAuras_Consumes
+  ArcAuras/SmartGear: ArcAuras_SmartGear
 
 manual-changelog:
   filename: CHANGELOG.md

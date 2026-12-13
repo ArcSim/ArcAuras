@@ -1,5 +1,32 @@
 # Arc Auras
 
+## 3.5.2
+
+Smart Gear module, aura icon switch and fixes.
+
+### New Features
+
+- **Smart Gear** - New module that swaps your gear by your rules.
+- **Smart Gear Group** - Swaps any gear slot by your rules.
+- **Smart Gear Group** - A tab per gear slot.
+- **Smart Gear Group** - On Screen: Nothing, for swaps only.
+- **Smart Gear Group** - One trinket can sit in both slots' lists.
+- **Smart Gear Icon** - An icon for any gear slot.
+- **Effects** - Switch off the aura's icon on cooldown icons.
+
+### Improvements
+
+- **Reports** - /arcauras why takes a spell or item ID.
+- **Tracking tab** - Long spell lists fill rows across.
+- **Bar skins** - Long skin menus scroll.
+
+### Bug Fixes
+
+- **Masque** - Skinned icons keep even gaps and borders.
+- **Menus** - Scrolling a list no longer closes it.
+- **Effects** - Trigger glows stay under aura stacks.
+- **Dynamic groups** - Time left order keeps your icon text.
+
 ## 3.5.1
 
 Rune bar fixes and an Equal parts switch.

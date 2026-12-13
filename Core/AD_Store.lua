@@ -145,6 +145,7 @@ function Store.Init()
     DB.ui = DB.ui or { expanded = {} }
     DB.ui.expanded = DB.ui.expanded or {}
     DB.settings = DB.settings or {}
+    DB.gear = DB.gear or {}
     if DB.settings.showTooltips == nil then DB.settings.showTooltips = true end
     if DB.settings.clickThrough == nil then DB.settings.clickThrough = true end
     -- Eyes saved by older versions can draw a loaded group's unloaded members
@@ -167,7 +168,24 @@ function Store.Init()
         Store.KeepStackTimeOff()
         DB.stackTimeKept = true
     end
+    Store.AdoptSmartGear()
     Store.Normalize()
+end
+
+-- Smart Gear is one switch for its groups, icons and swapping, off for a new player. A player who already has a Smart
+-- Gear Group or Smart Gear Icon finds it on (off if they had switched the old group module off); the old switch goes.
+function Store.AdoptSmartGear()
+    local old = DB.settings.trinketGroup
+    DB.settings.trinketGroup = nil
+    local sg = type(DB.smartGear) == "table" and DB.smartGear or nil
+    if sg and sg.on ~= nil then return end
+    for _, r in pairs(DB.records) do
+        if type(r) == "table" and ((r.type == "group" and r.groupKind == "trinket") or (r.type == "icon" and type(r.smart) == "table")) then
+            DB.smartGear = sg or {}
+            DB.smartGear.on = old ~= false
+            return
+        end
+    end
 end
 
 -- Every aura stack bar whose Time left colours read on (its own, a saved
@@ -1491,6 +1509,7 @@ function Store.Normalize()
             end
         end
     end
+    Store.CleanGear()
     DB.offsetsZero = true
     DB.bandCounts = true
     DB.rechargeOwn = true
@@ -5079,12 +5098,13 @@ end
 -- ands, up to 4 lines that must all hold: { k = kind } plus, by kind, pids / pnames (the dungeons or raids it names,
 -- side by side), pid / pname (a place), classes (a set of class tags) or the Load Conditions talent shape (talents,
 -- talentsNot, talentEntry, talentMode). A trinket may sit in one slot's list more than once (copies with their own
--- rules), never in both slots' (seen: the trinkets the other slot already holds). Entries saved before And lines
+-- rules); seen: items to leave out. Entries saved before And lines
 -- (on = "while" with w, on = "place") become Any time with that one line.
 Store.SEQ_ON = { ready = true, early = true, always = true, ["while"] = true, key = true, click = true, place = true }
 Store.SEQ_AND = { dungeon = true, raidInstance = true, battleground = true, arena = true, encounter = true, place = true,
     mounted = true, flying = true, swimming = true, resting = true, instance = true, openWorld = true, class = true,
-    talents = true }
+    talents = true, spec = true }
+Store.SET_ON = { always = true, key = true, click = true }
 Store.SEQ_AND_MAX = 4
 
 local function CleanName(v) return (type(v) == "string" and #v <= 64 and v ~= "") and v or nil end
@@ -5114,6 +5134,13 @@ function Store.CleanAndLine(l)
             if on == true and type(tag) == "string" and #tag <= 16 and n < 13 then set[tag], n = true, n + 1 end
         end
         if n > 0 then x.classes = set end
+    elseif l.k == "spec" then
+        local set, n = {}, 0
+        for id, on in pairs(type(l.specs) == "table" and l.specs or {}) do
+            id = CleanNum(id)
+            if on == true and id and n < 40 then set[id], n = true, n + 1 end
+        end
+        if n > 0 then x.specs = set end
     elseif l.k == "talents" then
         for _, f in ipairs({ "talents", "talentsNot" }) do
             local set, n = {}, 0
@@ -5141,10 +5168,22 @@ function Store.CleanSeq(src, seen)
         v = tonumber(v)
         return (v and v >= 0 and v <= 600) and math.floor(v) or d
     end
-    local mine = {}
+    local mine, sets = {}, {}
     for _, e in ipairs(type(src) == "table" and src or {}) do
         local id = type(e) == "table" and tonumber(e.id)
-        if id and id > 0 and id == math.floor(id) and not seen[id] and Store.SEQ_ON[e.on] and #out < 8 then
+        -- an Equipment Manager set, by its name
+        local set = type(e) == "table" and CleanName(e.set)
+        if set and not sets[set] and Store.SET_ON[e.on] and #out < 8 then
+            sets[set] = true
+            local ands = {}
+            for _, l in ipairs(type(e.ands) == "table" and e.ands or {}) do
+                local x = Store.CleanAndLine(l)
+                if x and #ands < Store.SEQ_AND_MAX then ands[#ands + 1] = x end
+            end
+            out[#out + 1] = { set = set, on = e.on,
+                key = (type(e.key) == "string" and #e.key <= 32 and e.key ~= "") and e.key or nil,
+                ands = (#ands > 0) and ands or nil }
+        elseif id and id > 0 and id == math.floor(id) and not seen[id] and Store.SEQ_ON[e.on] and #out < 8 then
             mine[id] = true
             local on = e.on
             local ands = {}
@@ -5171,6 +5210,137 @@ function Store.CleanSeq(src, seen)
     return out
 end
 
+-- The gear slots a Smart Gear Group may swap besides its trinkets (Drivers\AD_TrinketGroup.lua TG.GEAR, both games).
+Store.GEAR_SLOTS = { "slot1", "slot2", "slot3", "slot15", "slot5", "slot9", "slot10", "slot6", "slot7", "slot8", "slot11",
+    "slot12", "slot16", "slot17", "slot18" }
+
+-- Swap rules belong to the slot (Core\AD_GearEngine.lua TG.RulesFor): DB.gear = {
+--   char = { [charKey] = { class, spec, slots = { [key] = rules }, pick = { [key] = scope } } },
+--   spec = { ["CLASS:specID"] = { [key] = rules } }, class = { [CLASS] = { [key] = rules } }, account = { [key] = rules },
+--   seed = { [recId] = { [key] = rules } } (a group's or Smart Trinket's sequences from before, taken once per character),
+--   took = { [charKey] = { ["recId:key"] = true } } }
+-- key = an inventory slot ("slot13") or "sets" (Equipment Manager sets); rules = { seq, auto, notDead, notCasting, at }.
+Store.RULE_SCOPES = { char = true, spec = true, class = true, account = true }
+
+function Store.Gear()
+    DB.gear = type(DB.gear) == "table" and DB.gear or {}
+    return DB.gear
+end
+
+local function RuleKey(k)
+    if k == "sets" then return true end
+    local n = type(k) == "string" and tonumber(k:match("^slot(%d+)$"))
+    return n ~= nil and n >= 1 and n <= 19
+end
+Store.RuleKey = RuleKey
+
+-- One slot's rules, clean; nil when it holds nothing a default would not.
+function Store.CleanSlotRules(r)
+    if type(r) ~= "table" then return nil end
+    local out = { seq = Store.CleanSeq(r.seq), auto = r.auto == true or nil, at = tonumber(r.at) }
+    if r.notDead == false then out.notDead = false end
+    if r.notCasting == false then out.notCasting = false end
+    -- an emptied one keeps its stamp, so a mirrored copy (Smart Gear's own saved table) learns it was emptied
+    if #out.seq == 0 and not out.auto and out.notDead == nil and out.notCasting == nil and not out.at then return nil end
+    return out
+end
+
+-- A bucket's keys in one fixed order, so an item listed under two slots always stays in the same one.
+local function RuleOrder(b)
+    local out, seen = {}, {}
+    for _, k in ipairs({ "slot13", "slot14" }) do
+        if b[k] ~= nil then out[#out + 1], seen[k] = k, true end
+    end
+    for _, k in ipairs(Store.GEAR_SLOTS) do
+        if b[k] ~= nil and not seen[k] then out[#out + 1], seen[k] = k, true end
+    end
+    local rest = {}
+    for k in pairs(b) do
+        if not seen[k] and RuleKey(k) then rest[#rest + 1] = k end
+    end
+    table.sort(rest)
+    for _, k in ipairs(rest) do out[#out + 1] = k end
+    return out
+end
+
+-- An item once per slot; the paired slot (the other trinket or ring) may hold it too.
+local function CleanBucket(b)
+    if type(b) ~= "table" then return {} end
+    local out = {}
+    for _, k in ipairs(RuleOrder(b)) do
+        local r = b[k]
+        if type(r) == "table" then
+            out[k] = Store.CleanSlotRules({ seq = Store.CleanSeq(r.seq, {}), auto = r.auto, notDead = r.notDead,
+                notCasting = r.notCasting, at = r.at })
+        end
+    end
+    return out
+end
+
+function Store.CleanGear()
+    local g = Store.Gear()
+    local out = { char = {}, spec = {}, class = {}, account = CleanBucket(g.account), seed = {}, took = {} }
+    for key, c in pairs(type(g.char) == "table" and g.char or {}) do
+        if type(key) == "string" and type(c) == "table" then
+            local pick = {}
+            for k, s in pairs(type(c.pick) == "table" and c.pick or {}) do
+                if RuleKey(k) and Store.RULE_SCOPES[s] and s ~= "char" then pick[k] = s end
+            end
+            out.char[key] = { class = type(c.class) == "string" and c.class or nil, spec = tonumber(c.spec),
+                slots = CleanBucket(c.slots), pick = pick }
+        end
+    end
+    for _, f in ipairs({ "spec", "class" }) do
+        for key, b in pairs(type(g[f]) == "table" and g[f] or {}) do
+            if type(key) == "string" then out[f][key] = CleanBucket(b) end
+        end
+    end
+    for id, b in pairs(type(g.seed) == "table" and g.seed or {}) do
+        id = tonumber(id)
+        -- a seed lives while its group or icon does
+        if id and DB.records[id] then out.seed[id] = CleanBucket(b) end
+    end
+    for key, t in pairs(type(g.took) == "table" and g.took or {}) do
+        if type(key) == "string" and type(t) == "table" then
+            out.took[key] = {}
+            for k, v in pairs(t) do
+                if v == true and type(k) == "string" then out.took[key][k] = true end
+            end
+        end
+    end
+    DB.gear = out
+end
+
+-- A record's sequences from before rules belonged to the slot: kept as a seed (seq / auto per slot key, the
+-- owner's Not while dead / casting), taken by each character the first time it draws that record.
+function Store.SeedRules(recId, seq, auto, notDead, notCasting)
+    if not (DB and recId) then return end
+    local g = Store.Gear()
+    g.seed = type(g.seed) == "table" and g.seed or {}
+    local raw = {}
+    for k, q in pairs(type(seq) == "table" and seq or {}) do
+        if RuleKey(k) then raw[k] = { seq = q } end
+    end
+    for k, on in pairs(type(auto) == "table" and auto or {}) do
+        if RuleKey(k) and on == true then
+            raw[k] = raw[k] or { seq = {} }
+            raw[k].auto = true
+        end
+    end
+    for _, r in pairs(raw) do r.notDead, r.notCasting = notDead, notCasting end
+    local b = CleanBucket(raw)
+    if next(b) then g.seed[recId] = b end
+end
+
+-- Saved before sequences (orders, While rules, a fallback): kept until the record draws and becomes sequences.
+function Store.OldTrinketShape(t)
+    return type(t.seq) ~= "table" and (t.order ~= nil or t.whileRules ~= nil or t.slotOf ~= nil or t.fallback ~= nil)
+end
+
+function Store.OldSmartShape(t)
+    return type(t.seq) ~= "table" and (t.order ~= nil or t.whiles ~= nil or t.passive ~= nil)
+end
+
 function Store.CleanTrinket(rec)
     local t = rec.trinket
     if t == nil then return end
@@ -5182,17 +5352,45 @@ function Store.CleanTrinket(rec)
         v = tonumber(v)
         return (v and v > 0 and v == math.floor(v)) and v or nil
     end
-    if type(t.seq) == "table" then
-        local seen, tracked = {}, {}
+    if not Store.OldTrinketShape(t) then
+        local tracked = {}
         for k, v in pairs(type(t.tracked) == "table" and t.tracked or {}) do
             if v == true and Id(k) then tracked[Id(k)] = true end
         end
-        local auto = type(t.auto) == "table" and t.auto or {}
+        local gearOn = type(t.gear) == "table" and t.gear or {}
+        -- rules belong to the slot now: a group's own sequences become a seed each character takes once
+        local sw = type(rec.o) == "table" and type(rec.o.trinketSwap) == "table" and rec.o.trinketSwap or {}
+        if type(t.seq) == "table" then
+            Store.SeedRules(rec.id, t.seq, type(t.auto) == "table" and t.auto or {}, sw.notDead, sw.notCasting)
+        end
+        -- the group's swap switches went into its seed (here or when its old shape became sequences)
+        sw.notDead, sw.notCasting, sw.auto = nil, nil, nil
+        if type(rec.o) == "table" and rec.o.trinketSwap and next(rec.o.trinketSwap) == nil then rec.o.trinketSwap = nil end
         rec.trinket = { tracked = tracked, seeded = t.seeded == true or nil, membersMade = t.membersMade == true or nil,
             hideBagPassive = t.hideBagPassive == true or nil,
-            seq = { slot13 = Store.CleanSeq(t.seq.slot13, seen), slot14 = Store.CleanSeq(t.seq.slot14, seen) },
-            autoKey = (type(t.autoKey) == "string" and #t.autoKey <= 32 and t.autoKey ~= "") and t.autoKey or nil,
-            auto = { slot13 = auto.slot13 == true or nil, slot14 = auto.slot14 == true or nil } }
+            autoKey = (type(t.autoKey) == "string" and #t.autoKey <= 32 and t.autoKey ~= "") and t.autoKey or nil, gear = {} }
+        for _, s in ipairs(Store.GEAR_SLOTS) do
+            if gearOn[s] == true then rec.trinket.gear[s] = true end
+        end
+        -- each slot's own Swaps on its own key, and bag items kept out of the bag row (still in their list)
+        local keys, hide = type(t.slotKeys) == "table" and t.slotKeys or {}, type(t.hideBag) == "table" and t.hideBag or {}
+        for s, k in pairs(keys) do
+            local ok = s == "slot13" or s == "slot14"
+            for _, gs in ipairs(Store.GEAR_SLOTS) do
+                if gs == s then ok = true end
+            end
+            if not ok then k = nil end
+            if type(k) == "string" and k ~= "" and #k <= 32 then
+                rec.trinket.slotKeys = rec.trinket.slotKeys or {}
+                rec.trinket.slotKeys[s] = k
+            end
+        end
+        for k, v in pairs(hide) do
+            if v == true and Id(k) then
+                rec.trinket.hideBag = rec.trinket.hideBag or {}
+                rec.trinket.hideBag[Id(k)] = true
+            end
+        end
         return
     end
     -- saved before sequences: kept as it was until the group draws and turns it into sequences
@@ -5227,10 +5425,10 @@ function Store.CleanTrinket(rec)
     rec.trinket = out
 end
 
--- A Smart Trinket (Drivers\AD_TrinketGroup.lua): an item icon of its first use trinket that swaps one slot for
--- you. rec.smart = { slot = "slot13" | "slot14", seq (its sequence, Store.CleanSeq), auto, corner (the worn
--- trinket's picture while the use trinket waits), anim ("flip" | "none") }; one saved before sequences keeps its
--- old order / passive / whiles until it draws. Item icons only.
+-- A Smart Gear Icon (Drivers\AD_TrinketGroup.lua): an item icon of its slot's first use item that swaps that slot for
+-- you. rec.smart = { slot = "slot13" | "slot14" | any Store.GEAR_SLOTS slot, autoKey, corner (the worn item's
+-- picture while the use item waits), anim ("flip" | "none") }; one saved before sequences keeps its old order /
+-- passive / whiles until it draws. Item icons only.
 function Store.CleanSmart(rec)
     local t = rec.smart
     if t == nil then return end
@@ -5242,9 +5440,16 @@ function Store.CleanSmart(rec)
         v = tonumber(v)
         return (v and v > 0 and v == math.floor(v)) and v or nil
     end
-    if type(t.seq) == "table" then
-        rec.smart = { slot = (t.slot == "slot14") and "slot14" or "slot13", seq = Store.CleanSeq(t.seq), auto = t.auto ~= false,
-            notDead = t.notDead ~= false, notCasting = t.notCasting ~= false,
+    if not Store.OldSmartShape(t) then
+        local slot = (t.slot == "slot14") and "slot14" or "slot13"
+        for _, g in ipairs(Store.GEAR_SLOTS) do
+            if t.slot == g then slot = g end
+        end
+        -- rules belong to the slot now: the icon's own sequence becomes a seed each character takes once
+        if type(t.seq) == "table" then
+            Store.SeedRules(rec.id, { [slot] = t.seq }, { [slot] = t.auto ~= false }, t.notDead, t.notCasting)
+        end
+        rec.smart = { slot = slot,
             autoKey = (type(t.autoKey) == "string" and #t.autoKey <= 32 and t.autoKey ~= "") and t.autoKey or nil,
             corner = t.corner ~= false, anim = (t.anim == "none") and "none" or "flip" }
         return

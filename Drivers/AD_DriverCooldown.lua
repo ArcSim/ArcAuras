@@ -2357,6 +2357,10 @@ function Driver.Report(id)
         if F and iid then r.count, r.countUses = F(iid), F(iid, false, true) end
     elseif which == "spell" then
         r.stateLine = Driver.StateLine(id)
+        -- an icon with more spells shows the one cast last
+        if Store.HasSpellAlts(a.rec.driver) then
+            r.shownSpell, r.spellCount = Store.ShownSpell(a.rec.driver), #Store.SpellChoices(a.rec.driver)
+        end
     end
     r.log = {}
     local now, n = GetTime(), a.logT and #a.logT or 0

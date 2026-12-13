@@ -1308,6 +1308,27 @@ local function SkinCoords(c)
     return 0, 1, 0, 1
 end
 
+-- A side of a box centred on one `base` wide: it grows by the same whole
+-- pixels on both ends, so its edges land on pixels as the base's do.
+function Factory.SkinSide(frame, v, base)
+    base = SkinSnap(frame, base, 1)
+    local s = base + 2 * SkinSnap(frame, (v - base) / 2, 0)
+    if s <= 0 then return SkinSnap(frame, v, 1) end
+    return s
+end
+
+function Factory.SkinCentred(e)
+    return ((e and e.Point) or "CENTER") == "CENTER" and ((e and e.RelPoint) or "CENTER") == "CENTER"
+end
+
+-- The picture's size on a w x h button, as SkinPlace draws it.
+function Factory.SkinArtSize(plan, anchor, w, h)
+    local ie = plan.icon
+    if not ie or ie.SetAllPoints or not Factory.SkinCentred(ie) then return w, h end
+    local k = (plan.scale or 1) / 36
+    return Factory.SkinSide(anchor, (ie.Width or 36) * w * k, w), Factory.SkinSide(anchor, (ie.Height or 36) * h * k, h)
+end
+
 -- A region's size and place from a skin entry, on `anchor` (a frame, w x h,
 -- whose pixel grid it snaps to); an entry anchored to "Icon" sits on `art`,
 -- and `on` places it on another region (a mask on its picture).
@@ -1319,9 +1340,16 @@ local function SkinPlace(region, e, plan, anchor, art, w, h, on)
         return
     end
     local k = (plan.scale or 1) / 36
+    w, h = w or 36, h or 36
     if not (e and e.Atlas and e.UseAtlasSize) then
-        region:SetSize(SkinSnap(anchor, ((e and e.Width) or 36) * (w or 36) * k, 1),
-            SkinSnap(anchor, ((e and e.Height) or 36) * (h or 36) * k, 1))
+        local sw, sh = ((e and e.Width) or 36) * w * k, ((e and e.Height) or 36) * h * k
+        if Factory.SkinCentred(e) then
+            local bw, bh = w, h
+            if to ~= anchor and (to == art or on ~= nil) then bw, bh = Factory.SkinArtSize(plan, anchor, w, h) end
+            region:SetSize(Factory.SkinSide(anchor, sw, bw), Factory.SkinSide(anchor, sh, bh))
+        else
+            region:SetSize(SkinSnap(anchor, sw, 1), SkinSnap(anchor, sh, 1))
+        end
     end
     region:SetPoint((e and e.Point) or "CENTER", to, (e and e.RelPoint) or "CENTER",
         SkinSnap(anchor, (e and e.OffsetX) or 0, 0), SkinSnap(anchor, (e and e.OffsetY) or 0, 0))
@@ -1534,8 +1562,14 @@ function Factory.SkinReach(plan, w, h, anchor)
     local function Box(e, to)
         if e.SetAllPoints then return to[1], to[2], to[3], to[4] end
         if e.Atlas and e.UseAtlasSize then return nil end
-        local bw = SkinSnap(anchor, (e.Width or 36) * w * k, 1)
-        local bh = SkinSnap(anchor, (e.Height or 36) * h * k, 1)
+        local bw, bh
+        if Factory.SkinCentred(e) then
+            bw = Factory.SkinSide(anchor, (e.Width or 36) * w * k, to[3])
+            bh = Factory.SkinSide(anchor, (e.Height or 36) * h * k, to[4])
+        else
+            bw = SkinSnap(anchor, (e.Width or 36) * w * k, 1)
+            bh = SkinSnap(anchor, (e.Height or 36) * h * k, 1)
+        end
         local rx, ry = PointShare(e.RelPoint)
         local px, py = PointShare(e.Point)
         local cx = to[1] + rx * to[3] + SkinSnap(anchor, e.OffsetX or 0, 0) - px * bw

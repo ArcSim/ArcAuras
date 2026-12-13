@@ -1354,6 +1354,21 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
         cb:HookScript("OnLeave", function() cb:SetHover(false) end)
         P.ctrl = cb
         P.sync = function() cb:SetOn(Get() == true) end
+    elseif t == "enum" and fdef.switch then
+        -- a two-value pick drawn as a switch (Options.SectionRows does the same)
+        local on = fdef.switch.on
+        local cb = AT.MakeCheckbox(ed)
+        cb:SetScript("OnClick", function()
+            AT.CloseDropdown()
+            Put(Get() ~= on and on or fdef.switch.off)
+            PlaySound(Get() == on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
+                or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "Master")
+            relay()
+        end)
+        cb:HookScript("OnEnter", function() cb:SetHover(true) end)
+        cb:HookScript("OnLeave", function() cb:SetHover(false) end)
+        P.ctrl = cb
+        P.sync = function() cb:SetOn(Get() == on) end
     elseif t == "enum" or t == "sound" or (t == "id" and fdef.auraSpellPick) then
         local items, get, set
         if t == "enum" then
@@ -3724,6 +3739,10 @@ function ET.LookPick(T)
     local p = CreateFrame("Frame", nil, T.owner or T.head:GetParent(), "BackdropTemplate")
     AT.Skin(p, COL.panel, COL.line2)
     p:EnableMouse(true)
+    -- the wheel over the pick stays here: the page behind would scroll and close it
+    p:EnableMouseWheel(true)
+    p:SetScript("OnMouseWheel", function() end)
+    p:SetClampedToScreen(true)
     p:Hide()
     T.lookPick = p
     p._heads, p._items = {}, {}

@@ -79,7 +79,7 @@ D.WORDS = {
         aura = K("Aura Group", "aura group", "aura groups", "Aura groups"),
         reminder = K("Reminder Group", "reminder group", "reminder groups", "Reminder groups"),
         bar = K("Bar Group", "bar group", "bar groups", "Bar groups"),
-        trinket = K("Smart Trinket Group", "smart trinket group", "smart trinket groups", "Smart trinket groups"),
+        trinket = K("Smart Gear Group", "smart gear group", "smart gear groups", "Smart gear groups"),
     },
 }
 D.FAMILY_WORDS = { icon = { "icon", "icons", "The icon" }, bar = { "bar", "bars", "The bar" },

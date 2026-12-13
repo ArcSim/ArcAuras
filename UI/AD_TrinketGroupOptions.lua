@@ -8,10 +8,13 @@ if not Options then return end
 local TGO = {}
 Options.TrinketGroupOptions = TGO
 
-TGO.TABS = { "Trinkets", "Swapping", "Display", "Appearance", "Position", "Load Conditions" }
+TGO.TABS = { "Display", "Appearance", "Position", "Load Conditions" }
+-- a slot's folder is its worn icon's editor with these tabs (Tracking reads "Worn Icon")
+TGO.SLOT_TABS = { "Swapping", "Tracking", "Bag Icons", "Appearance", "Effects", "Text" }
 TGO.SECS = { "Layout", "Container", "Visibility" }
 -- the strips translate each name; a one-word name reaches the key list only through a Tr literal
 NS.AT.Tr("Trinkets")
+NS.AT.Tr("Gear")
 NS.AT.Tr("Swapping")
 NS.AT.Tr("While")
 NS.AT.Tr("Else")
@@ -28,7 +31,8 @@ TGO.BAGS = { "bagShow", "bagPlace", "bagOffX", "bagOffY", "bagSize", "notes" }
 TGO.CORNER = { "cornerAt", "cornerSize" }
 TGO.ROW = { "rowShow", "rowSize", "rowPassive", "rowMark" }
 TGO.EVERY = { "size", "slotBadge", "bagBadge" }
-TGO.DISPLAY = { "style", "bagShow", "bagPlace", "bagOffX", "bagOffY", "bagSize", "notes", "cornerAt", "cornerSize", "rowDir",
+TGO.SCREEN = { "onScreen" }
+TGO.DISPLAY = { "onScreen", "style", "bagShow", "bagPlace", "bagOffX", "bagOffY", "bagSize", "notes", "cornerAt", "cornerSize", "rowDir",
     "rowShow", "rowSize", "rowPassive", "rowMark", "size", "slotBadge", "bagBadge" }
 -- the picker's small drawings: x, y, size in a 76 x 38 box
 TGO.MINI = {
@@ -59,7 +63,7 @@ TGO.PICK_GAP = 8
 TGO.INK = { ready = { 0.44, 0.80, 0.50 }, wait = { 0.66, 0.72, 0.80 }, away = { 0.94, 0.54, 0.59 },
     kept = { 0.95, 0.76, 0.31 }, whileTag = { 0.95, 0.50, 0.74 } }
 TGO.addPick = {}
-TGO.WORD = { slot13 = "Slot 1", slot14 = "Slot 2" }
+TGO.WORD = { slot13 = "Trinket 1", slot14 = "Trinket 2" }
 
 local prevTabs = Options.GroupTabsFor
 function Options.GroupTabsFor(g, tabs)
@@ -77,8 +81,28 @@ end
 
 local function TG() return NS.TrinketGroup end
 
--- The group's strip: "Equipped" over Slot 1 and Slot 2 (marked 1 and 2), then after a gap "Bags" over its bag
--- trinkets, the ones in the bags first; one worn now or not carried is faded (its look shows while it is in the bags).
+-- A slot's word in the editor: Trinket 1 / Trinket 2, else the gear slot's name.
+function TGO.SlotWord(slot)
+    if slot == "slot13" then return "Trinket 1" end
+    if slot == "slot14" then return "Trinket 2" end
+    return TG() and TG().GEAR_WORD[slot] or slot
+end
+
+-- The slots a group's strip and sidebar walk: the ones it swaps, then any other slot it still has an icon for.
+function TGO.SlotOrder(g, m)
+    local t, out, seen = TG(), {}, {}
+    for _, sl in ipairs(t.GroupSlots(g)) do
+        out[#out + 1] = sl
+        seen[sl] = true
+    end
+    for _, sl in ipairs(t.ALL) do
+        if not seen[sl] and m[sl] then out[#out + 1] = sl end
+    end
+    return out
+end
+
+-- The group's strip: one lane per slot, its list's items in order (numbered, each saying what it does), then the
+-- tracked items in no slot's list. A lane square opens its slot's Bag Icons; a loose one offers the slots.
 local prevMarks = Options.StripMarksFor
 function Options.StripMarksFor(g, icons)
     if not (g and g.groupKind == "trinket" and TG()) then
@@ -87,36 +111,175 @@ function Options.StripMarksFor(g, icons)
     end
     local t = TG()
     local m = t.Members(g)
-    -- each square says what its trinket is doing, in the words of its card
     local out = { list = {}, step = 64, tagH = 18 }
-    local function TagOf(id, slot)
-        local s, i = t.SeqSlotOf(g, id)
-        if s then return t.Tag(g, s, t.Seq(g, s)[i], true) end
-        if slot then return t.Tag(g, slot, { id = id, on = "click", stay = 0 }, true) end
-        return NS.AT.Tr("Not used"), "dim"
-    end
-    for i, slot in ipairs(t.SLOTS) do
-        if m[slot] and t.SlotOn(g, slot) then
-            out.list[#out.list + 1] = m[slot]
-            local worn = t.Worn(slot)
-            local tag, key
-            if worn then tag, key = TagOf(worn, slot) end
-            out[m[slot].id] = { badge = tostring(i), caption = (#out.list == 1) and "Equipped" or nil, tag = tag, tagKey = key }
+    local used, lists = {}, {}
+    local order = TGO.SlotOrder(g, m)
+    for _, slot in ipairs(order) do
+        local here = {}
+        for _, e in ipairs(t.List(slot)) do
+            if e.id and not here[e.id] then
+                here[e.id] = true
+                lists[e.id] = (lists[e.id] or 0) + 1
+            end
         end
     end
-    local items = {}
-    for id, rec in pairs(m.items) do items[#items + 1] = { rec = rec, bag = t.Where(id) == "bag", name = t.Name(id) } end
-    table.sort(items, function(a, b)
-        if a.bag ~= b.bag then return a.bag end
-        return a.name < b.name
-    end)
-    for i, e in ipairs(items) do
+    for _, slot in ipairs(order) do
+        local first = true
+        for i, e in ipairs(t.List(slot)) do
+            local rec = e.id and m.items[e.id]
+            -- one icon is one square: an item in both paired slots' lists sits in the lane it goes into next
+            if rec and lists[e.id] > 1 and t.SlotFor(g, e.id) ~= slot then rec = nil end
+            if rec and not used[rec.id] then
+                used[rec.id] = true
+                out.list[#out.list + 1] = rec
+                local tag, key = t.Tag(g, slot, e, true)
+                out[rec.id] = { gap = first and #out.list > 1, caption = first and TGO.SlotWord(slot) or nil, badge = tostring(i),
+                    dim = t.Where(e.id) ~= "bag" and t.Worn(slot) ~= e.id, tag = tag, tagKey = key,
+                    click = function() return m[slot] and { icon = m[slot], tab = "Bag Icons" } or nil end }
+                first = false
+            end
+        end
+    end
+    local loose = {}
+    for id, rec in pairs(m.items) do
+        if not used[rec.id] then loose[#loose + 1] = { rec = rec, id = id, name = t.Name(id) } end
+    end
+    table.sort(loose, function(a, b) return a.name < b.name end)
+    for i, e in ipairs(loose) do
         out.list[#out.list + 1] = e.rec
-        local tag, key
-        if e.bag then tag, key = TagOf(e.rec.driver.itemID) end
-        out[e.rec.id] = { gap = i == 1, caption = (i == 1) and "Bags" or nil, dim = not e.bag, tag = tag, tagKey = key }
+        out[e.rec.id] = { gap = i == 1 and #out.list > 1, caption = i == 1 and "Not in a list" or nil, tag = NS.AT.Tr("NO SLOT"),
+            tagKey = "kept", click = function(b) TGO.OpenLoose(g, e.id, b) end }
     end
     return out
+end
+
+-- A loose item's menu: put it in a slot's list, or stop tracking it.
+function TGO.OpenLoose(g, id, b)
+    local AT = NS.AT
+    TGO.looseG, TGO.looseId = g, id
+    if not TGO.looseList then
+        TGO.looseList = AT.MakeDropdown(TGO.win or b:GetParent(), b:GetParent(), 190, function()
+            local out, gg = {}, TGO.looseG
+            for _, slot in ipairs(gg and TG().GroupSlots(gg) or {}) do
+                if TG().Fits(TGO.looseId, slot) then
+                    out[#out + 1] = { value = slot, text = AT.Tr("Add to %s's list"):format(AT.Tr(TGO.SlotWord(slot))) }
+                end
+            end
+            out[#out + 1] = { value = "untrack", text = "Stop tracking it" }
+            return out
+        end, function() return nil end, function(v)
+            local gg, tid = TGO.looseG, TGO.looseId
+            if not (gg and tid) then return end
+            if v == "untrack" then
+                TG().SetTracked(gg, tid, false)
+            elseif type(v) == "string" then
+                TG().SeqAdd(gg, v, tid)
+            end
+            if Options.RefreshAll then Options.RefreshAll() end
+        end)
+        TGO.looseList:SetAlpha(0)
+        TGO.looseList:EnableMouse(false)
+    end
+    TGO.looseList:SetParent(b:GetParent())
+    TGO.looseList:ClearAllPoints()
+    TGO.looseList:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
+    TGO.looseList:GetScript("OnClick")(TGO.looseList)
+end
+
+-- The folders: Group Settings, then one per slot the group swaps (its worn icon's editor), and an icon opened from
+-- a list or the sidebar as an extra folder; + Add a slot at the strip's end.
+local prevFolders = Options.GroupFoldersFor
+function Options.GroupFoldersFor(g, icon)
+    if not (g and g.groupKind == "trinket" and TG()) then
+        if prevFolders then return prevFolders(g, icon) end
+        return nil
+    end
+    local t, Tr = TG(), NS.AT.Tr
+    local m = t.Members(g)
+    TGO.subG = g
+    local list, bySlot, pick = { "Group Settings" }, {}, "Group Settings"
+    for _, slot in ipairs(t.GroupSlots(g)) do
+        if m[slot] then
+            local w = Tr(TGO.SlotWord(slot))
+            list[#list + 1] = w
+            bySlot[w] = m[slot]
+            if icon and icon.id == m[slot].id then pick = w end
+        end
+    end
+    local extra
+    if icon and pick == "Group Settings" then
+        extra = Tr("Icon: %s"):format(icon.name)
+        list[#list + 1] = extra
+        pick = extra
+    end
+    -- a slot just added opens once its icon is made
+    local go
+    if TGO.openSlot and m[TGO.openSlot] then
+        go = { icon = m[TGO.openSlot], tab = "Swapping" }
+        TGO.openSlot = nil
+    end
+    return { list = list, pick = pick, button = TGO.AddSlotButton, go = go, set = function(name)
+        if name == "Group Settings" then return { group = true } end
+        if bySlot[name] then return { icon = bySlot[name] } end
+        return nil
+    end }
+end
+
+-- A slot's folder: its worn icon, with the slot's own tabs.
+function TGO.SlotIconTabs(r)
+    if r and r.kind == "trinket" and TGO.MemberOf(r) and TGO.MemberSlot(r) then return TGO.SLOT_TABS end
+    return nil
+end
+
+local prevWords = Options.IconTabWords
+function Options.IconTabWords(r)
+    if TGO.SlotIconTabs(r) then return { Tracking = "Worn Icon" } end
+    if prevWords then return prevWords(r) end
+    return nil
+end
+
+-- The sidebar: each slot's worn icon, its list under it numbered (an item in both paired slots' lists under each),
+-- then the tracked items in no list. info is by row.
+local prevRail = Options.GroupRailOrder
+function Options.GroupRailOrder(g, icons)
+    if not (g and g.groupKind == "trinket" and TG()) then
+        if prevRail then return prevRail(g, icons) end
+        return nil
+    end
+    local t = TG()
+    local m = t.Members(g)
+    local here, out, info, used = {}, {}, {}, {}
+    for _, ic in ipairs(icons) do here[ic.id] = true end
+    local function Put(rec, o)
+        out[#out + 1] = rec
+        info[#out] = o
+        used[rec.id] = true
+    end
+    for _, slot in ipairs(TGO.SlotOrder(g, m)) do
+        local s = m[slot]
+        if s and here[s.id] and not used[s.id] then
+            Put(s, { label = NS.AT.Tr(TGO.SlotWord(slot)) })
+            local inList = {}
+            for i, e in ipairs(t.List(slot)) do
+                local rec = e.id and m.items[e.id]
+                if rec and here[rec.id] and not inList[rec.id] then
+                    inList[rec.id] = true
+                    Put(rec, { indent = 52, label = i .. "  " .. rec.name })
+                end
+            end
+        end
+    end
+    for _, ic in ipairs(icons) do
+        if not used[ic.id] and ic.kind ~= "item" then Put(ic, nil) end
+    end
+    local first = true
+    for _, ic in ipairs(icons) do
+        if not used[ic.id] and ic.kind == "item" then
+            Put(ic, { indent = 52, head = first and "Not in a list" or nil })
+            first = false
+        end
+    end
+    return { icons = out, info = info }
 end
 
 -- Every trinket the player wears or carries, worn first, then the ones the group tracks that are elsewhere.
@@ -131,7 +294,9 @@ function TGO.List(g)
     if g then
         local away = {}
         for id in pairs(t.Tracked(g)) do
-            if not seen[id] then away[#away + 1] = { id = id, where = "away" } end
+            local s = t.SeqSlotOf(g, id)
+            -- an item a gear slot swaps is no trinket
+            if not seen[id] and not (s and t.GEAR_WORD[s]) then away[#away + 1] = { id = id, where = "away" } end
         end
         table.sort(away, function(a, b) return t.Name(a.id) < t.Name(b.id) end)
         for _, e in ipairs(away) do out[#out + 1] = e end
@@ -151,6 +316,7 @@ function TGO.WhereWord(w)
     local Tr = NS.AT.Tr
     if w == "slot13" then return Tr("Slot 1") end
     if w == "slot14" then return Tr("Slot 2") end
+    if TG() and TG().GEAR_WORD[w] then return Tr(TG().GEAR_WORD[w]) end
     if w == "bag" then return Tr("Bags") end
     return Tr("Not in bags")
 end
@@ -191,72 +357,6 @@ function TGO.WhenWord(key)
     return TG().WhenWord(key)
 end
 
--- Trinkets tab: every trinket with its tick, its use, where it is and its slot.
-local function TrinketRows(pg, G, vis, kit)
-    local AT = NS.AT
-    local Tr = AT.Tr
-    AT.Section(pg, "Trinkets To Track", { visibleFn = vis })
-    AT.RowDesc(pg, "The Smart Trinket Group module is off: switch it on in Modules to draw this group.", 20, function()
-        return vis() and not (TG() and TG().On())
-    end)
-    local any = function() return vis() and #TGO.List(G()) > 0 end
-    local head = AT.AddRow(pg, 20, any)
-    -- one-word titles go through Tr here so the key list reads them
-    local cols = { { Tr("Show"), 10 }, { Tr("Trinket"), 40 }, { Tr("Use"), 250 }, { Tr("Now"), 320 }, { Tr("Sequence"), 450 } }
-    for _, c in ipairs(cols) do
-        local fs = Text(head, c[2], nil, 11)
-        fs:SetText(c[1])
-        fs:SetTextColor(AT.COL.dim[1], AT.COL.dim[2], AT.COL.dim[3])
-    end
-    for i = 1, TGO.ROWS do
-        local function E() return TGO.List(G())[i] end
-        local row = AT.AddRow(pg, 26, function() return vis() and E() ~= nil end)
-        local box = AT.MakeCheckbox(row)
-        box:SetPoint("LEFT", 10, 0)
-        row._art = Art(row, 40)
-        row._name = Text(row, 64, 180)
-        row._use = Text(row, 250, 66)
-        row._now = Text(row, 320, 126)
-        row._dd = AT.MakeDropdown(kit.win, row, 110, function()
-            return {
-                { value = "slot13", text = Tr("Slot 1") },
-                { value = "slot14", text = Tr("Slot 2") },
-                { value = "none", text = Tr("None") },
-            }
-        end, function()
-            local g, e = G(), E()
-            return (g and e and TG().SeqSlotOf(g, e.id)) or "none"
-        end, function(v)
-            local g, e = G(), E()
-            if g and e then TG().MoveToSlot(g, e.id, v) end
-            AT.LayoutPage(pg)
-        end)
-        row._dd:SetPoint("LEFT", 450, 0)
-        box:SetScript("OnClick", function()
-            local g, e = G(), E()
-            if not (g and e) then return end
-            TG().SetTracked(g, e.id, not TG().Tracked(g)[e.id])
-            AT.LayoutPage(pg)
-        end)
-        row._sync = function()
-            local g, e = G(), E()
-            if not (g and e) then return end
-            box:SetOn(TG().Tracked(g)[e.id] == true)
-            row._art:SetTexture(TG().Art(e.id))
-            row._name:SetText(TG().Name(e.id))
-            Quality(row._name, e.id)
-            row._use:SetText(TGO.UseWord(e.id))
-            row._now:SetText(TGO.WhereWord(e.where))
-            Ink(row._now, e.where == "away" and "away" or "wait")
-            row._dd.Refresh()
-        end
-    end
-    AT.RowDesc(pg, "No trinkets worn or in your bags.", 20, function() return vis() and not any() end)
-    AT.RowDesc(pg, "Ticked trinkets show by the slots while in your bags. Click one to wear it (in combat it waits); right-click: the other slot.", 34, any)
-end
-
--- When swaps wait: Not while dead (a swap fails then) and Not while casting (a swap would break the cast). Both on
--- unless switched off. o() is the Trinket Group or the Smart Trinket.
 local function GuardRows(pg, o, vis)
     local AT = NS.AT
     AT.Section(pg, "Swapping Rules", { visibleFn = vis })
@@ -300,6 +400,32 @@ local function GuardRows(pg, o, vis)
     end
 end
 
+-- A key-catch row: get() the bound key, set(key) on a press (Escape clears).
+function TGO.KeyRow(pg, vis, get, set, tip)
+    local AT = NS.AT
+    local row = AT.AddRow(pg, 28, vis)
+    local lbl = AT.RowLabel(row, "Swaps on its own key")
+    local kb = AT.MakeSmallButton(row, "", 110)
+    kb:SetHeight(20)
+    kb:SetPoint("LEFT", row._ctrlX, 0)
+    kb:SetScript("OnClick", function(self)
+        self.fs:SetText(AT.Tr("Press a key"))
+        TGO.CatchKey(self, function(k)
+            set(k)
+            AT.LayoutPage(pg)
+        end)
+    end)
+    AT.Tooltip(kb, "Swaps on its own key", tip)
+    row._colLabel, row._colCtrl, row._keyBtn = lbl, kb, kb
+    row._sync = function()
+        local k = get()
+        if not kb:IsKeyboardEnabled() then
+            TGO.FitKey(kb, k and (GetBindingText and GetBindingText(k) or k) or AT.Tr("Set key"), 110, 160)
+        end
+    end
+    return row
+end
+
 -- An action button per slot that always shows and uses the trinket worn there: Put on a bar puts its macro on the
 -- cursor and the player clicks the action button it goes on. slots(): the slots offered now.
 TGO.BAR_NOTE = { picked = "Click an action button to put it there.", combat = "Out of combat only.",
@@ -336,40 +462,6 @@ local function BarRows(pg, slots, vis)
     end
 end
 TGO.BarRows = BarRows
-
--- Trinkets tab: add a trinket by its item ID (one in the bank, too).
-local function AddRows(pg, G, vis)
-    local AT = NS.AT
-    local Tr = AT.Tr
-    AT.Section(pg, "Add a Trinket", { visibleFn = vis })
-    local row = AT.RowInput(pg, "Item ID", function() return TGO.idText or "" end,
-        function(v) TGO.idText = v end, vis, nil, "For one in your bank, too", true)
-    local add = AT.MakeGoButton(row, "+ Add", 70)
-    add:SetPoint("LEFT", row._colCtrl, "RIGHT", 8, 0)
-    add:SetScript("OnClick", function()
-        local g = G()
-        if not g then return end
-        local res, id = TG().AddByID(g, TGO.idText)
-        local name = id and TG().Name(id) or ""
-        if res == "added" then
-            TGO.idNote, TGO.idInk = Tr("%s added."):format(name), "ready"
-            TGO.idText = ""
-        elseif res == "already" then
-            TGO.idNote, TGO.idInk = Tr("%s is already in the group."):format(name), "wait"
-        elseif res == "notTrinket" then
-            TGO.idNote, TGO.idInk = Tr("%s is not a trinket."):format(name), "away"
-        else
-            TGO.idNote, TGO.idInk = Tr("Type a trinket's item ID."), "away"
-        end
-        AT.LayoutPage(pg)
-    end)
-    local note = AT.AddRow(pg, 20, function() return vis() and TGO.idNote ~= nil end)
-    note._fs = Text(note, 10, 600)
-    note._sync = function()
-        note._fs:SetText(TGO.idNote or "")
-        Ink(note._fs, TGO.idInk)
-    end
-end
 
 -- A trinket in a pick list: its name and where it is.
 function TGO.PickText(id)
@@ -529,6 +621,7 @@ function TGO.KindWord(k)
     if k == "openWorld" then return Tr("Open world") end
     if k == "class" then return Tr("Class") end
     if k == "talents" then return Tr("Talents") end
+    if k == "spec" then return Tr("Spec") end
     return k
 end
 
@@ -584,6 +677,40 @@ function TGO.ClassWord(l)
         end
     end
     return tags[1]
+end
+
+-- A Spec line's tick list (retail): Any, then your class's specs, then any picked spec of another class.
+function TGO.SpecItems(l)
+    local Tr = NS.AT.Tr
+    local set = l.specs or {}
+    local out = { { value = "any", text = Tr("Any"), check = next(set) == nil } }
+    local _, mine = UnitClass("player")
+    local left = {}
+    for id in pairs(set) do left[id] = true end
+    for _, c in ipairs(NS.Store.ClassSpecMatrix()) do
+        for _, sp in ipairs(c.specs or {}) do
+            if c.tag == mine or set[sp.id] then
+                out[#out + 1] = { value = sp.id, text = sp.name, raw = true, check = set[sp.id] == true }
+                left[sp.id] = nil
+            end
+        end
+    end
+    for id in pairs(left) do out[#out + 1] = { value = id, text = tostring(id), raw = true, check = true } end
+    return out
+end
+
+function TGO.SpecWord(l)
+    local Tr = NS.AT.Tr
+    local ids = {}
+    for id in pairs(l.specs or {}) do ids[#ids + 1] = id end
+    if #ids == 0 then return Tr("Any") end
+    if #ids > 1 then return Tr("%d specs"):format(#ids) end
+    for _, c in ipairs(NS.Store.ClassSpecMatrix()) do
+        for _, sp in ipairs(c.specs or {}) do
+            if sp.id == ids[1] then return sp.name end
+        end
+    end
+    return tostring(ids[1])
 end
 
 -- A Talents line in words: "Any", the one talent ("Not ..." when excluded), or "3 talents (all of)".
@@ -685,6 +812,18 @@ local function AndLine(card, win, A, i, j, E, Redo)
     end)
     w.class:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
     AT.Tooltip(w.class, "Class", "Any class, or tick the ones it goes on for.")
+    w.spec = AT.MakeDropdown(win, card, TGO.KIND_W, function()
+        local l = L()
+        return l and TGO.SpecItems(l) or {}
+    end, function()
+        local l = L()
+        return l and TGO.SpecWord(l) or ""
+    end, function(v)
+        A.tg("AndSpec", i, j, v ~= "any" and v or nil)
+        Redo()
+    end)
+    w.spec:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
+    AT.Tooltip(w.spec, "Spec", "Any spec, or tick the ones it goes on in.")
     w.talents = AT.MakeSmallButton(card, "", TGO.KIND_W)
     w.talents:SetHeight(20)
     w.talents:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
@@ -737,7 +876,7 @@ local function AndLine(card, win, A, i, j, E, Redo)
     function w.Place(n, cw)
         local l = L()
         local on = n > 0 and l ~= nil
-        for _, f in ipairs({ w.label, w.kind, w.which, w.class, w.talents, w.pbox, w.here, w.drop }) do f:SetShown(on) end
+        for _, f in ipairs({ w.label, w.kind, w.which, w.class, w.spec, w.talents, w.pbox, w.here, w.drop }) do f:SetShown(on) end
         if not on then return end
         w.label:ClearAllPoints()
         w.label:SetPoint("TOPLEFT", 10, -(TGO.LINE_Y + n * TGO.LINE_H))
@@ -747,16 +886,19 @@ local function AndLine(card, win, A, i, j, E, Redo)
         local which, place = TG().WHICH[l.k] ~= nil, l.k == "place"
         w.which:SetShown(which)
         w.class:SetShown(l.k == "class")
+        w.spec:SetShown(l.k == "spec")
         w.talents:SetShown(l.k == "talents")
         w.pbox:SetShown(place)
         w.here:SetShown(place)
         w.kind.Refresh()
         w.which:SetWidth(fw)
         w.class:SetWidth(fw)
+        w.spec:SetWidth(fw)
         w.talents:SetWidth(fw)
         w.pbox:SetWidth(fw - 4 - TGO.HERE_W)
         if which then w.which.Refresh() end
         if l.k == "class" then w.class.Refresh() end
+        if l.k == "spec" then w.spec.Refresh() end
         if l.k == "talents" then w.talents.fs:SetText(TGO.TalentWord(l)) end
         if place and not w.pbox:HasFocus() then AT.BoxText(w.pbox, l.pname or "") end
     end
@@ -891,7 +1033,7 @@ local function Card(pg, win, vis, A, i)
     row._parts = { rm = rm, pic = pic, copy = copy, up = up, down = down, role = role, state = state, dd = dd, early = early,
         addAnd = addAnd, key = key, stay = stay }
     for j, w in ipairs(lines) do
-        for _, f in ipairs({ "kind", "which", "class", "talents", "pbox", "here", "drop" }) do row._parts["and" .. j .. f] = w[f] end
+        for _, f in ipairs({ "kind", "which", "class", "spec", "talents", "pbox", "here", "drop" }) do row._parts["and" .. j .. f] = w[f] end
     end
     row._lines = lines
     row._sync = function()
@@ -902,8 +1044,9 @@ local function Card(pg, win, vis, A, i)
         pic:Paint(e.id)
         name:SetText(t.Name(e.id))
         Quality(name, e.id)
-        role:Set(use and Tr("Use") or Tr("Passive"), use and "use" or "passive")
         local o, slot = A.owner(), A.slot()
+        local gearWord = t.GEAR_WORD[slot]
+        role:Set(use and Tr("Use") or Tr(gearWord or "Passive"), use and "use" or "passive")
         local words, k = t.Tag(o, slot, e)
         -- the state tag stops short of Copy and the arrows, whatever its words (the narrowest card before a layout)
         local cw = card:GetWidth() or 0
@@ -1028,7 +1171,10 @@ local function Sequence(pg, win, vis, A, side)
     end
     for i = 1, TGO.CARDS do Card(pg, win, vis, A, i) end
     AT.RowDesc(pg, "No trinkets yet: pick what this slot swaps below.", 30, function()
-        return vis() and A.on() and #A.list() == 0
+        return vis() and A.on() and #A.list() == 0 and not A.gear()
+    end)
+    AT.RowDesc(pg, "Nothing yet: pick what this slot swaps below.", 30, function()
+        return vis() and A.on() and #A.list() == 0 and A.gear()
     end)
 
     local add = AT.AddRow(pg, 28, function() return vis() and A.on() end)
@@ -1051,18 +1197,18 @@ local function Sequence(pg, win, vis, A, side)
             out[#out + 1] = { value = "head:" .. head2, text = "|cff7b8ca5" .. TGO.Caps(Tr(head2)) .. "|r" }
             for _, id in ipairs(list) do out[#out + 1] = { value = id, text = TGO.PickText(id) } end
         end
-        Group(use, "Use trinkets")
-        Group(pas, "Passive trinkets")
-        local other = A.others()
-        if #other > 0 then
-            out[#out + 1] = { value = "head:other", text = "|cff7b8ca5" .. TGO.Caps(Tr("In %s sequence"):format(Tr(A.otherTitle()))) .. "|r", raw = true }
-            for _, id in ipairs(other) do out[#out + 1] = { value = "other:" .. id, text = "|cff7b8ca5" .. TG().Name(id) .. "|r", raw = true } end
+        if A.gear() then
+            -- one list: what fits this slot, worn or in the bags
+            for _, id in ipairs(A.cands()) do out[#out + 1] = { value = id, text = TGO.PickText(id) } end
+        else
+            Group(use, "Use trinkets")
+            Group(pas, "Passive trinkets")
         end
         if #out == 0 then out[1] = { value = 0, text = Tr("Nothing to add") } end
         return out
     end, function()
         local p = Pick()
-        return p or Tr("Pick a trinket you carry")
+        return p or Tr(A.gear() and "Pick an item you carry" or "Pick a trinket you carry")
     end, function(v)
         if type(v) == "number" and v > 0 then TGO.addPick[key] = v end
     end)
@@ -1118,16 +1264,24 @@ end
 -- A Trinket Group slot's reads and writes for its sequence.
 -- slot: "slot13" / "slot14", or a function giving the slot now (an icon of the group: its slot, or the slot whose
 -- sequence holds its trinket); member: drawn on that icon's own page (no x to drop the slot there).
-local function GroupSlot(G, slot, member)
+local function GroupSlot(G, slot, member, def)
     local A = { key = member and "member" or slot }
+    def = def or "slot13"
     local function S() if type(slot) == "function" then return slot() end return slot end
-    function A.title() return TGO.WORD[S() or "slot13"] end
-    function A.otherTitle() return TGO.WORD[TG().OTHER[S() or "slot13"]] end
-    function A.slot() return S() or "slot13" end
+    local function Word(s) return TGO.WORD[s] or (s and TG() and TG().WORD[s]) or "" end
+    function A.title() return Word(S() or def) end
+    function A.slot() return S() or def end
+    -- a gear slot (not a trinket slot)
+    function A.gear() local s, t = S(), TG() return s ~= nil and t ~= nil and t.GEAR_WORD[s] ~= nil end
     function A.owner() return G() end
     function A.list() local g, s = G(), S() return (g and s) and TG().Seq(g, s) or {} end
     function A.on() local g, s = G(), S() return g ~= nil and s ~= nil and TG().SlotOn(g, s) end
-    function A.canDrop() local g, s = G(), S() return not member and g ~= nil and s ~= nil and TG().SlotOn(g, TG().OTHER[s]) end
+    function A.canDrop()
+        local g, s = G(), S()
+        if member or not (g and s) then return false end
+        -- a gear slot can always go; one trinket slot stays
+        return A.gear() or TG().SlotOn(g, TG().OTHER[s])
+    end
     function A.setOn(v) local g, s = G(), S() if g and s then TG().SetSlotOn(g, s, v) end end
     function A.auto() local g, s = G(), S() return g ~= nil and s ~= nil and TG().SlotAuto(g, s) end
     function A.setAuto(v) local g, s = G(), S() if g and s then TG().SetSlotAuto(g, s, v) end end
@@ -1139,27 +1293,20 @@ local function GroupSlot(G, slot, member)
     function A.tg(f, ...) local g, s = G(), S() if g and s then return TG()[f](g, s, ...) end end
     function A.copy(i) local g, s = G(), S() if g and s then TG().SeqCopy(g, s, i) end end
     function A.add(id, asWhile) local g, s = G(), S() if g and s then TG().SeqAdd(g, s, id, asWhile) end end
-    -- what the player carries, not in this slot's sequence nor the other's
+    -- what the player carries, not in this slot's sequence yet (the paired slot's items too)
     function A.cands()
         local g = G()
         if not g then return {} end
         local out, skip = {}, {}
-        for _, s in ipairs(TG().SLOTS) do
-            for _, e in ipairs(TG().Seq(g, s)) do skip[e.id] = true end
-        end
-        for _, e in ipairs(TGO.List(g)) do
+        for _, e in ipairs(TG().Seq(g, S())) do skip[e.id] = true end
+        local src = A.gear() and TG().OwnedFor(S()) or TGO.List(g)
+        for _, e in ipairs(src) do
             if not skip[e.id] then
                 skip[e.id] = true
                 out[#out + 1] = e.id
             end
         end
         return TGO.UseFirst(out)
-    end
-    function A.others()
-        local g, s = G(), S()
-        local out = {}
-        for _, e in ipairs((g and s) and TG().Seq(g, TG().OTHER[s]) or {}) do out[#out + 1] = e.id end
-        return out
     end
     return A
 end
@@ -1170,11 +1317,11 @@ local function SmartSlot(R)
     local function sm() local r = R() return r and r.smart end
     function A.slot() local s = sm() return s and s.slot or "slot13" end
     function A.title() return TGO.WORD[A.slot()] end
-    function A.otherTitle() return TGO.WORD[TG().OTHER[A.slot()]] end
     function A.owner() return R() end
     function A.list() local r = R() return r and TG().SmartSeq(r) or {} end
     function A.on() return R() ~= nil end
     function A.canDrop() return false end
+    function A.gear() return false end
     function A.setOn() end
     function A.auto() local s = sm() return s ~= nil and s.auto ~= false end
     function A.setAuto(v) local r = R() if r then TG().SetSlotAuto(r, A.slot(), v) end end
@@ -1188,7 +1335,9 @@ local function SmartSlot(R)
     function A.cands()
         local skip, out = {}, {}
         for _, e in ipairs(A.list()) do skip[e.id] = true end
-        for _, e in ipairs(TGO.List(nil)) do
+        -- a gear slot offers what fits it, a trinket slot the trinkets carried
+        local sl = A.slot()
+        for _, e in ipairs(TG().GEAR_WORD[sl] and TG().OwnedFor(sl) or TGO.List(nil)) do
             if not skip[e.id] then
                 skip[e.id] = true
                 out[#out + 1] = e.id
@@ -1196,12 +1345,11 @@ local function SmartSlot(R)
         end
         return TGO.UseFirst(out)
     end
-    function A.others() return {} end
     return A
 end
 TGO.GroupSlot, TGO.SmartSlot = GroupSlot, SmartSlot
 
--- An icon of a Smart Trinket Group: its Swapping tab draws the sequence it belongs to (a worn slot's icon: that slot;
+-- An icon of a Smart Gear Group: its Swapping tab draws the sequence it belongs to (a worn slot's icon: that slot;
 -- a bag trinket: the slot whose sequence holds it), the same cards as the group's Swapping tab.
 function TGO.MemberOf(r)
     local g = r and r.type == "icon" and r.groupId and NS.Store.Get(r.groupId)
@@ -1215,7 +1363,8 @@ function TGO.MemberSlot(r)
     local d = r.driver or {}
     if r.kind == "trinket" then
         local s = tonumber(d.slotID or d.slot)
-        return (s == 13 and "slot13") or (s == 14 and "slot14") or nil
+        local key = s and ("slot" .. s)
+        return (key and TG().INV[key]) and key or nil
     end
     return d.itemID and (TG().SeqSlotOf(g, d.itemID)) or nil
 end
@@ -1265,6 +1414,15 @@ end
 local function DisplayRows(pg, G, vis, kit)
     local AT = NS.AT
     local Tr = AT.Tr
+    AT.Section(pg, "On Screen", { visibleFn = vis, side = "L" })
+    kit.SectionRows(pg, "iconGroup", "trinketGroup", G, vis, TGO.SCREEN)
+    Options.LookBlock("iconGroup", "Display", "On Screen", "trinketGroup", TGO.SCREEN)
+    -- with nothing on screen the looks below have nothing to draw
+    local all = vis
+    vis = function()
+        local g = all() and G()
+        return g ~= nil and g ~= false and not TG().Bare(g)
+    end
     local function Style()
         local g = G()
         return g and TG().Style(g) or "bags"
@@ -1363,8 +1521,8 @@ local function DisplayRows(pg, G, vis, kit)
     AT.Section(pg, "Every Style", { visibleFn = vis, side = "R" })
     kit.SectionRows(pg, "iconGroup", "trinketGroup", G, vis, TGO.EVERY)
     Options.LookBlock("iconGroup", "Display", "Every Style", "trinketGroup", TGO.EVERY)
-    AT.Section(pg, "", { visibleFn = vis })
-    kit.PushBar(pg, G, "trinketGroup", vis, TGO.DISPLAY)
+    AT.Section(pg, "", { visibleFn = all })
+    kit.PushBar(pg, G, "trinketGroup", all, TGO.DISPLAY)
 end
 
 function Options.TrinketGroupRows(pg, ctx, tabFn, kit)
@@ -1375,57 +1533,245 @@ function Options.TrinketGroupRows(pg, ctx, tabFn, kit)
     local function OnTab(name)
         return function() return tabFn() == name and G() ~= nil end
     end
-    TrinketRows(pg, G, OnTab("Trinkets"), kit)
-    AddRows(pg, G, OnTab("Trinkets"))
-    GuardRows(pg, G, OnTab("Trinkets"))
-    BarRows(pg, function()
-        local g, out = G(), {}
-        for _, s in ipairs(TG().SLOTS) do
-            if g and TG().SlotOn(g, s) then out[#out + 1] = s end
-        end
-        return out
-    end, OnTab("Trinkets"))
-    Options.BuildYield()
-    local swap = OnTab("Swapping")
-    local A1, A2 = GroupSlot(G, "slot13"), GroupSlot(G, "slot14")
-    local s1 = Sequence(pg, kit.win, swap, A1, "L")
-    local s2 = Sequence(pg, kit.win, swap, A2, "R")
-    -- with Slot 1 removed, Slot 2 takes the left column; the free column holds a small button to add the slot back
-    local v1 = s1.visibleFn
-    s1.visibleFn = function()
-        s2.side = A1.on() and "R" or "L"
-        return v1()
-    end
-    NS.AT.Section(pg, "", { visibleFn = function() return swap() and (not A1.on() or not A2.on()) end, side = "R" })
-    local back = NS.AT.AddRow(pg, 34, swap)
-    local bb = NS.AT.MakeGoButton(back, "", 110)
-    back._btn = bb
-    bb:SetPoint("LEFT", 8, 0)
-    bb:SetScript("OnClick", function()
-        local A = A1.on() and A2 or A1
-        A.setOn(true)
-        NS.AT.LayoutPage(pg)
+    TGO.win = kit.win
+    local disp = OnTab("Display")
+    NS.AT.RowDesc(pg, "Smart Gear is off: switch it on in Modules to draw this group.", 20, function()
+        return disp() and not (TG() and TG().On())
     end)
-    back._sync = function()
-        local A = A1.on() and A2 or A1
-        bb.fs:SetText(NS.AT.Tr("+ Add %s"):format(NS.AT.Tr(A.title())))
-    end
     Options.BuildYield()
-    DisplayRows(pg, G, OnTab("Display"), kit)
+    DisplayRows(pg, G, disp, kit)
+    -- the group's own key switches every slot it swaps; each slot's own key is in its folder
+    NS.AT.Section(pg, "Every Slot", { visibleFn = disp })
+    TGO.KeyRow(pg, disp, function() local g = G() return g and TG().AutoKey(g) end,
+        function(k) local g = G() if g then TG().SetAutoKey(g, k) end end, "Press it to switch every slot's swapping on or off. Escape here clears it.")
     Options.BuildYield()
     LayoutRows(pg, G, function() return tabFn() == "Appearance" and G() ~= nil and kit.subFn() == "Layout" end, kit)
 end
 
+-- What + Add a slot offers: every slot the group does not swap yet, a trinket slot it dropped too.
+function TGO.AddTabs(g)
+    local t, out = TG(), {}
+    for _, sl in ipairs(t.ALL) do
+        if not t.SlotOn(g, sl) then out[#out + 1] = { key = sl, word = TGO.SlotWord(sl), slots = { sl } } end
+    end
+    return out
+end
+
+-- Adds a slot to the group; its folder opens once its icon is made.
+function TGO.AddTab(g, key)
+    if TG().INV[key] then
+        TG().SetSlotOn(g, key, true)
+        TGO.openSlot = key
+    end
+end
+
+-- The green + Add a slot at the right end of the sub-tab strip: a list of the slots to add.
+function TGO.AddSlotButton(row)
+    if TGO.addSlotBtn then return TGO.addSlotBtn end
+    local AT = NS.AT
+    local function G() return TGO.subG end
+    local b = AT.MakeGoButton(row, "+ Add a slot", 104)
+    local list = AT.MakeDropdown(TGO.win or row, row, 150, function()
+        local g, out = G(), {}
+        for _, tab in ipairs(g and TGO.AddTabs(g) or {}) do out[#out + 1] = { value = tab.key, text = tab.word } end
+        if #out == 0 then out[1] = { value = 0, text = "Every slot is added" } end
+        return out
+    end, function() return nil end, function(v)
+        local g = G()
+        if g and type(v) == "string" then TGO.AddTab(g, v) end
+        if Options.RefreshAll then Options.RefreshAll() end
+    end)
+    list:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+    list:SetAlpha(0)
+    list:EnableMouse(false)
+    b:SetScript("OnClick", function() list:GetScript("OnClick")(list) end)
+    AT.Tooltip(b, "+ Add a slot", "Swap another gear slot by its own list, like a neck for raids and another for dungeons.")
+    b._list = list
+    TGO.addSlotBtn = b
+    return b
+end
+
 -- A Smart Trinket's Swapping tab: its sequence on the left, its slot, an item ID to add and its face on the right.
 -- The rest of its editor is the item icon's own.
-function Options.TrinketMemberRows(pg, ctx, vis, win)
+function Options.TrinketMemberRows(pg, ctx, vis, win, bagVis)
+    local AT = NS.AT
+    local Tr = AT.Tr
     local function G() return TGO.MemberOf(ctx()) end
     local function V() return vis() and G() ~= nil end
-    Sequence(pg, win, function() return V() and TGO.MemberSlot(ctx()) ~= nil end,
-        GroupSlot(G, function() return TGO.MemberSlot(ctx()) end, true), "L")
-    NS.AT.RowDesc(pg, "Not in a sequence: give it a slot on the group's Trinkets tab.", 30, function()
-        return V() and TGO.MemberSlot(ctx()) == nil
+    local function Slot() return TGO.MemberSlot(ctx()) end
+    Sequence(pg, win, function() return V() and Slot() ~= nil end, GroupSlot(G, Slot, true), "L")
+    AT.RowDesc(pg, "Not in a list: add it to a slot's list from the strip above.", 30, function()
+        return V() and Slot() == nil
     end)
+    -- a slot's folder: the slot's own switches beside its list
+    local function TV() return V() and TGO.SlotIconTabs(ctx()) ~= nil end
+    AT.Section(pg, "This Slot", { visibleFn = TV, side = "R" })
+    local guards = { { "notDead", "Not while dead", "Swaps wait until you are alive again." },
+        { "notCasting", "Not while casting", "Swaps wait until your cast ends, so it is never broken." } }
+    for _, f in ipairs(guards) do
+        AT.RowToggle(pg, f[2], function()
+            local sl = Slot()
+            if not sl then return false end
+            local nd, nc = TG().SlotGuards(sl)
+            if f[1] == "notDead" then return nd end
+            return nc
+        end, function(v)
+            local sl = Slot()
+            if sl then TG().SetSlotGuard(sl, f[1], v) end
+            AT.LayoutPage(pg)
+        end, TV, f[3])
+    end
+    TGO.KeyRow(pg, TV, function() local g, sl = G(), Slot() return g and sl and TG().SlotKey(g, sl) end,
+        function(k) local g, sl = G(), Slot() if g and sl then TG().SetSlotKey(g, sl, k) end end,
+        "Press it to switch this slot's swapping on or off. Escape here clears it.")
+    -- a trinket slot's action button that always uses what the slot wears
+    local function BarV()
+        local sl = Slot()
+        return TV() and (sl == "slot13" or sl == "slot14")
+    end
+    local bar = AT.AddRow(pg, 28, BarV)
+    local barLbl = AT.RowLabel(bar, "Trinket 1 button")
+    local bb = AT.MakeSmallButton(bar, "Put on a bar", 110)
+    bb:SetHeight(20)
+    bb:SetPoint("LEFT", bar._ctrlX, 0)
+    bb:SetScript("OnClick", function()
+        local sl = Slot()
+        TGO.barNote = sl and TGO.BAR_NOTE[TG().PickupMacro(sl)] or nil
+        AT.LayoutPage(pg)
+    end)
+    AT.Tooltip(bb, "Put on a bar", "A button that shows and uses the trinket you wear in this slot, whichever it is.")
+    bar._colLabel, bar._colCtrl, bar._barBtn = barLbl, bb, bb
+    bar._sync = function()
+        local sl = Slot()
+        barLbl:SetText(Tr("%s button"):format(Tr(TGO.SlotWord(sl or "slot13"))))
+    end
+    local barNote = AT.AddRow(pg, 20, function() return BarV() and TGO.barNote ~= nil end)
+    barNote._fs = Text(barNote, 10, 340, 11)
+    barNote._sync = function()
+        barNote._fs:SetText(TGO.barNote and Tr(TGO.barNote) or "")
+        Ink(barNote._fs, "wait")
+    end
+    -- an item by its ID (one in the bank, too) joins this slot's list
+    local add = AT.RowInput(pg, "Item ID", function() return TGO.idText or "" end,
+        function(v) TGO.idText = v end, TV, nil, "For one in your bank, too", true)
+    local go = AT.MakeGoButton(add, "+ Add", 60)
+    go:SetPoint("LEFT", add._colCtrl, "RIGHT", 8, 0)
+    go:SetScript("OnClick", function()
+        local g, sl = G(), Slot()
+        if not (g and sl) then return end
+        local res, id = TGO.AddToSlot(g, sl, TGO.idText)
+        local name = id and TG().Name(id) or ""
+        if res == "added" then
+            TGO.idNote, TGO.idInk, TGO.idText = Tr("%s added."):format(name), "ready", ""
+        elseif res == "already" then
+            TGO.idNote, TGO.idInk = Tr("%s is already here."):format(name), "wait"
+        elseif res == "full" then
+            TGO.idNote, TGO.idInk = Tr("The sequence is full."), "away"
+        elseif res == "notFit" then
+            TGO.idNote, TGO.idInk = Tr("%s does not go in this slot."):format(name), "away"
+        else
+            TGO.idNote, TGO.idInk = Tr("Type an item ID."), "away"
+        end
+        AT.LayoutPage(pg)
+    end)
+    local note = AT.AddRow(pg, 20, function() return TV() and TGO.idNote ~= nil end)
+    note._fs = Text(note, 10, 340)
+    note._sync = function()
+        note._fs:SetText(TGO.idNote or "")
+        Ink(note._fs, TGO.idInk)
+    end
+    TGO.BagIconRows(pg, ctx, function() return bagVis ~= nil and bagVis() and G() ~= nil and TGO.SlotIconTabs(ctx()) ~= nil end, win)
+end
+
+-- A typed item ID into a slot's list: tracked by the group, then added. Returns SeqAdd's answer, "notFit" or "bad".
+function TGO.AddToSlot(g, slot, text)
+    local t = TG()
+    local id = tonumber(text and tostring(text):match("^%s*(%d+)%s*$"))
+    if not id or id <= 0 then return "bad" end
+    local _, _, _, loc = C_Item.GetItemInfoInstant(id)
+    if loc == nil then
+        t.Ask(id)
+        return "bad", id
+    end
+    if not t.Fits(id, slot) then return "notFit", id end
+    local res = t.SeqAdd(g, slot, id)
+    if res == "added" then t.SetTracked(g, id, true) end
+    return res, id
+end
+
+-- A slot's Bag Icons tab: its list's items with whether each shows in the bag row (a click on one opens its own
+-- icon), and where the bag row shows them.
+TGO.BAG_SHOW = { { "always", "Always" }, { "cd", "While on cooldown" }, { "ready", "While ready" }, { "never", "Never" } }
+TGO.BAG_SIT = { { "slot", "Over its slot" }, { "above", "Above the slots" }, { "below", "Below the slots" },
+    { "left", "Left of the slots" }, { "right", "Right of the slots" } }
+function TGO.BagIconRows(pg, ctx, vis, win)
+    local AT = NS.AT
+    local Tr = AT.Tr
+    local function G() return TGO.MemberOf(ctx()) end
+    local function List()
+        local sl = TGO.MemberSlot(ctx())
+        return sl and TG().List(sl) or {}
+    end
+    AT.Section(pg, "Its List In Your Bags", { visibleFn = vis, side = "L" })
+    for i = 1, TG() and TG().SEQ_MAX or 8 do
+        local function E() return List()[i] end
+        local row = AT.AddRow(pg, 28, function() return vis() and E() ~= nil and E().id ~= nil end)
+        local box = AT.MakeCheckbox(row)
+        box:SetPoint("LEFT", 10, 0)
+        row._box = box
+        row._num = Text(row, 36, 14)
+        row._art = Art(row, 54)
+        local name = CreateFrame("Button", nil, row)
+        name:SetPoint("LEFT", 78, 0)
+        name:SetSize(170, 20)
+        row._name = Text(name, 0, 170)
+        row._tag = Text(row, 254, 110, 10)
+        box:SetScript("OnClick", function()
+            local g, e = G(), E()
+            if not (g and e) then return end
+            TG().SetBagShown(g, e.id, not TG().BagShown(g, e.id))
+            AT.LayoutPage(pg)
+        end)
+        AT.Tooltip(box, "Show", "Shows it in the bag row while it is in your bags. It stays in the list either way.")
+        name:SetScript("OnClick", function()
+            local g, e = G(), E()
+            local rec = g and e and TG().Members(g).items[e.id]
+            if rec then Options.GoTo({ icon = rec, tab = "Tracking" }) end
+        end)
+        row._sync = function()
+            local g, e = G(), E()
+            if not (g and e) then return end
+            box:SetOn(TG().BagShown(g, e.id))
+            row._num:SetText(tostring(i))
+            row._art:SetTexture(TG().Art(e.id))
+            row._name:SetText(TG().Name(e.id))
+            Quality(row._name, e.id)
+            local tag, key = TG().Tag(g, TGO.MemberSlot(ctx()), e, true)
+            row._tag:SetText(tag or "")
+            Ink(row._tag, key == "worn" and "ready" or (key == "bank" and "away" or "wait"))
+        end
+    end
+    AT.RowDesc(pg, "Nothing in its list yet: add items on its Swapping tab.", 20, function() return vis() and #List() == 0 end)
+    AT.Section(pg, "Bag Icons", { visibleFn = vis, side = "R" })
+    local function Pick(field, choices)
+        return function()
+            local out = {}
+            for _, c in ipairs(choices) do out[#out + 1] = { value = c[1], text = Tr(c[2]) } end
+            return out
+        end
+    end
+    local function Get(field) return function() local g = G() return g and NS.Store.Resolve(g, "trinketGroup", field) end end
+    local function Set(field)
+        return function(v)
+            local g = G()
+            if g then NS.Store.SetOverride(g, "trinketGroup", field, v) end
+            AT.LayoutPage(pg)
+        end
+    end
+    AT.RowDropdown(pg, win, "Show", Get("bagShow"), Set("bagShow"), Pick("bagShow", TGO.BAG_SHOW), vis)
+    AT.RowDropdown(pg, win, "Sit", Get("bagPlace"), Set("bagPlace"), Pick("bagPlace", TGO.BAG_SIT), vis)
+    AT.RowToggle(pg, "Bag badge", function() local g = G() return g ~= nil and NS.Store.Resolve(g, "trinketGroup", "bagBadge") == true end,
+        Set("bagBadge"), vis, "A small bag on each item waiting in your bags.")
 end
 
 function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
@@ -1443,10 +1789,15 @@ function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
             function() return trackVis() and R() ~= nil end)
     end
     Sequence(pg, win, V, SmartSlot(R), "L")
-    AT.Section(pg, "Smart Trinket Icon", { visibleFn = V, side = "R" })
-    AT.RowDropdown(pg, win, "Trinket slot", function() local r = R() return r and r.smart.slot or "slot13" end,
+    AT.Section(pg, "Smart Gear Icon", { visibleFn = V, side = "R" })
+    AT.RowDropdown(pg, win, "Gear slot", function() local r = R() return r and r.smart.slot or "slot13" end,
         function(v) local r = R() if r then TG().SmartSet(r, "slot", v) end Redo() end,
-        function() return { { value = "slot13", text = Tr("Slot 1") }, { value = "slot14", text = Tr("Slot 2") } } end, V)
+        function()
+            local items = { { value = "slot13", text = Tr("Trinket 1") }, { value = "slot14", text = Tr("Trinket 2") } }
+            local T = TG()
+            for _, s in ipairs(T and T.GEAR or {}) do items[#items + 1] = { value = s, text = Tr(T.GEAR_WORD[s]) } end
+            return items
+        end, V)
     local add = AT.RowInput(pg, "Item ID", function() return TGO.smartText or "" end,
         function(v) TGO.smartText = v end, V, nil, "For one in your bank, too", true)
     local go = AT.MakeGoButton(add, "+ Add", 60)
@@ -1464,8 +1815,10 @@ function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
             TGO.smartNote, TGO.smartInk = Tr("The sequence is full."), "away"
         elseif res == "notTrinket" then
             TGO.smartNote, TGO.smartInk = Tr("%s is not a trinket."):format(name), "away"
+        elseif res == "notFit" then
+            TGO.smartNote, TGO.smartInk = Tr("%s does not go in this slot."):format(name), "away"
         else
-            TGO.smartNote, TGO.smartInk = Tr("Type a trinket's item ID."), "away"
+            TGO.smartNote, TGO.smartInk = Tr("Type an item ID."), "away"
         end
         Redo()
     end)
@@ -1478,38 +1831,8 @@ function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
     AT.Section(pg, "Face", { visibleFn = V, side = "R" })
     AT.RowToggle(pg, "Corner picture", function() local r = R() return r ~= nil and r.smart.corner ~= false end,
         function(v) local r = R() if r then TG().SmartSet(r, "corner", v == true) end Redo() end, V,
-        "While another trinket is worn, its picture sits in the corner.")
+        "While another item is worn, its picture sits in the corner.")
     AT.RowDropdown(pg, win, "Swap animation", function() local r = R() return r and r.smart.anim or "flip" end,
         function(v) local r = R() if r then TG().SmartSet(r, "anim", v) end Redo() end,
         function() return { { value = "flip", text = Tr("Flip") }, { value = "none", text = Tr("None") } } end, V)
-end
-
--- The module: on until switched off; off, Add > Group has no Trinket Group and none draws.
-local MOD = Options.Modules
-if MOD then
-    MOD.Register({
-        key = "trinketGroup",
-        switch = "trinketGroup",
-        name = "Smart Trinket Group",
-        desc = "A group of your two trinket slots and the bag trinkets you pick: click one to wear it.",
-        -- two worn slots, a smaller bag trinket over them
-        glyph = {
-            { 1, 9, 8, 2, "arc" }, { 1, 17, 8, 2, "arc" }, { 1, 9, 2, 10, "arc" }, { 7, 9, 2, 10, "arc" },
-            { 11, 9, 8, 2, "arc" }, { 11, 17, 8, 2, "arc" }, { 11, 9, 2, 10, "arc" }, { 17, 9, 2, 10, "arc" },
-            { 7, 1, 6, 6, "dim" },
-        },
-        isOn = function() return NS.Store.GetSetting("trinketGroup") ~= false end,
-        setOn = function(v)
-            NS.Store.SetSetting("trinketGroup", v and true or false)
-            Options.RefreshAll()
-        end,
-        build = function(pg, m)
-            local AT = NS.AT
-            AT.Section(pg, m.name)
-            local row = AT.RowToggle(pg, "Smart Trinket Group", m.isOn, m.setOn, MOD.Always,
-                "Adds the Smart Trinket Group to Add > Group. Off, none draws or swaps.")
-            MOD.Stamp(row, m, m.switch, "bool", MOD.Always, true)
-            AT.RowDesc(pg, "Make one from Add > Group > Smart Trinket Group, inside any layout.", 20, m.isOn)
-        end,
-    })
 end

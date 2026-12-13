@@ -2340,7 +2340,8 @@ local function DrawGroup(group, container)
                     if ShowsRec(rec) then NS.AuraSounds.Attach(rec) else NS.AuraSounds.Detach(rec.id) end
                 end
             end
-            ContainerLook(group, gf)
+            -- a kind showing nothing on screen draws no container either
+            if gk.bare and gk.bare(group) then gf:SetBackdrop(nil) else ContainerLook(group, gf) end
             -- the handler sized it: now the spot, on a pixel
             PlaceGroupRoot(group, gf, 0, 0)
         else

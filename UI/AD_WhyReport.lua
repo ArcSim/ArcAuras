@@ -19,7 +19,19 @@ local function YN(v)
     return v and "yes" or "no"
 end
 
--- The records an argument names: an ID, else names equal to it, else names holding it.
+-- Whether a record tracks this spell or item ID.
+local function Tracks(r, n)
+    local d = type(r.driver) == "table" and r.driver or nil
+    if not d then return false end
+    if tonumber(d.spellID) == n or tonumber(d.itemID) == n then return true end
+    if type(d.itemIDs) == "table" then
+        for _, v in pairs(d.itemIDs) do if tonumber(v) == n then return true end end
+    end
+    return false
+end
+
+-- The records an argument names: an ID, else the spell or item it tracks, else
+-- names equal to it, else names holding it.
 function WR.Find(arg)
     arg = tostring(arg or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if arg == "" then
@@ -30,6 +42,14 @@ function WR.Find(arg)
     local n = tonumber(arg)
     local rec = (n and Store.Get(n)) or Store.Get(arg)
     if rec then return { rec } end
+    if n then
+        local hit = {}
+        Store.EachRecord(function(_, r) if Tracks(r, n) then hit[#hit + 1] = r end end)
+        if hit[1] then
+            table.sort(hit, function(a, b) return tostring(a.id) < tostring(b.id) end)
+            return hit
+        end
+    end
     local want, exact, part = arg:lower(), {}, {}
     Store.EachRecord(function(_, r)
         local name = type(r.name) == "string" and r.name:lower() or nil
@@ -80,6 +100,9 @@ function WR.DriverLines(r, out)
             P(r.count), P(r.countUses), P(r.wrote))
     end
     if r.stateLine then out[#out + 1] = r.stateLine end
+    if r.shownSpell ~= nil then
+        out[#out + 1] = ("  showing spell %s, the last cast of its %s spells"):format(P(r.shownSpell), P(r.spellCount))
+    end
     out[#out + 1] = ("  last %d updates, newest first:"):format(#(r.log or {}))
     for _, l in ipairs(r.log or {}) do
         out[#out + 1] = ("    %.1f s ago  %s%s"):format(l[1], tostring(l[2]),

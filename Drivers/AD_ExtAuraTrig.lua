@@ -212,7 +212,7 @@ local function StyleButton(lane, b)
         e:Show()
         return true
     end
-    b:SetFrameLevel(lane.parent:GetFrameLevel() + XA.BUTTON)
+    b:SetFrameLevel(lane.level or (lane.parent:GetFrameLevel() + XA.BUTTON))
     -- what it was dressed for: a layer lights only while every button matches
     -- its trigger (an eraser outside a held picture paints black)
     b._adXaMode = active and "active" or "missing"
@@ -245,16 +245,19 @@ local function StyleButton(lane, b)
 end
 
 -- A lane: a container on the trigger's unit, born on its parent (its own
--- layer, or the icon's stage for a cut), a buff and a debuff slot on the
--- aura's IDs, both off until lit.
-local function BuildLane(rec, k, part, unit, ids)
+-- layer, the icon's stage for a cut, or `into` for an Active glow over an
+-- aura on the icon's stage), a buff and a debuff slot on the aura's IDs, both
+-- off until lit.
+local function BuildLane(rec, k, part, unit, ids, into)
     local DA = NS.DriverAura
     if not (DA and DA.CreateIconContainer and DA.FilterSig and DA.EraserAvailable and DA.EraserAvailable()) then
         return nil
     end
     if not CanBuild() then return nil end
     local parent, stage
-    if part == "cut" then
+    if into then
+        parent = into
+    elseif part == "cut" then
         parent = DA.XCutPrep and DA.XCutPrep(rec)
         if not parent then return nil end
     else
@@ -274,7 +277,7 @@ local function BuildLane(rec, k, part, unit, ids)
         return nil
     end
     local lane = { id = rec.id, k = k, part = part, unit = unit, parent = parent, stage = stage,
-        container = c, keys = {}, buttons = {}, lit = {} }
+        container = c, keys = {}, buttons = {}, lit = {}, inStage = into ~= nil }
     local map = IDMap(ids)
     lane.sig = DA.FilterSig(map)
     for _, F in ipairs(XA.FILTERS) do
@@ -409,6 +412,15 @@ end
 
 -- Running
 
+-- An Active glow over an aura on the icon's stage goes in that stage, under
+-- the aura's texts (DriverAura.XGlowStage): its inner frame and button level.
+local function GlowInto(rec, k, part)
+    if part ~= "top" or NS.ExtTriggers.AuraState(rec, k) ~= "active" then return nil end
+    local DA = NS.DriverAura
+    if not (DA and DA.XGlowStage) then return nil end
+    return DA.XGlowStage(rec)
+end
+
 -- One slot's lanes: built, aimed, dressed and lit as it asks.
 local function SyncSlot(a, k, w)
     local rec, f = a.rec, a.frame
@@ -425,8 +437,20 @@ local function SyncSlot(a, k, w)
     for _, part in ipairs(XA.PARTS) do
         if w and w[part] and ids then
             local key = part .. ":" .. unit
-            local lane = S[key]
-            if not lane then
+            local into, intoLvl = GlowInto(rec, k, part)
+            local lane
+            if into then
+                local ik = "topin:" .. unit
+                lane = S[ik]
+                if not lane then
+                    lane = BuildLane(rec, k, part, unit, ids, into)
+                    S[ik] = lane
+                end
+                -- not built yet (combat): its own layer meanwhile, if it has one
+                if lane then key = ik else a.buildPending = true end
+            end
+            lane = lane or S[key]
+            if not lane and not into then
                 lane = BuildLane(rec, k, part, unit, ids)
                 S[key] = lane
                 if not lane then a.buildPending = true end
@@ -434,7 +458,16 @@ local function SyncSlot(a, k, w)
             if lane then
                 kept[key] = true
                 Aim(lane, ids)
-                if part == "cut" then
+                if lane.inStage then
+                    -- the stage's level follows its holder: the button follows at the next restyle
+                    if lane.level ~= intoLvl then
+                        lane.level = intoLvl
+                        lane.stylePending = true
+                    end
+                    if a.restyle or lane.stylePending then StyleLane(lane) end
+                    Light(lane, shown, ids)
+                    lane.on = shown
+                elseif part == "cut" then
                     local _, st, holds = DA.XCutStage(rec)
                     if a.restyle or lane.stylePending then StyleLane(lane) end
                     -- its eraser shows only inside the stage's picture
@@ -600,8 +633,9 @@ function XA.PreBuild()
                     local S = LanesOf(id, k)
                     local unit = XT.Unit(rec, k)
                     for _, part in ipairs(XA.PARTS) do
-                        local key = part .. ":" .. unit
-                        if w[part] and not S[key] then S[key] = BuildLane(rec, k, part, unit, ids) end
+                        local into = w[part] and GlowInto(rec, k, part)
+                        local key = (into and "topin" or part) .. ":" .. unit
+                        if w[part] and not S[key] then S[key] = BuildLane(rec, k, part, unit, ids, into or nil) end
                     end
                 end
             end

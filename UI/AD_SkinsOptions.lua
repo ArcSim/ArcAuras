@@ -27,6 +27,8 @@ SO.C = C
 SO.STRIP_H, SO.DD_H, SO.GAP = 34, 20, 7
 SO.SKIN_W, SO.CLASS_W, SO.SPEC_W, SO.TALENT_W = 184, 106, 114, 126
 SO.MENU_W, SO.ITEM_H, SO.CAP_H, SO.SEP_H, SO.POP_W = 266, 21, 17, 7, 284
+-- the menu's tallest view; more rows scroll
+SO.MENU_MAX = 440
 SO.LIST_W, SO.LIST_ROW_H = 247, 55
 
 local function BS() return NS.BarSkins end
@@ -205,7 +207,7 @@ end
 -- One menu row: a tick, the words, a changed dot, a faint line at the right;
 -- or a caption, or a separator.
 local function MenuRow(f)
-    local r = CreateFrame("Button", nil, f)
+    local r = CreateFrame("Button", nil, f._content or f)
     r:SetHighlightTexture(AT.WHITE)
     local hl = r:GetHighlightTexture()
     if hl then hl:SetVertexColor(COL.arcDeep[1], COL.arcDeep[2], COL.arcDeep[3], 0.5) end
@@ -236,7 +238,15 @@ end
 function SO.PaintMenu(f)
     local items = f._itemsFn() or {}
     for _, r in ipairs(f._rows) do r:Hide() end
-    local y = 3
+    -- past SO.MENU_MAX the rows scroll, with room kept for the bar
+    local total = 0
+    for _, it in ipairs(items) do
+        total = total + ((it.sep and SO.SEP_H) or (it.cap and SO.CAP_H) or SO.ITEM_H)
+    end
+    local over = total > SO.MENU_MAX
+    local rw = f._w - 2 - (over and (AT.ScrollW + 4) or 0)
+    f._content:SetSize(rw, math.max(1, total))
+    local y = 0
     for i, it in ipairs(items) do
         local r = f._rows[i]
         if not r then
@@ -245,8 +255,8 @@ function SO.PaintMenu(f)
         end
         r._it = it
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 1, -y)
-        r:SetPoint("TOPRIGHT", -1, -y)
+        r:SetPoint("TOPLEFT", f._content, "TOPLEFT", 0, -y)
+        r:SetPoint("TOPRIGHT", f._content, "TOPLEFT", rw, -y)
         local h
         r.tick:Hide(); r.label:Hide(); r.dot:Hide(); r.sub:Hide(); r.cap:Hide(); r.line:Hide()
         if it.sep then
@@ -270,12 +280,12 @@ function SO.PaintMenu(f)
             r.sub:SetShown((it.sub or "") ~= "")
             -- the words end before the faint line, the line before the edge
             local lw = Width(r.label)
-            local subRoom = f._w - 24 - lw - 18 - (it.dot and 12 or 0)
+            local subRoom = rw + 2 - 24 - lw - 18 - (it.dot and 12 or 0)
             r.sub:SetWidth(math.max(20, subRoom))
-            r.label:SetWidth(math.min(lw, f._w - 34))
+            r.label:SetWidth(math.min(lw, rw + 2 - 34))
             if it.dot then
                 r.dot:ClearAllPoints()
-                r.dot:SetPoint("LEFT", r.label, "LEFT", math.min(lw, f._w - 34) + 6, 0)
+                r.dot:SetPoint("LEFT", r.label, "LEFT", math.min(lw, rw + 2 - 34) + 6, 0)
                 r.dot:Show()
             end
         end
@@ -283,7 +293,9 @@ function SO.PaintMenu(f)
         r:Show()
         y = y + h
     end
-    f:SetSize(f._w, y + 3)
+    f._host:SetHeight(math.min(total, SO.MENU_MAX))
+    f:SetSize(f._w, math.min(total, SO.MENU_MAX) + 6)
+    f._host:UpdateScroll()
 end
 
 -- Opens a menu under `btn` (a second click on it closes it). itemsFn() is read
@@ -300,6 +312,12 @@ function SO.OpenMenu(btn, owner, w, itemsFn)
         f = CreateFrame("Frame", nil, owner, "BackdropTemplate")
         AT.Skin(f, COL.panel, COL.focus)
         f:EnableMouse(true)
+        f:SetClampedToScreen(true)
+        f:EnableMouseWheel(true)
+        f:SetScript("OnMouseWheel", function() end)
+        f._host, f._content = AT.MakeScroll(f)
+        f._host:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -3)
+        f._host:SetPoint("RIGHT", f, "RIGHT", -1, 0)
         f._rows = {}
         SO.menu = f
     end
@@ -308,6 +326,7 @@ function SO.OpenMenu(btn, owner, w, itemsFn)
     f._owner, f._itemsFn, f._w = btn, itemsFn, w
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -1)
+    f._host:SetVerticalScroll(0)
     SO.PaintMenu(f)
     f:Show()
     AT.openDropdown = f
@@ -370,6 +389,9 @@ function SO.OpenPopover(anchor, owner, spec)
         p = CreateFrame("Frame", nil, owner, "BackdropTemplate")
         AT.Skin(p, COL.panel, C.offEdge)
         p:EnableMouse(true)
+        p:SetClampedToScreen(true)
+        p:EnableMouseWheel(true)
+        p:SetScript("OnMouseWheel", function() end)
         p.head = CreateFrame("Frame", nil, p, "BackdropTemplate")
         p.head:SetPoint("TOPLEFT", 1, -1)
         p.head:SetPoint("TOPRIGHT", -1, -1)

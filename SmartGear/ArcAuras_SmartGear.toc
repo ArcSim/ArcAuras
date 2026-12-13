@@ -1,0 +1,22 @@
+## Interface: 120100, 120105, 120200, 16001
+## AllowLoadGameType: standard, camelot
+## Title: Arc Auras: Smart Gear
+## Notes: Gear that swaps by your rules, slot by slot. Part of Arc Auras; set it up on its Modules page.
+## Author: Arc
+## Version: 0.1.0
+## IconTexture: Interface\AddOns\ArcAuras\Textures\Modules\smartgear
+## Dependencies: ArcAuras
+## OptionalDeps: ArcAuras
+## LoadOnDemand: 1
+## SavedVariables: SmartGearDB
+
+SmartGear.lua
+Engine\GearEngine.lua
+Engine\GearFace.lua
+SG_Theme.lua
+SG_Rules.lua
+SG_Settings.lua
+SG_Sequencer.lua
+SG_Sheet.lua
+SG_Icons.lua
+SG_Window.lua

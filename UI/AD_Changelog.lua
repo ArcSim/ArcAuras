@@ -13,6 +13,46 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.2",
+        intro = "Smart Gear module, aura icon switch and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Smart Gear",
+                    desc = "New module that swaps your gear by your rules." },
+                { title = "Smart Gear Group",
+                    desc = "Swaps any gear slot by your rules." },
+                { title = "Smart Gear Group",
+                    desc = "A tab per gear slot." },
+                { title = "Smart Gear Group",
+                    desc = "On Screen: Nothing, for swaps only." },
+                { title = "Smart Gear Group",
+                    desc = "One trinket can sit in both slots' lists." },
+                { title = "Smart Gear Icon",
+                    desc = "An icon for any gear slot." },
+                { title = "Effects",
+                    desc = "Switch off the aura's icon on cooldown icons." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Reports",
+                    desc = "/arcauras why takes a spell or item ID." },
+                { title = "Tracking tab",
+                    desc = "Long spell lists fill rows across." },
+                { title = "Bar skins",
+                    desc = "Long skin menus scroll." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Masque",
+                    desc = "Skinned icons keep even gaps and borders." },
+                { title = "Menus",
+                    desc = "Scrolling a list no longer closes it." },
+                { title = "Effects",
+                    desc = "Trigger glows stay under aura stacks." },
+                { title = "Dynamic groups",
+                    desc = "Time left order keeps your icon text." },
+            } },
+        },
+    },
+    {
         version = "3.5.1",
         intro = "An Equal parts switch for bars.",
         sections = {
@@ -2246,6 +2286,46 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.2",
+        intro = "Smart Gear module, aura icon switch and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Smart Gear",
+                    desc = "New module that swaps your gear by your rules." },
+                { title = "Smart Gear Group",
+                    desc = "Swaps any gear slot by your rules." },
+                { title = "Smart Gear Group",
+                    desc = "A tab per gear slot." },
+                { title = "Smart Gear Group",
+                    desc = "On Screen: Nothing, for swaps only." },
+                { title = "Smart Gear Group",
+                    desc = "One trinket can sit in both slots' lists." },
+                { title = "Smart Gear Icon",
+                    desc = "An icon for any gear slot." },
+                { title = "Effects",
+                    desc = "Switch off the aura's icon on cooldown icons." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Reports",
+                    desc = "/arcauras why takes a spell or item ID." },
+                { title = "Tracking tab",
+                    desc = "Long spell lists fill rows across." },
+                { title = "Bar skins",
+                    desc = "Long skin menus scroll." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Masque",
+                    desc = "Skinned icons keep even gaps and borders." },
+                { title = "Menus",
+                    desc = "Scrolling a list no longer closes it." },
+                { title = "Effects",
+                    desc = "Trigger glows stay under aura stacks." },
+                { title = "Dynamic groups",
+                    desc = "Time left order keeps your icon text." },
+            } },
+        },
+    },
     {
         version = "3.5.1",
         intro = "Rune bar fixes and an Equal parts switch.",

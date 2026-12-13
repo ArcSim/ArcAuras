@@ -557,10 +557,14 @@ function P.OpenGoalLines(field)
     list:SetFrameLevel(field:GetFrameLevel() + 30)
     list:SetWidth(field:GetWidth() or LAY.fieldW)
     list:SetHeight(math.max(1, #kinds) * 22 + 2)
+    list:SetClampedToScreen(true)
     AT.Skin(list, COL.panel, COL.focus)
     list:SetPoint("TOPLEFT", field, "BOTTOMLEFT", 0, -1)
     list._owner = field
     list:EnableMouse(true)
+    -- the wheel over the list stays here: the page behind would scroll and close it
+    list:EnableMouseWheel(true)
+    list:SetScript("OnMouseWheel", function() end)
     list.rows = {}
     for i, k in ipairs(kinds) do
         local row = CreateFrame("Button", nil, list)

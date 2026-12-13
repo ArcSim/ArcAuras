@@ -808,6 +808,14 @@ local function SchedulePostGCDRepush(a)
     end)
 end
 
+-- Whether the stack text shows a stand-in spell's casts left; not while the
+-- Count text already does.
+function Driver.ShowsUses(a, sid)
+    if Store.Resolve(a.rec, "text", "ammoText") == true
+        and (Store.Resolve(a.rec, "text", "countSource") or "reagent") == "reagent" then return false end
+    return Store.StandsIn(sid, Store.ShownSpell(a.rec.driver))
+end
+
 -- An icon's last updates for /arcauras why: a few reused slots, nothing made per update.
 Driver.LOG_N = 8
 function Driver.Note(a, why, shown)
@@ -829,7 +837,11 @@ Feed = function(a, why)
     local rangeMoved = a.rangeSid ~= nil and a.rangeSid ~= sid
     local prevSid = a.effSid
     a.effSid = sid
-    if prevSid ~= sid then Driver.RecheckProc(a, prevSid == nil) end
+    if prevSid ~= sid then
+        Driver.RecheckProc(a, prevSid == nil)
+        -- the count text reads the spell it turned into
+        if prevSid ~= nil then Driver.CountTurned(a) end
+    end
     -- charges are the current rank's or override's: re-read when it changes
     local info
     if a.chargeSid ~= sid then
@@ -957,7 +969,15 @@ Feed = function(a, why)
 
     -- the count shows while the game gives it more than one charge, a proc's
     -- extra one included, as the action bar does
-    Factory.SetChargeText(a.frame, a.rec, sid, a.isCharge or (PlainCap(a) or 0) > 1)
+    local charges = a.isCharge or (PlainCap(a) or 0) > 1
+    if a.standSid ~= sid then
+        a.standSid, a.standsIn = sid, Driver.ShowsUses(a, sid)
+    end
+    if charges or not a.standsIn then
+        Factory.SetChargeText(a.frame, a.rec, sid, charges)
+    else
+        Factory.SetUseCount(a.frame, sid)
+    end
     -- charges-available flag for hide-duration-with-charges (shadow-derived)
     a.frame._adChargesAvail = (a.isCharge and c and not m) or nil
     Factory.ApplyDurationVis(a.frame, a.rec)
@@ -1813,9 +1833,19 @@ local function FeedAmmoAll()
     FeedAllItems()
 end
 
--- A spell's casts left move as it is cast, with no bag event.
+Driver.CountTurned = ApplyAmmoText
+
+-- A spell's casts left move as it is cast, with no bag event. The game can call
+-- a spell a stand-in only while it is one, so one that was not is asked again.
 function Driver.FeedCastCounts()
-    for _, a in pairs(attached) do ApplyAmmoText(a) end
+    for _, a in pairs(attached) do
+        ApplyAmmoText(a)
+        local sid = a.effSid
+        if sid and not a.isCharge and (PlainCap(a) or 0) <= 1 then
+            if not a.standsIn then a.standsIn = Driver.ShowsUses(a, sid) end
+            if a.standsIn then Factory.SetUseCount(a.frame, sid) end
+        end
+    end
 end
 
 -- Whether an item icon can show itemID: its item (a category icon keeps its last used there) or one of its list.
@@ -2027,6 +2057,7 @@ local function EnsureEvents()
             local info = LearnCharges(a, sid)
             a.maxCharges = info and info.maxCharges or nil
             a.chargeSid, a.chg = sid, nil
+            a.standSid = nil
         end
         -- the feed re-resolves each spell and moves its range check with it
         Events.Coalesce("adcd_feedall", FeedAll)
@@ -2253,6 +2284,7 @@ function Driver.Attach(rec, f)
     -- the feed re-reads the charges from the current rank or override
     a.cfgGen = nil
     a.chargeSid, a.chg = nil, nil
+    a.standSid = nil
     local sid = EffOf(a)
     local info = LearnCharges(a, sid)
     a.maxCharges = info and info.maxCharges or nil

@@ -3234,6 +3234,22 @@ local function BaseOf(id)
     return nil
 end
 
+-- A spell standing in for another under its own name (Thunder Blast over
+-- Thunder Clap), or one the book does not hold. `typed` = the spell its icon is
+-- set to. Its number on the game's button is how many casts are left, not
+-- charges. A talent's upgrade of the same name is no stand-in.
+function Store.StandsIn(sid, typed)
+    sid = PlainNum(sid)
+    if not sid then return false end
+    local nm = NameOf(sid)
+    local function Other(id)
+        local o = id and id ~= sid and NameOf(id)
+        return nm ~= nil and o and o ~= nm
+    end
+    if Other(PlainNum(typed)) or Other(BaseOf(sid)) then return true end
+    return BookHas(sid) == false
+end
+
 -- The matcher's copy: a base form moves only with the spec or talents, so it
 -- is kept until SPELLS_CHANGED or a talent event (a cast loop reads none).
 Store.baseOf = {}

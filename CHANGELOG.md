@@ -26,6 +26,7 @@ Smart Gear module, aura icon switch and fixes.
 - **Menus** - Scrolling a list no longer closes it.
 - **Effects** - Trigger glows stay under aura stacks.
 - **Dynamic groups** - Time left order keeps your icon text.
+- **Charge text** - Shows the count on spells that replace another.
 
 ## 3.5.1
 

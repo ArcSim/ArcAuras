@@ -7276,6 +7276,20 @@ function Factory.SetChargeText(f, rec, sid, isCharge)
     end
 end
 
+-- A stand-in spell's casts left, where a charge spell's count goes; nothing at
+-- zero. It can read secret: set as text, never compared.
+function Factory.SetUseCount(f, sid)
+    local n = sid and C_Spell.GetSpellCastCount and C_Spell.GetSpellCastCount(sid)
+    local text = n
+    if n ~= nil and C_StringUtil and C_StringUtil.TruncateWhenZero then
+        text = C_StringUtil.TruncateWhenZero(n)
+    elseif not (issecretvalue and issecretvalue(n)) and (n == nil or n == 0) then
+        text = ""
+    end
+    f.stackText:SetText(text)
+    BandsShow(f, text, n)
+end
+
 -- The Edit chips' words, in the client's words at a size its letters can be
 -- read at: Korean and Chinese need more than the chips' 7 to 8 points. Returns
 -- the drawn width and whether the size went up, or nil for English, whose

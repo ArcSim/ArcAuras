@@ -1728,6 +1728,7 @@ function P.Build(pg, m)
     end, onForever, nil, "Gear list")
     AT.Tooltip(row._colCtrl or row, "Gear list", "Every piece you can get outside raids that beats your gear, by where it comes from.")
     P.listButton = row._colCtrl or row
+    MOD.OpenWords(row, m)
     row = AT.RowToggle(pg, "Tracker inside dungeons", function()
         return NS.GearTracker ~= nil and NS.GearTracker.On()
     end, function(v)
@@ -1764,6 +1765,9 @@ MOD.Register({
     glyph = {
         { 1, 18, 18, 1, "dim" }, { 3, 12, 3, 6 }, { 8, 8, 3, 10, "dim" }, { 13, 3, 3, 15, "arc" },
     },
+    -- the gear list, WoW Forever only
+    win = { word = "/arcui gear", open = function() NS.GearListUI.Open() end,
+        ready = function() return NS.IsForever == true and NS.GearListUI ~= nil end },
     isOn = function()
         local G = NS.GearValue
         return G ~= nil and G.Enabled() == true

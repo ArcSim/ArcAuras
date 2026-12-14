@@ -86,7 +86,7 @@ function AS.Apply(f, rec)
         xo = R("assistGlowXOffset") or 0,
         yo = R("assistGlowYOffset") or 0,
         level = (R("assistGlowLevel") or 7) + NS.Factory.Rise(rec),
-        strata = R("assistGlowStrata") or "inherit",
+        strata = NS.Store.GlowStrata(rec, "states", "assistGlowStrata"),
         length = R("assistGlowLength") or 0,
         mx = R("assistGlowMoveX") or 0,
         my = R("assistGlowMoveY") or 0,

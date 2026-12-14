@@ -19,9 +19,9 @@ Options.Modules = MOD
 MOD.ON = { 0.35, 0.85, 0.45 }
 
 -- spec = { key, name, desc, isOn(), setOn(v), build(pg, spec), available(),
--- unavailable, switch }. Its icon is Textures\Modules\<key>. unavailable: the
+-- unavailable, switch, win }. Its icon is Textures\Modules\<key>. unavailable: the
 -- tile's line while available() says no. switch: the setting key of the page's
--- first row, the header's switch. foreverOnly: a module retail has no use for never registers
+-- first row, the header's switch. win: the window it opens (MOD.CanOpen). foreverOnly: a module retail has no use for never registers
 -- there. The page reads the list once as the window builds, so a module
 -- registers at load.
 function MOD.Register(spec)
@@ -36,6 +36,50 @@ function MOD.Available(m)
 end
 
 function MOD.Always() return true end
+
+-- A module with a window of its own: win = { open(), ready(), slash = its SlashCmdList key, or word = the words to
+-- type }. Open only while the module is on here and its window is loaded.
+function MOD.CanOpen(m)
+    local w = m and m.win
+    return w ~= nil and MOD.State(m) == "on" and (not w.ready or w.ready() == true)
+end
+
+-- The words a player types for it, read off the running copy; nil while nothing answers them.
+function MOD.Word(m)
+    if not MOD.CanOpen(m) then return nil end
+    local w = m.win
+    local s = w.word or (w.slash and rawget(_G, "SLASH_" .. w.slash .. "1"))
+    return type(s) == "string" and s or nil
+end
+
+-- An Open row's words beside its button: "or type /consumes".
+function MOD.OpenWords(row, m)
+    local fs = row:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(AT.FONT, 11, "")
+    fs:SetPoint("LEFT", row.button, "RIGHT", 10, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    local sync = row._sync
+    row._sync = function(...)
+        if sync then sync(...) end
+        local word = MOD.Word(m)
+        local c = COL.arc
+        fs:SetText(word and AT.Tr("or type %s"):format(("|cff%02x%02x%02x%s|r"):format(
+            math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5), word)) or "")
+    end
+    row.openWords = fs
+end
+
+-- Every command that works now, for the minimap button: { { name, word }, ... }, this addon's own first.
+function MOD.Commands()
+    local out = { { "Arc Auras", NS.IsForever and "/arcui" or "/arcui2" } }
+    for _, m in ipairs(MOD.list) do
+        local word = MOD.Word(m)
+        if word then out[#out + 1] = { AT.Tr(m.name), word } end
+    end
+    return out
+end
 
 -- The one-version marks
 
@@ -153,6 +197,7 @@ end
 MOD.ICON_DIR = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Modules\\"
 MOD.PIN_TEX = MOD.ICON_DIR .. "pin"
 MOD.GLOW_TEX = MOD.ICON_DIR .. "glow"
+MOD.OPEN_TEX = MOD.ICON_DIR .. "open"
 
 -- Modules that also come as an addon of their own: its title, the folders it
 -- loads as (an older name too), its CurseForge project, and how it opens its
@@ -334,6 +379,36 @@ end
 -- Points a pin at its module.
 function MOD.WirePin(b, m)
     b._key, b._name = m.key, m.name
+end
+
+-- A small square button that opens the module's own window.
+function MOD.MakeOpen(parent, size)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(size, size)
+    AT.Skin(b, COL.btn, COL.steel)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetTexture(MOD.OPEN_TEX)
+    local s = math.floor(size * 0.5 + 0.5)
+    b.icon:SetSize(s, s)
+    b.icon:SetPoint("CENTER", 0, 0)
+    local function paint()
+        local fill, ink = b._hot and COL.btnHover or COL.btn, b._hot and COL.ink or COL.arc
+        b:SetBackdropColor(fill[1], fill[2], fill[3], 1)
+        b.icon:SetVertexColor(ink[1], ink[2], ink[3], 1)
+    end
+    b:SetScript("OnEnter", function() b._hot = true paint() end)
+    b:SetScript("OnLeave", function() b._hot = nil paint() end)
+    b:SetScript("OnHide", function() b._hot = nil paint() end)
+    b:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        local m = MOD.byKey[b._key]
+        if MOD.CanOpen(m) then m.win.open() end
+    end)
+    AT.Tooltip(b, function() return b._name end, function()
+        return b._key and "Opens its window" or nil
+    end)
+    paint()
+    return b
 end
 
 -- The shelves (the landing view)

@@ -2686,6 +2686,7 @@ Factory.StyleLabel = StyleLabel
 -- A text's own strata (Core\AD_TextAnchor.lua TA.Strata); nil keeps it home.
 function Factory.TextStrata(f, fs, slot, strata, home)
     local TA = NS.TextAnchor
+    if f._adStackLift then strata = nil end
     if TA and TA.Strata and fs then TA.Strata(f, fs, slot, strata, home) end
 end
 
@@ -5569,7 +5570,7 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local parts = math.max(1, math.floor(R(sec, pre .. "GlowParticles") or 4))
     local scale = R(sec, pre .. "GlowScale") or 1
     local lvl = R(sec, pre .. "GlowLevel") or GLOW_LEVEL
-    local strata = R(sec, pre .. "GlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, sec, pre .. "GlowStrata")
     -- a Missing glow keeps the missing look's strata, under the button
     if levelTo then strata = "inherit" end
     -- Pixel dash length (0 = automatic) and the move.
@@ -7064,7 +7065,7 @@ function Factory.SetProcGlow(f, rec, on)
         my = R("states", "procGlowMoveY") or 0,
     }
     p.level = (R("states", "procGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    p.strata = R("states", "procGlowStrata") or "inherit"
+    p.strata = Store.GlowStrata(rec, "states", "procGlowStrata")
     local gtype = DrawnGlowStyle(R("states", "procGlowType") or "proc", rec)
     local sig = GlowSig(f, gtype, p.color, p.speed, p.lines, p.thickness,
         p.particles, p.scale, p.xo, p.yo, p.level, p.strata,
@@ -7438,7 +7439,7 @@ function Factory.UpdateGlow(f, rec, ready)
     local parts = R("states", "readyGlowParticles") or 4
     local scale = R("states", "readyGlowScale") or 1
     local lvl = (R("states", "readyGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    local strata = R("states", "readyGlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, "states", "readyGlowStrata")
     local len = R("states", "readyGlowLength") or 0
     local mx = R("states", "readyGlowMoveX") or 0
     local my = R("states", "readyGlowMoveY") or 0
@@ -7496,7 +7497,7 @@ function Factory.UpdateUsableGlow(f, rec)
     local parts = R("states", "usableGlowParticles") or 4
     local scale = R("states", "usableGlowScale") or 1
     local lvl = (R("states", "usableGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    local strata = R("states", "usableGlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, "states", "usableGlowStrata")
     local len = R("states", "usableGlowLength") or 0
     local mx = R("states", "usableGlowMoveX") or 0
     local my = R("states", "usableGlowMoveY") or 0
@@ -7550,7 +7551,7 @@ function Factory.UpdateRechargeGlow(f, rec)
     local parts = R("states", "rechargeGlowParticles") or 4
     local scale = R("states", "rechargeGlowScale") or 1
     local lvl = (R("states", "rechargeGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    local strata = R("states", "rechargeGlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, "states", "rechargeGlowStrata")
     local len = R("states", "rechargeGlowLength") or 0
     local mx = R("states", "rechargeGlowMoveX") or 0
     local my = R("states", "rechargeGlowMoveY") or 0
@@ -7604,7 +7605,7 @@ function Factory.UpdateIdleGlow(f, rec)
     local parts = R("states", "idleGlowParticles") or 4
     local scale = R("states", "idleGlowScale") or 1
     local lvl = (R("states", "idleGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    local strata = R("states", "idleGlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, "states", "idleGlowStrata")
     local len = R("states", "idleGlowLength") or 0
     local mx = R("states", "idleGlowMoveX") or 0
     local my = R("states", "idleGlowMoveY") or 0
@@ -7658,7 +7659,7 @@ function Factory.UpdateRangeGlow(f, rec)
     local parts = R("states", "rangeGlowParticles") or 4
     local scale = R("states", "rangeGlowScale") or 1
     local lvl = (R("states", "rangeGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    local strata = R("states", "rangeGlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, "states", "rangeGlowStrata")
     local len = R("states", "rangeGlowLength") or 0
     local mx = R("states", "rangeGlowMoveX") or 0
     local my = R("states", "rangeGlowMoveY") or 0
@@ -7715,7 +7716,7 @@ function Factory.UpdateCooldownGlow(f, rec)
     local parts = R("states", "cooldownGlowParticles") or 4
     local scale = R("states", "cooldownGlowScale") or 1
     local lvl = (R("states", "cooldownGlowLevel") or GLOW_LEVEL) + Factory.Rise(rec)
-    local strata = R("states", "cooldownGlowStrata") or "inherit"
+    local strata = Store.GlowStrata(rec, "states", "cooldownGlowStrata")
     local len = R("states", "cooldownGlowLength") or 0
     local mx = R("states", "cooldownGlowMoveX") or 0
     local my = R("states", "cooldownGlowMoveY") or 0

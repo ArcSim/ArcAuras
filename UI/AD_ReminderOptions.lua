@@ -780,6 +780,10 @@ function RP.Build(kit)
         local r = Rec()
         return trigVis() and r.kind == "item"
     end)
+    Options.EnchantRows(pg, owner, Rec, function()
+        local r = Rec()
+        return trigVis() and r.kind == "enchant"
+    end, "Enchant IDs this reminder watches, separated by commas or spaces. Empty: any weapon enchant.")
     local prev = AT.RowButton(pg, "Preview Alert", function()
         local r, R = Rec(), NS.Reminders
         if r and R then R.Preview(r) end

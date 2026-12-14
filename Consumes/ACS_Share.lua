@@ -7,8 +7,8 @@ NS.Share = S
 -- A list as one line of plain text, short enough to paste anywhere:
 --   ACS1:Kill night|13512:t120;250343:t30d;13452,250337:t30d;250937:p2;6948:f1
 -- Each item: its ID, then the IDs that count for it, then the amount: tN lasts N minutes (d: again after a death,
--- xN: N at a time, cN: carry N for the night), pN so many a pull, fN carry N. Last, only when the line's tag is not
--- its item's own: :d Damage, :u Utility, :f Defensive.
+-- xN: N at a time, cN: carry N for the night), pN so many a pull, fN carry N, gN carry N charges (fN on an item with
+-- charges is N whole ones). Last, only when the line's tag is not its item's own: :d Damage, :u Utility, :f Defensive.
 local HEAD = "ACS1:"
 local TAG_OUT = { damage = "d", utility = "u", defensive = "f" }
 local TAG_IN = { d = "damage", u = "utility", f = "defensive" }
@@ -19,8 +19,9 @@ local function Amount(l)
             .. (l.carry and ("c" .. l.carry) or "")
     end
     if l.rule == "pull" then return "p" .. (l.n or 0) end
-    return "f" .. (l.n or 0)
+    return (D.CHARGES[l.item] and "g" or "f") .. (l.n or 0)
 end
+S.Amount = Amount
 
 function S.Export(list)
     if not list then return "" end
@@ -43,7 +44,8 @@ end
 -- the list a string holds, not yet saved: { name, lines }, or nil and why not
 function S.Decode(text)
     if type(text) ~= "string" then return nil, "Paste a list first." end
-    local s = text:gsub("%s*[\r\n]+%s*", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    -- the game's text boxes double every bar a player types or pastes
+    local s = text:gsub("%s*[\r\n]+%s*", ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("||", "|")
     if s == "" then return nil, "Paste a list first." end
     if s:sub(1, #HEAD) ~= HEAD then return nil, "That is not a Consume Planner list." end
     local name, body = s:sub(#HEAD + 1):match("^([^|]*)|(.*)$")
@@ -82,8 +84,9 @@ function S.Decode(text)
                 line.carry = Whole(carry, 1, D.LIMITS.n)
                 if not line.carry then return nil, ("Item %d has too large a count."):format(#lines + 1) end
             end
-        elseif (kind == "p" or kind == "f") and d == "" and rest == "" then
+        elseif (kind == "p" or kind == "f" or kind == "g") and d == "" and rest == "" then
             line.rule, line.n = kind == "p" and "pull" or "fixed", Whole(num, 0, D.LIMITS.n)
+            if kind == "f" and line.n then line.n = line.n * (D.CHARGES[line.item] or 1) end
             if not line.n then return nil, ("Item %d has too large a count."):format(#lines + 1) end
         else
             return nil, ("Item %d has an unknown amount."):format(#lines + 1)

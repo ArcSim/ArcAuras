@@ -880,7 +880,7 @@ end
 -- in it at the stage's strata, so a glow set above its icon would stay with
 -- the icon under whatever covers it. Lanes are born outside any stage.
 local function OwnGlowStrata(rec, suf)
-    local s = Store.Resolve(rec, "auraActive", "activeGlowStrata" .. (suf or ""))
+    local s = Store.GlowStrata(rec, "auraActive", "activeGlowStrata" .. (suf or ""))
     return s ~= nil and s ~= "inherit"
 end
 
@@ -1640,7 +1640,7 @@ local MG_LEVEL_D = 7   -- the level field's own default
 -- This glow (`k`) asks for a layer of its own.
 function Driver.MissGlowLayered(rec, k)
     local suf = (k and k > 1) and tostring(k) or ""
-    local s = Store.Resolve(rec, "auraActive", "activeGlowStrata" .. suf)
+    local s = Store.GlowStrata(rec, "auraActive", "activeGlowStrata" .. suf)
     local l = Store.Resolve(rec, "auraActive", "activeGlowLevel" .. suf)
     return (s ~= nil and s ~= "inherit") or (l ~= nil and l ~= MG_LEVEL_D)
 end
@@ -1896,6 +1896,8 @@ local domains = {}   -- [key] = { key, byUnit = { [unit] = container }, members 
 -- True when an aura icon may ride its group's shared containers.
 local function ShareOK(rec)
     if not (IS_121 and rec and rec.kind == "aura") then return false end
+    -- a stacked icon's buttons sit on a layer of its own
+    if NS.Stacks and NS.Stacks.Of(rec) then return false end
     -- Dynamic group rows and type looks draw their own
     if not Driver.GlowLaneOK(rec) then return false end
     if Driver.NeedsEraser(rec) or AnyGlowWanted(rec) or Driver.CountGates(rec) then return false end
@@ -2167,7 +2169,7 @@ end
 local function MGTarget(entry, k)
     local h, rec = entry.holder, entry.rec
     local suf = (k > 1) and tostring(k) or ""
-    local s = Store.Resolve(rec, "auraActive", "activeGlowStrata" .. suf) or "inherit"
+    local s = Store.GlowStrata(rec, "auraActive", "activeGlowStrata" .. suf)
     if s == "inherit" then s = h:GetFrameStrata() end
     local hl = h:GetFrameLevel()
     if issecretvalue and (issecretvalue(s) or issecretvalue(hl)) then return nil end

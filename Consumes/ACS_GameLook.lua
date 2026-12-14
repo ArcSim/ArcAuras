@@ -1,7 +1,8 @@
--- The standalone wears the game's own window: the metal frame on dark rock, an
+-- The Blizzard look, the game's own window: the metal frame on dark rock, an
 -- inset page, the game's tabs, red buttons and checkboxes, the auction house
--- list's stripes, white words with the game font's shadow. A copy bundled under
--- another folder keeps the theme's own look, so this sets nothing there.
+-- list's stripes, white words with the game font's shadow. The standalone starts
+-- in it. A copy bundled under another folder starts in the Arc look, and wears
+-- this one once its player turns it on.
 -- Runs right after the theme file: a palette only paints what is built after it.
 local ADDON, NS = ...
 local AT = NS.AT
@@ -16,7 +17,8 @@ function NS.OnLook(fn)
     fn()
 end
 
-if ADDON ~= "ConsumePlanner" then return end
+local HOSTED = ADDON ~= "ConsumePlanner"
+local DEFAULT = HOSTED and "arc" or "game"
 
 AT.PALETTES.game = {
     col = {
@@ -56,6 +58,10 @@ Look.btnInk, Look.btnOff = RGB("FFD100"), RGB("9A9A9A")
 Look.tags = { damage = RGB("F2A65A"), utility = RGB("B58CF2"), defensive = RGB("5B9DF0") }
 Look.quality = { [0] = RGB("9D9D9D"), [1] = RGB("FFFFFF"), [2] = RGB("1EFF00"), [3] = RGB("3A92F0"),
     [4] = RGB("B565F5"), [5] = RGB("FF8000"), [6] = RGB("E6CC80"), [7] = RGB("00CCFF") }
+-- a list update's kinds, as the review rows' chips show them: words, edge
+Look.kinds = { New = { RGB("62D462"), RGB("3E7A3E") }, Changed = { RGB("FFD100"), RGB("8C7644") },
+    Replaced = { RGB("FFD100"), RGB("8C7644") }, Removed = { RGB("FF7A6E"), RGB("8A3A32") },
+    yours = { RGB("7CC4FF"), RGB("3A5E86") } }
 -- the Raid night box as a tooltip (design\GAMELOOK.md): no header band, no rules
 Look.box = {
     bg = RGB("000000"), bgAlpha = 0.7, edge = RGB("B0B0B0"), edgeAlpha = 0.9, edgeW = 2,
@@ -69,24 +75,36 @@ local function Tint(t, c, a) t:SetVertexColor(c[1], c[2], c[3], a or 1) end
 local TITLE_Y = 11
 Look.titleY = TITLE_Y
 
--- The player picks this look or the Arc look on the Settings tab; the pick is saved for every character and takes
--- effect after a reload, before any window is built. No pick is this look.
+-- The player picks this look or the Arc look: on the Settings tab, or for a bundled copy on the page of the addon it
+-- ships in. The pick is saved for every character and takes effect after a reload, before any window is built. Only a
+-- pick other than the copy's own first look is saved.
 local function Saved()
     local db = rawget(_G, "ConsumePlannerDB")
     return type(db) == "table" and db or nil
 end
 NS.LookChoice = {
-    items = { { value = "game", text = "Game window" }, { value = "arc", text = "Arc" } },
+    hosted = HOSTED,
+    items = { { value = "game", text = "Blizzard" }, { value = "arc", text = "Arc" } },
     get = function()
         local db = Saved()
-        return db and db.theme == "arc" and "arc" or "game"
+        local v = db and db.theme
+        return (v == "game" or v == "arc") and v or DEFAULT
     end,
     set = function(v)
         local db = Saved()
-        if db then db.theme = (v == "arc") and "arc" or nil end
+        if db then db.theme = (v == "game" or v == "arc") and v ~= DEFAULT and v or nil end
     end,
     live = function() return Look.game and "game" or "arc" end,
 }
+-- the one switch for a bundled copy's look, by name, for the page of the addon it ships in
+if HOSTED then
+    local LC = NS.LookChoice
+    _G[ADDON .. "Look"] = {
+        IsOn = function() return LC.get() == "game" end,
+        SetOn = function(on) LC.set(on and "game" or "arc") end,
+        NeedsReload = function() return LC.get() ~= LC.live() end,
+    }
+end
 local loaded = CreateFrame("Frame")
 loaded:RegisterEvent("ADDON_LOADED")
 loaded:SetScript("OnEvent", function(self, _, name)
@@ -143,6 +161,9 @@ local function Slices(b, layer, file, blend)
     t[2]:SetPoint("TOPLEFT", t[1], "TOPRIGHT"); t[2]:SetPoint("BOTTOMRIGHT", t[3], "BOTTOMLEFT")
     return t
 end
+
+-- the same art for a frame that only looks like a button
+Look.redArt, Look.Slices = BTN, Slices
 
 local function Caps(b)
     local a = b._art

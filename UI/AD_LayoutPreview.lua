@@ -155,7 +155,14 @@ function LP.GroupShape(g, icons)
         cols = math.max(1, n)
     else
         local occupied, pending = {}, {}
-        for _, ic in ipairs(icons) do
+        -- a stack shows as its top icon, in one cell
+        local under = {}
+        for _, st in ipairs(NS.Stacks and type(g.stacks) == "table" and g.stacks or {}) do
+            for i, id in ipairs(type(st.ids) == "table" and st.ids or {}) do if i > 1 then under[id] = true end end
+        end
+        local tops = {}
+        for _, ic in ipairs(icons) do if not under[ic.id] then tops[#tops + 1] = ic end end
+        for _, ic in ipairs(tops) do
             local gp = ic.gpos
             local key = gp and gp.row and gp.col and gp.col < cols and (gp.row * cols + gp.col) or nil
             if key and not occupied[key] then occupied[key] = ic else pending[#pending + 1] = ic end

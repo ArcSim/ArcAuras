@@ -16,7 +16,7 @@
 --   group:  layoutId, groupKind="cooldown"|"aura"|"reminder", pos={x,y},
 --           members={iconId,...} (a reminder group's are reminder ids and
 --           its aura reminders' icon ids); stacks = { { ids = {iconId,...}
---           by priority, at = the member holding the cell, name, none }, ... }
+--           top first, at = the member holding the cell, name }, ... }
 --           or nil (Store.CleanStacks)
 --   icon:   kind, driver={...}, and groupId + gpos={row,col} in a group,
 --           or layoutId + pos={x,y} when free; ownLooks = { { state, when,
@@ -1224,7 +1224,20 @@ function Store.Normalize()
             if rec.kind ~= "item" and rec.kind ~= "enchant" then rec.kind = "spell" end
             local d = type(rec.driver) == "table" and rec.driver or {}
             if rec.kind == "enchant" then
-                rec.driver = { hand = (d.hand == "off") and "off" or "main" }
+                local ids, seen = {}, {}
+                local function Add(v)
+                    local n = tonumber(v)
+                    if n and n > 0 and n == math.floor(n) and not seen[n] then
+                        seen[n] = true
+                        ids[#ids + 1] = n
+                    end
+                end
+                Add(d.enchantID)
+                if type(d.enchantIDs) == "table" then
+                    for _, v in ipairs(d.enchantIDs) do Add(v) end
+                end
+                rec.driver = { hand = (d.hand == "off") and "off" or "main", enchantID = ids[1],
+                    enchantIDs = (#ids > 1) and ids or nil }
             else
                 local key = (rec.kind == "item") and "itemID" or "spellID"
                 local n = tonumber(d[key])
@@ -4145,7 +4158,7 @@ function Store.IsLoaded(rec)
     if not IsAuraIcon(rec) and Store.LearnedGate(rec) == false then return false end
     -- A weapon enchant icon's Tracking toggle: only while its hand holds a weapon
     if d and d.onlyArmed == true and rec.kind == "enchant" and NS.DriverEnchant
-        and NS.DriverEnchant.WeaponIn(d.hand) == nil then
+        and NS.DriverEnchant.WeaponFor(d) == nil then
         return false
     end
     local km = c.knownMode
@@ -5637,7 +5650,7 @@ function Store.CleanTriggers(list, kind)
             local long = ty == "enchant_expiring"
             local c = {
                 type = ty,
-                seconds = Num(t.seconds, 0.1, long and 3600 or 600) or (long and 60 or 3),
+                seconds = Num(t.seconds, 0.1, long and 3600 or 600) or (ench and 60 or 3),
                 soundDisabled = (t.soundDisabled == true) and true or nil,
                 -- a weapon enchant has no proc glow to wait for
                 requireProc = (not ench and t.requireProc == true) and true or nil,
@@ -6570,12 +6583,11 @@ local function removeFrom(list, id)
     end
 end
 
--- Icon stacks: several icons of one group share one cell and the first one
--- "up" in the player's order shows. group.stacks = { { ids = { id, ... } in
--- priority order, at = the member whose gpos is the stack's cell, name = text
--- | nil (the members' names joined), none = "missing" | nil (what shows when
--- nothing is up: the first one's Missing look, else nothing) }, ... }. Every
--- member stays a normal icon of the group with its own record.
+-- Icon stacks: several icons of one group share one cell, drawn over each
+-- other. group.stacks = { { ids = { id, ... } top first, at = the member whose
+-- gpos is the stack's cell, name = text | nil (the members' names joined) },
+-- ... }. Every member stays a normal icon of the group with its own record and
+-- shows by its own settings.
 
 local function StackIndex(list, id)
     for i, v in ipairs(list) do
@@ -6606,13 +6618,15 @@ function Store.CanStackGroup(group)
     return Store.Resolve(group, "arrangement", "dynamicLayout") ~= true
 end
 
--- an aura or spell icon; "On this icon" already layers an aura over the
--- spell, so an icon using it stays out
+-- any icon but the ones drawn from many parts of their own: a Group Buff, an
+-- Arc Proc, a Smart Gear slot
+local NO_STACK = { groupbuff = true, special = true }
 local function Stackable(rec)
-    if not (rec and rec.type == "icon" and (rec.kind == "aura" or rec.kind == "spell")) then return false end
-    local ov = type(rec.driver) == "table" and rec.driver.overlay
-    return not (type(ov) == "table" and ov.on == true)
+    return rec ~= nil and rec.type == "icon" and not NO_STACK[rec.kind] and type(rec.smart) ~= "table"
 end
+
+-- its kind can sit in a stack, whatever its group
+Store.Stackable = Stackable
 
 function Store.CanStackRec(rec)
     if not Stackable(rec) then return false end
@@ -6622,7 +6636,8 @@ end
 -- the stack holding `rec` in its group, the group and the stack's index, or nil
 function Store.StackOf(rec)
     local g = rec and rec.type == "icon" and rec.groupId and DB.records[rec.groupId]
-    if not (g and type(g.stacks) == "table") then return nil end
+    -- a group that packs its auras keeps its stacks, apart until it stops
+    if not (g and type(g.stacks) == "table" and Store.CanStackGroup(g)) then return nil end
     for i, st in ipairs(g.stacks) do
         if type(st) == "table" and type(st.ids) == "table" and StackIndex(st.ids, rec.id) then return st, g, i end
     end
@@ -6649,7 +6664,7 @@ end
 function Store.CleanStacks(group, leaver)
     if type(group) ~= "table" or group.stacks == nil then return end
     local list = group.stacks
-    if type(list) ~= "table" or not Store.CanStackGroup(group) then
+    if type(list) ~= "table" or not (group.groupKind == "cooldown" or group.groupKind == "aura") then
         group.stacks = nil
         return
     end
@@ -6675,10 +6690,16 @@ function Store.CleanStacks(group, leaver)
                 for _, id in ipairs(ids) do used[id] = true end
                 local at = st.at
                 if not here[at] then at = ids[1] end
-                local name, none = CleanStackName(st.name), (st.none == "missing") and "missing" or nil
+                local name = CleanStackName(st.name)
                 -- the same table, so a hold on it stays good; unknown keys go
                 for k in pairs(st) do st[k] = nil end
-                st.ids, st.at, st.name, st.none = ids, at, name, none -- raw-id: record ids, never a spell
+                st.ids, st.at, st.name = ids, at, name -- raw-id: record ids, never a spell
+                -- every icon of it carries its cell, so a grid that grows or
+                -- loses a line moves the whole stack
+                local gp = DB.records[at].gpos
+                for _, id in ipairs(ids) do
+                    DB.records[id].gpos = (type(gp) == "table") and { row = gp.row, col = gp.col } or nil
+                end
                 out[#out + 1] = st
             end
         end
@@ -6704,8 +6725,8 @@ local function RemapStacks(rec, map)
     end
 end
 
--- Stacks the dropped icon onto the target: a new stack in the target's cell,
--- or the dropped icon added last to the target's stack. It leaves any other
+-- Stacks the dropped icon onto the target, on top: a new stack in the target's
+-- cell, or one icon more on the target's stack. It leaves any other
 -- stack first. Both must be stackable icons of `group`. Returns the stack, or
 -- nil for a pair that cannot stack.
 function Store.MakeStack(group, targetId, droppedId)
@@ -6721,14 +6742,50 @@ function Store.MakeStack(group, targetId, droppedId)
     if Store.StackOf(DB.records[droppedId]) then Store.CleanStacks(group, DB.records[droppedId]) end
     st = Store.StackOf(DB.records[targetId])
     if st then
-        st.ids[#st.ids + 1] = droppedId
+        table.insert(st.ids, 1, droppedId)
     else
-        st = { ids = { targetId, droppedId }, at = targetId } -- raw-id: record ids, never a spell
+        st = { ids = { droppedId, targetId }, at = targetId } -- raw-id: record ids, never a spell
         if type(group.stacks) ~= "table" then group.stacks = {} end
         group.stacks[#group.stacks + 1] = st
     end
+    Store.CleanStacks(group)
     Store.Dirty("tree")
     return st
+end
+
+-- Makes one stack of exactly these icons of the group, top first, in the cell
+-- of `at`; each leaves any other stack first. One icon alone is no stack.
+-- Returns the stack, or nil.
+function Store.PutStack(group, ids, at, name)
+    group = GroupArg(group)
+    if not group then return nil end
+    for _, id in ipairs(ids) do
+        local rec = DB.records[id]
+        local st = type(group.stacks) == "table" and Store.StackOf(rec)
+        if st then
+            local gp = rec.gpos
+            Store.CleanStacks(group, rec)
+            rec.gpos = gp
+        end
+    end
+    local st
+    if #ids >= 2 and Store.CanStackGroup(group) then
+        local list = {}
+        for i, id in ipairs(ids) do list[i] = id end
+        st = { ids = list, at = at or list[1], name = name } -- raw-id: record ids, never a spell
+        if type(group.stacks) ~= "table" then group.stacks = {} end
+        group.stacks[#group.stacks + 1] = st
+        Store.CleanStacks(group)
+    end
+    Store.Dirty("tree")
+    return st
+end
+
+-- A glow's own strata; in a stack every piece keeps its icon's layer
+-- (Core\AD_Stacks.lua).
+function Store.GlowStrata(rec, sec, field)
+    local s = Store.Resolve(rec, sec, field) or "inherit"
+    return NS.Stacks and NS.Stacks.Strata(rec, s) or s
 end
 
 -- one icon back to a separate icon of its group, in the first free cell
@@ -6776,16 +6833,14 @@ function Store.MoveInStack(group, index, id, delta)
     return true
 end
 
--- a stack's name (nil, "" or blank: its members' names) or "none" ("missing"
--- or nil); any other key is refused
+-- a stack's name (nil, "" or blank: its members' names); any other key is
+-- refused
 function Store.SetStackField(group, index, key, value)
     group = GroupArg(group)
     local st = group and type(group.stacks) == "table" and group.stacks[index]
     if type(st) ~= "table" then return false end
     if key == "name" then
         value = CleanStackName(value)
-    elseif key == "none" then
-        value = (value == "missing") and "missing" or nil
     else
         return false
     end
@@ -7387,7 +7442,7 @@ function Store.CopyMany(ids, target)
             local hg = whole and DB.records[home]
             if hg then
                 if type(hg.stacks) ~= "table" then hg.stacks = {} end
-                hg.stacks[#hg.stacks + 1] = { ids = cids, at = map[st.at], name = st.name, none = st.none } -- raw-id: record ids
+                hg.stacks[#hg.stacks + 1] = { ids = cids, at = map[st.at], name = st.name } -- raw-id: record ids
                 Store.CleanStacks(hg)
             end
         end
@@ -8338,7 +8393,7 @@ local function PartSlice(rec, part, uidOf)
                 if u then ids[#ids + 1] = u end
             end
             if #ids >= 2 then
-                sl[#sl + 1] = { ids = ids, at = uidOf(st.at) or ids[1], name = st.name, none = st.none } -- raw-id: uids
+                sl[#sl + 1] = { ids = ids, at = uidOf(st.at) or ids[1], name = st.name } -- raw-id: uids
             end
         end
         if #sl > 0 then out[".stacks"] = sl end

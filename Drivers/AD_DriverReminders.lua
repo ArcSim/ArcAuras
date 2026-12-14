@@ -524,13 +524,14 @@ function RM.EnchantSig(rec)
     return table.concat(parts, ",")
 end
 
--- The hand now: on (an enchant), off (a weapon, no enchant) or none (no
--- weapon there, so nothing to remind of). A secret answer keeps the last state.
+-- The hand now: on (an enchant it watches), off (a weapon without one) or none
+-- (nothing there that could take one, so nothing to remind of). A secret
+-- answer keeps the last state.
 function RM.ReadEnchant(w, rec)
     local DE = NS.DriverEnchant
     if not DE then return end
     local state, e = "none", nil
-    if DE.WeaponIn(rec.driver and rec.driver.hand) then
+    if DE.WeaponFor(rec.driver) then
         e = DE.Read(rec)
         if e == nil then return end
         state = e and "on" or "off"
@@ -622,6 +623,11 @@ end
 
 -- An edited warning plans again; what already fired this application stays fired.
 function RM.EnchantReplan(w, rec)
+    -- other enchants to watch: the hand is judged again
+    local DE = NS.DriverEnchant
+    local listed = DE and table.concat(DE.IDs(rec.driver), ",") or ""
+    if w.listed ~= nil and w.listed ~= listed then RM.ReadEnchant(w, rec) end
+    w.listed = listed
     local sig = RM.EnchantSig(rec)
     if sig == w.sig then return end
     w.sig = sig
@@ -1539,7 +1545,8 @@ function RM.SetTrigger(rec, i, field, value)
     if field == "type" and (value == "after_ready" or value == "into_cooldown") and not t.seconds then
         t.seconds = 3
     end
-    if field == "type" and value == "enchant_expiring" and not t.seconds then t.seconds = 60 end
+    -- 3 is what the other types are saved with, never a warning anyone picked
+    if field == "type" and value == "enchant_expiring" and (not t.seconds or t.seconds == 3) then t.seconds = 60 end
     if field == "type" and value == "enchant_charges" and not t.count then t.count = 5 end
     -- off: the override values go, so on starts from the group's again (v1)
     if field == "overrideAnim" and not value then

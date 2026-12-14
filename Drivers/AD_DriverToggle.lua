@@ -279,7 +279,7 @@ function DT.Apply(f, rec)
         xo = R("toggleGlowXOffset") or 0,
         yo = R("toggleGlowYOffset") or 0,
         level = (R("toggleGlowLevel") or 7) + NS.Factory.Rise(rec),
-        strata = R("toggleGlowStrata") or "inherit",
+        strata = NS.Store.GlowStrata(rec, "states", "toggleGlowStrata"),
         length = R("toggleGlowLength") or 0,
         mx = R("toggleGlowMoveX") or 0,
         my = R("toggleGlowMoveY") or 0,

@@ -20,8 +20,9 @@ local function Build(pg, m)
         function() local f = LF() return f ~= nil and f.NeedsReload() end)
     AT.RowDesc(pg, "The filter button sits beside Refresh in the Looking For Group window.", 20,
         function() local f = LF() return Avail() and f.IsOn() end)
-    AT.RowButton(pg, "Open", function() local f = LF() if f then f.OpenSettings() end end,
+    row = AT.RowButton(pg, "Open", function() local f = LF() if f then f.OpenSettings() end end,
         function() local f = LF() return Avail() and f.IsOn() and f.Running() end, 92, "Invite and whisper settings")
+    MOD.OpenWords(row, m)
     local f = LF()
     if f then
         f.notify = function()
@@ -37,6 +38,8 @@ spec = {
     name = "LFG Filter",
     desc = "Filter the Looking For Group list by role, class and level, and whisper the players you invite.",
     foreverOnly = true,
+    win = { slash = "ARCLFG", open = function() LF().OpenSettings() end,
+        ready = function() local f = LF() return f ~= nil and f.Running() end },
     -- a funnel
     glyph = {
         { 3, 4, 14, 2, "arc" }, { 5, 7, 10, 2, "arc" }, { 7, 10, 6, 2, "arc" }, { 9, 13, 2, 4, "arc" },

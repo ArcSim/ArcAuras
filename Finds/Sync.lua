@@ -431,7 +431,7 @@ local function MarkLocked(name)
 end
 
 local engine
-local joinTries = 0
+local joinTries, joinRetry = 0, false
 S.state = "starting"     -- starting / on / nochannel / paused
 
 local function Me()
@@ -573,9 +573,17 @@ if addFilter then
     addFilter("CHAT_MSG_CHANNEL_LEAVE", Filter)
 end
 
+-- the game blocks a channel join in combat and in chat lockdown (a login inside a raid fight)
+local function JoinBlocked()
+    if InCombatLockdown and InCombatLockdown() then return true end
+    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return true end
+    return false
+end
+
 local Hop
 local function Join()
     if ChannelNumber() then
+        S.joinWaits = nil
         HideChannel()
         S.state = "on"
         ToEndSoon()
@@ -584,6 +592,21 @@ local function Join()
     end
     -- a name found locked lately is passed by without knocking, unless the copies that answered share there now
     if IsLocked(Current()) and slot ~= toldSlot then return Hop() end
+    -- a blocked join waits for the fight to end and is not a failed try; chat lockdown can lift with no event, so it
+    -- also looks again every 30 s
+    if JoinBlocked() then
+        if not S.joinWaits then Report("joining " .. Current() .. " waits for the fight to end") end
+        S.joinWaits = true
+        if not joinRetry then
+            joinRetry = true
+            C_Timer.After(30, function()
+                joinRetry = false
+                if S.joinWaits then Join() end
+            end)
+        end
+        return
+    end
+    S.joinWaits = nil
     joinTries = joinTries + 1
     refused = false
     local at = slot
@@ -1155,6 +1178,7 @@ end
 function S.Leave()
     local id = GetChannelName(Current())
     if type(id) == "number" and id > 0 and LeaveChannelByName then LeaveChannelByName(Current()) end
+    S.joinWaits = nil
     S.state = "paused"
     S.joined = true
     ns.Signal("SyncState")
@@ -1262,4 +1286,9 @@ ns.On("PLAYER_REGEN_ENABLED", function()
         S.toEndAfterCombat = nil
         ToEndSoon()
     end
+    if S.joinWaits then Join() end
+end)
+-- chat lockdown in a raid can outlast combat and end with the encounter
+ns.On("ENCOUNTER_END", function()
+    if S.joinWaits then Join() end
 end)

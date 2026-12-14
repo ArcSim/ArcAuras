@@ -539,7 +539,8 @@ function D.SourceKind(mask)
 end
 
 -- every known source of an item, surest first: { t = l mob drop / v vendor / o object / q quest / c container /
--- w world drop / s skinning / k crafted, name, lv, rank, npc (l, v), chance (l, o, c: Classic's, in percent),
+-- w world drop / s skinning / k crafted, name, lv, rank, npc (l, v), chance (l, o, c, in percent; an l chance is
+-- Classic's unless live or beta is set),
 -- gather (o: Mining or Herbalism for a vein or herb), pins = { {m, x, y}, ... }, dungeon = { name, m, x, y, raid },
 -- count (w, s), giver = { name, lv, rank, npc } (q), skill (k, 0 when unknown) }; a world drop's or skinning's pins
 -- each carry their own mob (npc, name, lv, rank)
@@ -565,13 +566,13 @@ function D.Sources(id)
         local t, rest = ref:sub(1, 1), ref:sub(2)
         local src
         if t == "l" or t == "v" then
-            -- a chance ending in b is Forever beta's, any other Classic's
-            local npc, chance, mark = rest:match("^(%d+)~?(%d*)(b?)$")
+            -- a chance ending in f is counted on live Forever, in b Forever beta's, any other Classic's
+            local npc, chance, mark = rest:match("^(%d+)~?(%d*)([bf]?)$")
             src = npc and Place("npcs", tonumber(npc))
             if src then
                 src.npc = src.id
                 if chance and chance ~= "" then
-                    src.chance, src.beta = tonumber(chance) / 100, mark == "b"
+                    src.chance, src.beta, src.live = tonumber(chance) / 100, mark == "b", mark == "f"
                 end
             end
         elseif t == "k" then

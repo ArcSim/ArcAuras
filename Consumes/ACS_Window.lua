@@ -7,7 +7,7 @@ local D, C = NS.Data, NS.Core
 local COL, LAY = AT.COL, AT.LAY
 
 -- The standalone's look (a look file: ACS_GameLook.lua or ACS_Parchment.lua) sets tokens in NS.Look; a token it
--- leaves out is the theme's own colour table, so a copy bundled under another folder draws exactly as before.
+-- leaves out is the theme's own colour table, so the Arc look draws with no token set.
 local Look = NS.Look or {}
 local ARC_WARN = { 0.910, 0.690, 0.294 }
 -- GO: what you have; BAD: what is missing or to buy; INFO: what comes from the bank, the night's amounts. BOX_BG,
@@ -201,6 +201,7 @@ end
 
 local function Refresh()
     if not (win and win:IsShown()) then return end
+    if ui.badge then ui.badge:SetShown(C.AnyUpdate() == true) end
     local pg = win._activeTab and pages[win._activeTab]
     if pg then pg:Refresh() end
 end
@@ -463,15 +464,13 @@ local function ListItems()
     return items
 end
 
--- your lists, then "+ <name>" for each of your class's ready-made lists you have not made yet: a pick makes it
+-- your lists, then "+ <name>" for each ready-made list still offered: a pick makes it
 local READY = "tpl:"
 local function ListItemsReady()
-    local items, made = ListItems(), {}
-    for _, l in ipairs(C.Lists()) do if l.from then made[l.from] = true end end
-    for _, t in ipairs(C.ClassTemplates(C.PlayerClass() or "")) do
-        if not made[t.id] then
-            items[#items + 1] = { value = READY .. t.id, text = "+ " .. (t.base.list or t.name), raw = true }
-        end
+    local items = ListItems()
+    for k, l in ipairs(C.Lists()) do items[k].text = ui.Mark(items[k].text, l) end
+    for _, t in ipairs(C.ReadyLists(C.PlayerClass() or "")) do
+        items[#items + 1] = { value = READY .. t.id, text = "+ " .. (t.base.list or t.name), raw = true }
     end
     return items
 end
@@ -554,9 +553,9 @@ local KIND_DO = { buy = "buy it", craft = "have it made", turnin = "turn in for 
 -- where else this character has it, and which other characters hold how many: "6 in your mail, Bigalt has 7."
 local function Holdings(r)
     local parts = {}
-    if (r.mail or 0) > 0 then parts[#parts + 1] = ("%d in your mail"):format(r.mail) end
+    if (r.mail or 0) > 0 then parts[#parts + 1] = ("%s in your mail"):format(C.CountText(r.line, r.mail)) end
     local by = C.Alts and select(2, C.Alts(r.line))
-    for _, a in ipairs(by or {}) do parts[#parts + 1] = ("%s has %d"):format(a.name, a.n) end
+    for _, a in ipairs(by or {}) do parts[#parts + 1] = ("%s has %s"):format(a.name, C.CountText(r.line, a.n)) end
     if #parts == 0 then return nil end
     local s = table.concat(parts, ", ") .. "."
     return s:sub(1, 1):upper() .. s:sub(2)
@@ -568,7 +567,9 @@ local function CheckTipLines(r, whole)
     local kind, how = C.How(line)
     local out = {}
     if whole then out[1] = { "To do: " .. whole .. ".", COL.ink } end
-    out[#out + 1] = { ("%s: %d for the night."):format(C.RuleText(line), r.need), INFO }
+    local each = C.Charges(line)
+    out[#out + 1] = { ("%s: %s for the night%s."):format(C.RuleText(line), C.CountText(line, r.need),
+        each and (", %d in a new one"):format(each) or ""), INFO }
     local held = Holdings(r)
     if held then out[#out + 1] = { held, COL.ink } end
     if line.note then out[#out + 1] = { line.note, COL.dim } end
@@ -951,12 +952,17 @@ end
 -- where an item is now, in one line: "6 in your bags, 12 in the bank"
 local function Where(r)
     local parts = {}
-    if r.bags > 0 then parts[#parts + 1] = r.bags .. " in your bags" end
+    if r.bags > 0 then parts[#parts + 1] = C.CountText(r.line, r.bags) .. " in your bags" end
     if r.bank == nil then parts[#parts + 1] = "bank not counted"
-    elseif r.bank > 0 then parts[#parts + 1] = r.bank .. " in the bank" end
+    elseif r.bank > 0 then parts[#parts + 1] = C.CountText(r.line, r.bank) .. " in the bank" end
     if #parts == 0 then return "None in your bags or bank" end
     local w = table.concat(parts, ", ")
     return w:sub(1, 1):upper() .. w:sub(2)
+end
+
+-- beside a count of items: what it is out of, or the charges it is for
+local function OfNeed(r)
+    return (C.Charges(r.line) and "for " or "of ") .. C.CountText(r.line, r.need)
 end
 
 -- how many the page counts as had: the night's need once ticked
@@ -1200,7 +1206,7 @@ local function MakeGridRow(sub, i, name, lb)
             if not r then return end
             card:SetBackdropColor(COL.sel[1], COL.sel[2], COL.sel[3], 1)
             local text, c = m.todo(r)
-            local extra = { { text, c }, { ("Need %d. %s."):format(r.need, Where(r)), COL.ink } }
+            local extra = { { text, c }, { ("Need %s. %s."):format(C.CountText(r.line, r.need), Where(r)), COL.ink } }
             local mk = C.Mark and C.Mark(r.line)
             if mk then extra[#extra + 1] = { "Stacks as: " .. mk.text, mk.assumed and COL.faint or COL.dim } end
             RowTip(self, r, nil, extra)
@@ -1331,13 +1337,13 @@ local function Entries(name, look, groups, shown)
                     if name == STOCK and g.key == "bank" then e.note = Where(r) end
                 elseif g.key == "buy" then
                     e.amount, e.amountInk = tostring(r.buy), BAD
-                    local notes = { "of " .. r.need }
+                    local notes = { OfNeed(r) }
                     if name == RAID and (r.fromBank or 0) > 0 then notes[#notes + 1] = r.fromBank .. " from the bank first" end
                     if r.price then notes[#notes + 1] = C.Gold(r.price * r.buy) end
                     e.note = table.concat(notes, ", ")
                 else
                     e.amount, e.amountInk = tostring(r.fromBank or 0), INFO
-                    e.note = "of " .. r.need
+                    e.note = OfNeed(r)
                 end
                 out[#out + 1] = e
             end
@@ -1797,6 +1803,391 @@ local function StatusRow(pg)
     return row
 end
 
+-- List updates: what a list's template, or a pasted list string, has for the list, ticked and taken in a dialog of
+-- its own over the main window, the main window dimmed behind it.
+local Upd = {}
+do
+    local DLG_W, DLG_H = 548, 428
+    local ROW_H, CTRL_X = 34, 43
+    local BOX_TPL, BOX_IMPORT = 246, 214
+    -- from the left of a row in the box: the tick, the icon, the name with its kind under it, Now and Update
+    local TICK_X, ICON_X, NAME_X, NAME_W, NOW_X, NOW_W, NEW_X = 3, 25, 59, 180, 245, 128, 382
+    local MARK = "  |cffffd100!|r"
+    local S = {}
+    local dlg, body, lb
+
+    -- a kind's words and edge: the look's own, else its role's colour on a darker edge
+    local function KindInk(key)
+        local k = Look.kinds and Look.kinds[key]
+        if k then return k[1], k[2] end
+        local c = (key == "New" and GO) or (key == "Removed" and BAD) or (key == "yours" and INFO) or WARN_INK
+        return c, { c[1] * 0.55, c[2] * 0.55, c[3] * 0.55 }
+    end
+
+    local function FromItems()
+        local items = {}
+        local t = S.list and C.UpdateSource(S.list)
+        if t then items[1] = { value = "tpl", text = t, raw = true } end
+        items[#items + 1] = { value = "import", text = "An import string" }
+        return items
+    end
+
+    function Upd.Refresh()
+        if not (dlg and dlg:IsShown() and S.rows) then return end
+        local entries = {}
+        for i = 1, #S.rows do entries[i] = { h = ROW_H, i = i } end
+        lb.Show(entries)
+        lb.Height(S.src == "import" and BOX_IMPORT or BOX_TPL)
+        local text, ink = nil, COL.dim
+        if #S.rows == 0 then
+            if S.src ~= "import" then text = "Your list has everything its template has."
+            elseif S.why then text, ink = S.why, BAD
+            elseif Trim(S.text) == "" then text = "Paste a list's string above."
+            else text = "This list already matches that string." end
+        end
+        lb.empty:SetText(text or "")
+        Paint(lb.empty, ink)
+        lb.empty:SetShown(text ~= nil)
+        Able(S.take, #S.rows > 0)
+        PageRefresh(body)
+        SnapLines({ S.band })
+    end
+
+    -- the rows again, each with its own first tick: from the template, or from the pasted string on every change
+    function Upd.Reload()
+        if S.loading or not (dlg and S.list) then return end
+        S.text = S.src == "import" and (S.paste:GetText() or "") or nil
+        local rows, why
+        if S.text and Trim(S.text) == "" then rows = {}
+        else rows, why = C.UpdateRows(S.list, S.text) end
+        S.rows, S.why, S.ticks = rows or {}, why, {}
+        for i, r in ipairs(S.rows) do S.ticks[i] = r.tick and true or false end
+        Upd.Refresh()
+    end
+
+    local function TickAll(onlyNew)
+        for i, r in ipairs(S.rows or {}) do S.ticks[i] = (not onlyNew) or r.kind == "New" end
+        Upd.Refresh()
+    end
+
+    local function MakeRow(sub, i)
+        local row = AT.AddRow(sub, ROW_H, function() return i <= lb.n end)
+        row:EnableMouse(true)
+        Stripe(row, i)
+        local hl = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+        hl:SetTexture(AT.WHITE)
+        hl:SetAllPoints()
+        hl:SetVertexColor(HOVER[1], HOVER[2], HOVER[3], 0.6)
+        RowArt(hl, "hover")
+        hl:Hide()
+        row.tick = AT.MakeCheckbox(row)
+        row.tick:SetPoint("LEFT", TICK_X, 0)
+        row.icon = MakeIcon(row, 28)
+        row.icon:SetPoint("LEFT", ICON_X, 0)
+        row.name = Text(row, 12)
+        row.name:SetPoint("TOPLEFT", NAME_X, -4)
+        row.name:SetWidth(NAME_W)
+        row.kind = CreateFrame("Frame", nil, row, "BackdropTemplate")
+        row.kind:SetHeight(14)
+        row.kind:SetPoint("TOPLEFT", NAME_X, -18)
+        AT.Skin(row.kind, COL.well, COL.line2)
+        row.kind.fs = Text(row.kind, 10, COL.dim, "CENTER")
+        row.kind.fs:SetPoint("CENTER", 0, 0)
+        -- Now and Update wrap to two lines in their columns, as long names and rules need
+        local function Column(x, w)
+            local fs = Text(row, 11, COL.dim)
+            fs:SetPoint("LEFT", x, 0)
+            fs:SetWidth(w)
+            fs:SetWordWrap(true)
+            fs:SetMaxLines(2)
+            return fs
+        end
+        row.now = Column(NOW_X, NOW_W)
+        row.new = Column(NEW_X, S.newW)
+        row.sep = RowLine(row)
+        row._sync = function()
+            local e = lb.entries[i]
+            local r = e and S.rows and S.rows[e.i]
+            row.r = r
+            if not r then return end
+            row.sep:SetHeight(AT.Px(row))
+            local on = S.ticks[e.i] == true
+            row.tick:SetOn(on)
+            SetIcon(row.icon, C.Icon(r))
+            row.name:SetText(r.name or "")
+            Paint(row.name, QualityColor(C.Quality(r)) or COL.ink)
+            local key = r.yours and "yours" or r.kind
+            local ink, edge = KindInk(key)
+            row.kind.fs:SetText(r.yours and "Your change" or r.kind)
+            Paint(row.kind.fs, ink)
+            row.kind:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+            row.kind:SetWidth(Snap(row.kind, row.kind.fs:GetStringWidth() + 10))
+            row.now:SetText(r.now or "")
+            Paint(row.now, r.yours and (KindInk("yours")) or COL.dim)
+            row.new:SetText(r.update or "")
+            Paint(row.new, on and COL.arc or COL.faint)
+        end
+        -- a click anywhere on the row flips its tick
+        local function Flip()
+            local e = lb.entries[i]
+            if not (e and S.rows and S.rows[e.i]) then return end
+            S.ticks[e.i] = not S.ticks[e.i]
+            Upd.Refresh()
+        end
+        row.tick:SetScript("OnClick", Flip)
+        row:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then Flip() end end)
+        row:SetScript("OnEnter", function(self)
+            hl:Show()
+            if self.r and self.r.item then ItemTip(self, self.r.item, { { "Click to tick or untick it.", COL.arc } }) end
+        end)
+        row:SetScript("OnLeave", function()
+            hl:Hide()
+            GameTooltip:Hide()
+        end)
+        return row
+    end
+
+    local function BuildDialog()
+        -- scaled as the main window is (fitted for its height), so the two keep the board's proportions
+        dlg = AT.CreateWindow(ADDON .. "Update", {
+            title = "", w = DLG_W, h = DLG_H, minW = DLG_W, minH = DLG_H, resizable = false, scaleH = WIN_H,
+        })
+        dlg:SetFrameStrata("FULLSCREEN_DIALOG")
+        -- the dialog's rows sit on the window itself: no inset page
+        if dlg._artInset then dlg._artInset:Hide() end
+        local back = AT.NewPage(dlg)
+        back:SetPoint("TOPLEFT", 1, -31)
+        back:SetPoint("BOTTOMRIGHT", -1, 1)
+        back:Show()
+        body = AT.NewPage(dlg)
+        body:SetPoint("TOPLEFT", 18, -35)
+        body:SetPoint("BOTTOMRIGHT", -18, 1)
+        body._bg:SetAlpha(0)
+        body._boxes = {}
+        body:Show()
+        -- the row's width in the box: its edges, the row insets and the scroll bar; Update takes what is left
+        S.newW = math.min(120, DLG_W - 40 - 6 - AT.ScrollExtra() - RIGHT_PAD - NEW_X)
+
+        local fr = AT.AddRow(body, LAY.rowH)
+        local fl = Text(fr, 12)
+        fl:SetPoint("LEFT", 0, 0)
+        fl:SetText("From")
+        S.from = AT.MakeDropdown(dlg, fr, 308, FromItems, function() return S.src end,
+            function(v) S.src = v end, function() Upd.Reload() end)
+        S.from:SetPoint("LEFT", CTRL_X, 0)
+
+        local pr = AT.AddRow(body, 41, function() return S.src == "import" end)
+        local box = CreateFrame("Frame", nil, pr, "BackdropTemplate")
+        box:SetPoint("TOPLEFT", CTRL_X, -2)
+        box:SetPoint("TOPRIGHT", 0, -2)
+        box:SetHeight(36)
+        AT.Skin(box, COL.well, COL.line2)
+        box:EnableMouse(true)
+        box:SetClipsChildren(true)
+        local edit = CreateFrame("EditBox", nil, box)
+        edit:SetMultiLine(true)
+        edit:SetAutoFocus(false)
+        edit:SetFont(AT.FONT, 10, "")
+        edit:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+        edit:SetTextInsets(6, 6, 4, 4)
+        edit:SetPoint("TOPLEFT", 1, -1)
+        edit:SetPoint("TOPRIGHT", -1, -1)
+        edit:SetHeight(34)
+        edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        edit:SetScript("OnTextChanged", function() Upd.Reload() end)
+        box:SetScript("OnMouseDown", function() edit:SetFocus() end)
+        S.paste, S.pasteBox = edit, box
+
+        local tr = AT.AddRow(body, LAY.rowH)
+        local tl = Text(tr, 12)
+        tl:SetPoint("LEFT", 0, 0)
+        tl:SetText("Tick")
+        S.all = AT.MakeQuietButton(tr, "All", 51)
+        S.all:SetPoint("LEFT", CTRL_X, 0)
+        S.all:SetScript("OnClick", function() TickAll(false) end)
+        S.onlyNew = AT.MakeQuietButton(tr, "Only new", 77)
+        S.onlyNew:SetPoint("LEFT", S.all, "RIGHT", 9, 0)
+        S.onlyNew:SetScript("OnClick", function() TickAll(true) end)
+        S.count = Text(tr, 11, COL.dim, "RIGHT")
+        S.count:SetPoint("RIGHT", 0, 0)
+        tr._sync = function()
+            local n = 0
+            for i = 1, #(S.rows or {}) do if S.ticks[i] then n = n + 1 end end
+            S.count:SetText(#(S.rows or {}) > 0 and ("%d of %d ticked"):format(n, #S.rows) or "")
+        end
+
+        -- the columns' heads over the box, a hairline under them
+        local hr = AT.AddRow(body, 25)
+        local band = CreateFrame("Frame", nil, hr)
+        band:SetPoint("TOPLEFT", 0, -3)
+        band:SetPoint("TOPRIGHT", 0, -3)
+        band:SetHeight(19)
+        S.heads = {}
+        for _, h in ipairs({ { "Item", NAME_X + 3 }, { "Now", NOW_X + 3 }, { "Update", NEW_X + 3 } }) do
+            local fs = Text(band, 11, COL.arc)
+            fs:SetPoint("BOTTOMLEFT", h[2], 3)
+            fs:SetText(h[1])
+            S.heads[#S.heads + 1] = fs
+        end
+        local hair = COL.hair or COL.line
+        band.sep = band:CreateTexture(nil, "BORDER")
+        band.sep:SetTexture(AT.WHITE)
+        band.sep:SetVertexColor(hair[1], hair[2], hair[3], 1)
+        band.sep:SetPoint("BOTTOMLEFT", 0, 0)
+        band.sep:SetPoint("BOTTOMRIGHT", 0, 0)
+        band.sep:SetHeight(AT.Px(band))
+        S.band = band
+
+        lb = EntryBox(body, MakeRow)
+        lb.empty:SetFont(AT.FONT, 11, "")
+        lb.empty:ClearAllPoints()
+        lb.empty:SetPoint("TOPLEFT", 9, -10)
+        lb.empty:SetPoint("TOPRIGHT", -9, -10)
+        lb.empty:SetJustifyH("LEFT")
+        lb.empty:SetWordWrap(true)
+
+        local br = AT.AddRow(body, 38)
+        local no = AT.MakeQuietButton(br, "Not now", 77)
+        no:SetPoint("LEFT", 0, -3)
+        no:SetScript("OnClick", function() dlg:Hide() end)
+        S.take = AT.MakeGoButton(br, "Update list", 103)
+        S.take:SetPoint("RIGHT", 0, -3)
+        S.take:SetScript("OnClick", function()
+            AT.CloseDropdown()
+            if S.list and S.rows and #S.rows > 0 then C.ApplyUpdate(S.list, S.rows, S.ticks, S.text) end
+            dlg:Hide()
+        end)
+        AT.Tooltip(S.take, "Update list", "Takes what is ticked. Lines you left unticked stay as they are.")
+        AT.Tooltip(no, "Not now", "Closes this. The list stays as it is.")
+        S.notNow = no
+
+        -- the main window under a dimmer, which goes whenever the dialog goes
+        local dim = CreateFrame("Frame", nil, dlg)
+        dim:SetFrameStrata("FULLSCREEN")
+        dim:SetAllPoints(win)
+        dim:EnableMouse(true)
+        dim:EnableMouseWheel(true)
+        dim:SetScript("OnMouseWheel", function() end)
+        local shade = dim:CreateTexture(nil, "BACKGROUND")
+        shade:SetTexture(AT.WHITE)
+        shade:SetAllPoints()
+        shade:SetVertexColor(0, 0, 0, 0.55)
+        S.dim = dim
+
+        dlg:HookScript("OnHide", function()
+            AT.CloseDropdown()
+            edit:ClearFocus()
+            local o = GameTooltip:GetOwner()
+            while o do
+                if o == dlg then
+                    GameTooltip:Hide()
+                    break
+                end
+                o = o:GetParent()
+            end
+            S.list, S.rows = nil, nil
+            Refresh()
+        end)
+        -- Esc hides every shown window UISpecialFrames names. While the dialog shows, the main window's entry names
+        -- the dialog instead, so Esc closes the dialog alone; that one value goes back a frame after the dialog
+        -- hides, outside the game's walk over the list. The game's own Esc handler list is never written from here:
+        -- its sort would taint every entry, and the game's own handlers would then run tainted and be refused.
+        local winName, dlgName = ADDON .. "Window", ADDON .. "Update"
+        dlg:HookScript("OnShow", function()
+            if S.escSlot and UISpecialFrames[S.escSlot] == dlgName then return end
+            for i, name in ipairs(UISpecialFrames) do
+                if name == winName then
+                    UISpecialFrames[i] = dlgName
+                    S.escSlot = i
+                    return
+                end
+            end
+        end)
+        local function GiveBack()
+            local i = S.escSlot
+            -- shown again before this ran: the main window stays out of the list until the next hide
+            if not i or dlg:IsShown() then return end
+            S.escSlot = nil
+            if UISpecialFrames[i] == dlgName then
+                UISpecialFrames[i] = winName
+                return
+            end
+            -- another addon moved the entries meanwhile: of the two that name the dialog, the first is the main window's
+            local first
+            for k, name in ipairs(UISpecialFrames) do
+                if name == dlgName then
+                    if first then
+                        UISpecialFrames[first] = winName
+                        return
+                    end
+                    first = k
+                end
+            end
+        end
+        dlg:HookScript("OnHide", function() C_Timer.After(0, GiveBack) end)
+        ui.update = { dlg = dlg, body = body, box = lb, from = S.from, paste = edit, pasteBox = box, all = S.all,
+            onlyNew = S.onlyNew, count = S.count, heads = S.heads, band = band, take = S.take, notNow = no, dim = dim,
+            state = S }
+    end
+
+    function Upd.Open()
+        local list = C.Active()
+        if not (list and win) then return end
+        if not dlg then BuildDialog() end
+        AT.CloseDropdown()
+        S.list = list
+        S.src = C.UpdateSource(list) and "tpl" or "import"
+        S.loading = true
+        S.paste:SetText("")
+        S.loading = false
+        dlg.titleText:SetText(AT.Brand("Update ", (list.name:gsub("|", "||"))))
+        S.from.Refresh()
+        dlg:ClearAllPoints()
+        dlg:SetPoint("CENTER", win, "CENTER", 0, 0)
+        dlg:Show()
+        Upd.Reload()
+        C_Timer.After(0, Upd.Refresh)
+    end
+
+    function Upd.Close()
+        if dlg and dlg:IsShown() then dlg:Hide() end
+    end
+
+    -- the Lists tab's round gold "!" while any list has an update
+    function Upd.Badge(chip)
+        local b = CreateFrame("Frame", nil, chip)
+        b:SetSize(13, 13)
+        b:SetPoint("CENTER", chip, "TOPRIGHT", -2, -1)
+        b:SetFrameLevel(chip:GetFrameLevel() + 5)
+        local function Disc(inset, sub)
+            local t = b:CreateTexture(nil, "ARTWORK", nil, sub)
+            t:SetTexture(AT.WHITE)
+            t:SetPoint("TOPLEFT", inset, -inset)
+            t:SetPoint("BOTTOMRIGHT", -inset, inset)
+            local m = b:CreateMaskTexture()
+            m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(t)
+            t:AddMaskTexture(m)
+            return t
+        end
+        b.ring = Disc(0, 0)
+        b.ring:SetVertexColor(0, 0, 0, 1)
+        b.fill = Disc(1, 1)
+        b.fill:SetGradient("VERTICAL", CreateColor(0.878, 0.659, 0, 1), CreateColor(1, 0.902, 0.416, 1))
+        b.fs = b:CreateFontString(nil, "OVERLAY")
+        b.fs:SetFont(AT.FONT, 9, "")
+        b.fs:SetPoint("CENTER", 0, 0)
+        b.fs:SetTextColor(0.165, 0.102, 0, 1)
+        b.fs:SetText("!")
+        b:Hide()
+        return b
+    end
+
+    -- the List dropdown marks each list that has an update with the same gold "!"
+    function Upd.Mark(text, list) return C.UpdateCount(list) > 0 and (text .. MARK) or text end
+    ui.Mark = Upd.Mark
+end
+
 -- the four ways an item is got, as the Get it dropdown names them
 local GET_ORDER = { "buy", "craft", "turnin", "farm" }
 local GET_TEXT = { buy = "Buy at the auction house", craft = "Have it made", turnin = "Turn in", farm = "Farm" }
@@ -1832,11 +2223,34 @@ local function BuildLists(pg)
     new:SetPoint("RIGHT", -12, 0)
     local copy = AT.MakeSmallButton(acts, "Copy", 70)
     copy:SetPoint("RIGHT", new, "LEFT", -8, 0)
+    -- Update: "Update (N)" in the game's button glow while the list's template has N changes for it; it always acts,
+    -- since a pasted list string can update any list. 68 wide keeps every gap on the row at 8. It steps aside while
+    -- Delete asks "Really delete?", whose longer words take its room.
+    local upd = AT.MakeSmallButton(acts, "Update", 68)
+    upd:SetPoint("LEFT", del, "RIGHT", 8, 0)
+    upd.glow = upd:CreateTexture(nil, "OVERLAY")
+    upd.glow:SetTexture("Interface\\Buttons\\UI-Panel-Button-Glow")
+    upd.glow:SetBlendMode("ADD")
+    upd.glow:SetTexCoord(0, 0.75, 0, 0.609375)
+    upd.glow:SetPoint("TOPLEFT", -11, 7)
+    upd.glow:SetPoint("BOTTOMRIGHT", 11, -7)
+    upd.glow:Hide()
+    upd:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        Upd.Open()
+    end)
+    AT.Tooltip(upd, "Update", function()
+        local a = C.Active()
+        local n = a and C.UpdateCount(a) or 0
+        if n > 0 then return ("Its template has %d changes for this list. Pick what to take."):format(n) end
+        return "Takes changes from its template or a pasted list string. You pick what to take."
+    end)
     -- a delete takes a second press to be sure
     del:SetScript("OnClick", function()
         AT.CloseDropdown()
         if not st.delArmed then
             st.delArmed = true
+            upd:Hide()
             del:SetLabel("Really delete?")
             return
         end
@@ -1852,6 +2266,7 @@ local function BuildLists(pg)
         if st.delArmed then
             st.delArmed = false
             del:SetLabel("Delete")
+            upd:Show()
         end
     end)
     AT.Tooltip(del, "Delete", function()
@@ -1883,8 +2298,14 @@ local function BuildLists(pg)
         Able(del, n > 1)
         Able(new, n < D.LIMITS.lists)
         Able(copy, n < D.LIMITS.lists and C.Active() ~= nil)
+        local a = C.Active()
+        local u = a and C.UpdateCount(a) or 0
+        upd:SetLabel(u > 0 and ("Update (%d)"):format(u) or "Update")
+        upd.glow:SetShown(u > 0)
+        Able(upd, a ~= nil)
+        upd:SetShown(not st.delArmed)
     end
-    ui.del, ui.new, ui.copy = del, new, copy
+    ui.del, ui.new, ui.copy, ui.updateButton = del, new, copy, upd
 
     -- a ready list to start from: the class first, then that class's lists
     AT.Section(pg, "Start from a template", { side = "R" })
@@ -2136,6 +2557,8 @@ local function BuildLists(pg)
     end, function()
         local l = SelLine()
         if l and l.rule == "pull" then return "How many each boss pull takes." end
+        local each = C.Charges(l)
+        if each then return ("How many charges to carry, whatever the night. A new one has %d."):format(each) end
         return "How many to carry, whatever the night."
     end)
     -- the most to pay for one, typed in gold ("30", "30.5"); only for what is bought at the auction house
@@ -2300,14 +2723,14 @@ end
 
 -- what the addon adds to the game's own auction house and bank frames, each one removable
 local function BuildSettings(pg)
-    -- the window's look, where the standalone offers more than one: a pick takes effect after a reload, so the
-    -- button beside it acts only while the pick differs from the look in use
+    -- the window's look: a pick takes effect after a reload, so the button beside it acts only while the pick differs
+    -- from the look in use. A bundled copy's switch is on the page of the addon it ships in.
     local LC = NS.LookChoice
-    if LC then
+    if LC and not LC.hosted then
         AT.Section(pg, "Look")
         local row = AT.RowDropdown(pg, win, "Window look", LC.get, function(v) LC.set(v) end,
             function() return LC.items end, nil, function() AT.LayoutPage(pg) end)
-        AT.Tooltip(row._colCtrl, "Window look", "The game's own window, or the Arc look. It changes after a reload.")
+        AT.Tooltip(row._colCtrl, "Window look", "Blizzard is the game's own window style. The pick shows after a reload.")
         local reload = AT.MakeSmallButton(row, "Reload now", 100)
         reload:SetPoint("LEFT", row._colCtrl, "RIGHT", 10, 0)
         reload:SetScript("OnClick", function() ReloadUI() end)
@@ -2326,6 +2749,10 @@ local function BuildSettings(pg)
     ui.showBank = AT.RowToggle(pg, "Bank", function() return C.ShowOn("bank") end,
         function(v) C.SetShowOn("bank", v) end, nil,
         "The Raid consumes tab on the bank, or its bar beside a bag addon's bank.")
+    AT.Section(pg, "Lists")
+    ui.showReady = AT.RowToggle(pg, "Offer ready-made lists", function() return C.ShowOn("ready") end,
+        function(v) C.SetShowOn("ready", v) end, nil,
+        "The + lists for your class in the List menu. Start from a template has them either way.")
 end
 
 -- shift-clicked links
@@ -2376,6 +2803,7 @@ local function Build()
     BuildTracker(pages.Tracker)
     BuildSettings(pages.Settings)
     AT.AddTabs(win, TABS, pages)
+    ui.badge = Upd.Badge(win._tabs.Lists.chip)
     AT.AddDiscordFooter(win, ADDON .. "DiscordCopy")
     for _, name in ipairs(TABS) do
         pages[name]:HookScript("OnShow", function()
@@ -2389,6 +2817,7 @@ local function Build()
     win:HookScript("OnHide", function()
         st.delArmed = false
         GameTooltip:Hide()
+        Upd.Close()
     end)
     HookLinks()
     ui.win, ui.pages = win, pages

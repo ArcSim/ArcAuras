@@ -175,7 +175,7 @@ function DW.Apply(f, rec)
         xo = R("warnGlowXOffset") or 0,
         yo = R("warnGlowYOffset") or 0,
         level = R("warnGlowLevel") or 7,
-        strata = R("warnGlowStrata") or "inherit",
+        strata = NS.Store.GlowStrata(rec, "states", "warnGlowStrata"),
         length = R("warnGlowLength") or 0,
         mx = R("warnGlowMoveX") or 0,
         my = R("warnGlowMoveY") or 0,

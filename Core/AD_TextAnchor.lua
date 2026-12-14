@@ -163,6 +163,7 @@ function TA.Strata(owner, fs, slot, strata, home)
         want = h
     elseif owner._adTxtStrata and owner._adTxtStrata[slot] then
         TA.strataHosts[owner._adTxtStrata[slot]] = nil
+        owner._adTxtStrata[slot]:Hide()
     end
     if fs._adPinHome then fs._adPinHome = want end
     if fs:GetParent() ~= want then fs:SetParent(want) end

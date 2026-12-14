@@ -64,6 +64,8 @@ spec = {
     switch = "on",
     name = NAME,
     desc = "Each gear slot swaps by its own rules, with its on-screen icons and groups.",
+    win = { slash = NS.SmartGear.SLASH, open = function() NS.SmartGear.OpenWindow() end,
+        ready = function() return NS.SmartGear.Running() end },
     available = function()
         local ok = Avail()
         spec.unavailable = (not ok) and ALONE or nil

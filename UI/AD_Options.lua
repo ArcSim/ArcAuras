@@ -719,6 +719,58 @@ function Options.EnchantTemplateGrid(pg, vis, get, set, withNone, hand)
     return row
 end
 
+-- Which enchants a weapon enchant record counts (an icon, a bar, a reminder):
+-- the IDs typed, what is on the weapon now to add, and every rank of an imbue
+-- by template (Forever: pick one, then Use). rec(): the record shown; tip: the
+-- IDs' tooltip; after(): what a used template refreshes, as it can rename.
+function Options.EnchantRows(pg, win, rec, vis, tip, after)
+    AT.RowInput(pg, "Enchant IDs",
+        function()
+            local r = rec()
+            return r and Options.EnchantIDsText(r.driver) or ""
+        end,
+        function(v)
+            local r = rec()
+            if not r then return end
+            Options.SetEnchantIDs(r.driver, Options.ParseSpellIDs(v))
+            Store.Dirty("style", r.id)
+        end,
+        vis, tip, "Any enchant")
+    local now = AT.AddRow(pg, 22, vis)
+    local fs = now:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(AT.FONT, 11, "")
+    fs:SetPoint("LEFT", 10, 0)
+    fs:SetPoint("RIGHT", -10, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    now._sync = function() fs:SetText(vis() and Options.EnchantNowText(rec()) or "") end
+    Options.BuildYield()
+    AT.RowDropdown(pg, win, "Add one on it now",
+        function() return 0 end,
+        function(v)
+            local r = rec()
+            if not (r and type(v) == "number" and v > 0) then return end
+            Options.AddEnchantID(r.driver, v)
+            Store.Dirty("style", r.id)
+            AT.LayoutPage(pg)
+        end,
+        function() return Options.EnchantPickItems(rec()) end,
+        vis)
+    local tplVis = function() return vis() and Options.HasEnchantTemplates() end
+    Options.EnchantTemplateGrid(pg, tplVis,
+        function() return Options.EnchantTemplatePick(rec()) end,
+        function(v) Options.SetEnchantTemplatePick(rec(), v) end,
+        false, function() local r = rec() return r and r.driver.hand end)
+    Options.BuildYield()
+    AT.RowButton(pg, "Use template", function()
+        if Options.ApplyEnchantTemplate(rec()) then
+            AT.LayoutPage(pg)
+            if after then after() end
+        end
+    end, tplVis, 120)
+end
+
 -- What a totem icon tracks, in a few words: its totem, else its slot.
 function Options.TotemWhat(d)
     local nm = d.spellID and C_Spell.GetSpellName and C_Spell.GetSpellName(d.spellID) -- raw-id: the typed totem, for the editor's words
@@ -1860,6 +1912,7 @@ function Options.FieldShows(rec, family, section, def, tier)
     -- a Masque skin draws it on this record (Core\AD_Skins.lua); a look tier
     -- keeps its row, as its icons may wear no skin
     if def.skin and not tier and NS.Skins and NS.Skins.Skinned(rec) then return false end
+    if family == "icon" and not tier and NS.Stacks and NS.Stacks.Idle(rec, def) then return false end
     -- def.showIf(rec): a record-shaped gate (a layout sets it for all)
     if def.showIf and not tier and not def.showIf(rec) then return false end
     return true
@@ -7848,6 +7901,8 @@ function Options.OpenActiveWhile()
 end
 
 function Options.PreviewMode(rec)
+    -- a stack's preview asks for each icon's own state (UI\AD_StackPage.lua)
+    if Options.prevForce then return Options.prevForce end
     local m = ui.prevMode or "off"
     local ETx = Options.EditorTabs
     if rec ~= nil and rec.kind == "timer" and ETx ~= nil and ETx.NeverInactive ~= nil and ETx.NeverInactive(rec) then
@@ -8769,6 +8824,7 @@ local function AttachPreview(parent, y, shown, rel)
         if S.OK(rec) then S.Start(rec) else S.Stop() end
     end
     Options.PaintScreenButton()
+    if Options.StackPage then Options.StackPage.PreviewButton(prevBand, rec) end
     return PREV_PANE_H
 end
 -- offline harness access
@@ -9550,56 +9606,9 @@ local function BuildIconEditor(parent)
         enchVis,
         "With a two-hander, a shield or nothing in this hand, the icon doesn't load. It comes back when you equip a weapon there.")
     Options.BuildYield()
-    AT.RowInput(pg, "Enchant IDs",
-        function()
-            local r = SelIcon()
-            return r and Options.EnchantIDsText(r.driver) or ""
-        end,
-        function(v)
-            local r = SelIcon()
-            if not r then return end
-            Options.SetEnchantIDs(r.driver, Options.ParseSpellIDs(v))
-            Store.Dirty("style", r.id)
-        end,
-        enchVis, "Enchant IDs this icon lights for, separated by commas or spaces. Empty: any weapon enchant. If two are on, the first listed shows.",
-        "Any enchant")
-    local nowRow = AT.AddRow(pg, 22, enchVis)
-    local nowFS = nowRow:CreateFontString(nil, "OVERLAY")
-    nowFS:SetFont(AT.FONT, 11, "")
-    nowFS:SetPoint("LEFT", 10, 0)
-    nowFS:SetPoint("RIGHT", -10, 0)
-    nowFS:SetJustifyH("LEFT")
-    nowFS:SetWordWrap(false)
-    nowFS:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    nowRow._sync = function()
-        local r = SelIcon()
-        nowFS:SetText(r and r.kind == "enchant" and Options.EnchantNowText(r) or "")
-    end
-    Options.BuildYield()
-    AT.RowDropdown(pg, win, "Add one on it now",
-        function() return 0 end,
-        function(v)
-            local r = SelIcon()
-            if not (r and type(v) == "number" and v > 0) then return end
-            Options.AddEnchantID(r.driver, v)
-            Store.Dirty("style", r.id)
-            AT.LayoutPage(pg)
-        end,
-        function() return Options.EnchantPickItems(SelIcon()) end,
-        enchVis)
-    -- every rank of an imbue (Forever): pick a template, then Use
-    local tplVis = function() return enchVis() and Options.HasEnchantTemplates() end
-    Options.EnchantTemplateGrid(pg, tplVis,
-        function() return Options.EnchantTemplatePick(SelIcon()) end,
-        function(v) Options.SetEnchantTemplatePick(SelIcon(), v) end,
-        false, function() local r = SelIcon() return r and r.driver.hand end)
-    Options.BuildYield()
-    AT.RowButton(pg, "Use template", function()
-        if Options.ApplyEnchantTemplate(SelIcon()) then
-            AT.LayoutPage(pg)
-            RefreshAll()
-        end
-    end, tplVis, 120)
+    Options.EnchantRows(pg, win, SelIcon, enchVis,
+        "Enchant IDs this icon lights for, separated by commas or spaces. Empty: any weapon enchant. If two are on, the first listed shows.",
+        RefreshAll)
     Options.BuildYield()
     AT.RowDesc(pg, "Any spell ID above lights this one icon.", 20,
         function()
@@ -10412,7 +10421,10 @@ local function BuildIconEditor(parent)
         end
         -- a totem or an enchant gone, you out of the stance: the cooldown bucket's glow
         Card("While missing", "states", "cooldownGlow", nil, "Glow while missing",
-            function(r) return r.kind == "totem" and "no totem is out" or "the weapon has none" end,
+            function(r)
+                if r.kind == "totem" then return ET.OneTotem(r) and "that totem is not out" or "no totem is out" end
+                return ET.ListedEnchants(r) and "none of its listed enchants is on the weapon" or "the weapon has none"
+            end,
             { kindOnly = { totem = true, enchant = true }, noLook = true })
         Card("While not in it", "states", "cooldownGlow", nil, "Glow while not in it", "you are not in it",
             { kindOnly = { stance = true }, noLook = true })
@@ -10892,6 +10904,10 @@ local function BuildIconEditor(parent)
     local posDef = Block("Position", "Position", "Position", "position", {
         "offsetX", "offsetY", "strata", "frameLevel",
     })
+    Options.BuildYield()
+    AT.RowDesc(pg, "Its place in the stack sets its layer.", 20, function()
+        return posDef.vis() and NS.Stacks ~= nil and NS.Stacks.Of(SelIcon()) ~= nil
+    end)
     -- Aura icons in a packed aura group: the engine lays the row out in play
     -- mode, so only the size fields reach it. A static group's member keeps
     -- its own frame, whose offsets apply in play.
@@ -10967,6 +10983,10 @@ local function RefreshGroupStrip()
     -- a guest kind orders its strip and marks its squares (a Trinket Group: its slots, then its bag trinkets)
     local marks = Options.StripMarksFor and Options.StripMarksFor(group, icons)
     if marks then icons = marks.list end
+    -- a stack is one square (UI\AD_StackPage.lua)
+    local SPg = Options.StackPage
+    local piles = SPg and not marks and SPg.Strip(group, icons) or nil
+    if piles then icons = piles.list end
     local shown = {}
     if groupStrip.gap then groupStrip.gap:Hide() end
     groupStrip.caps = groupStrip.caps or {}
@@ -11008,8 +11028,14 @@ local function RefreshGroupStrip()
         shown[#shown + 1] = b
         b:SetMark(mk and mk.badge, mk and mk.dim, mk and mk.tag, mk and mk.tagKey)
         b.tex:SetTexture(Factory.GetTexture(rec))
-        b:SetSelected(ui.selIconId == rec.id and ui.grpMode == "ico")
+        local pile = piles and piles[rec.id]
+        if SPg then SPg.Mark(b, pile) end
+        b:SetSelected(ui.grpMode == "ico" and (ui.selIconId == rec.id or (pile ~= nil and SPg.Holding(pile, ui.selIconId))))
         b:SetScript("OnClick", function(self)
+            if pile then
+                SPg.Open(pile)
+                return
+            end
             -- a guest kind's square may open something else (a Smart Gear slot's folder, a menu)
             if mk and mk.click then
                 Options.GoTo(mk.click(self))
@@ -11021,7 +11047,10 @@ local function RefreshGroupStrip()
         end)
         b:Show()
     end
-    for i = #icons + 1, #stripPool do stripPool[i]:Hide() end
+    for i = #icons + 1, #stripPool do
+        stripPool[i]:Hide()
+        if SPg then SPg.Mark(stripPool[i], nil) end
+    end
     -- a group showing every aura on a unit takes no icons; its strip holds
     -- the debuff type picks instead (UI\AD_UnitAuraOptions.lua)
     groupStrip.add:SetShown(not Store.ShowsAll(group) and group.groupKind ~= "trinket")
@@ -11078,6 +11107,9 @@ local function RefreshGroupPane()
     local iconRec = SelIcon()
     -- translated here with the name as typed; the strip's own pass leaves it be
     local icoTabName = iconRec and AT.Tr("Icon: %s"):format(iconRec.name) or AT.Tr("Icon: none")
+    local SPg = Options.StackPage
+    local pile = SPg and SPg.StackFor(iconRec)
+    if pile then icoTabName = SPg.TabName(pile) end
     -- a guest kind names its own folders (a Smart Gear Group: one per slot) and may put a button at the strip's end
     local fold = Options.GroupFoldersFor and Options.GroupFoldersFor(group, ui.grpMode == "ico" and iconRec or nil)
     if switchStrip._adBtn then switchStrip._adBtn:Hide() end
@@ -11114,13 +11146,16 @@ local function RefreshGroupPane()
     groupEditorPage:SetShown(ui.grpMode == "grp")
     iconEditorPage:SetParent(groupPane)
     iconEditorPage:ClearAllPoints()
-    local prevH = AttachPreview(groupPane, -4, ui.grpMode == "ico", switchStrip)
-    iconEditorPage:SetPoint("TOPLEFT", switchStrip, "BOTTOMLEFT", 0, -4 - prevH)
+    -- an icon of a stack: the stack's chips over the editor, or its own page
+    local under, onStack = switchStrip, false
+    if SPg then under, onStack = SPg.Place(ui.grpMode == "ico" and iconRec or nil) end
+    local prevH = AttachPreview(groupPane, -4, ui.grpMode == "ico" and not onStack, under)
+    iconEditorPage:SetPoint("TOPLEFT", under, "BOTTOMLEFT", 0, -4 - prevH)
     iconEditorPage:SetPoint("BOTTOMRIGHT", 0, 0)
-    iconEditorPage:SetShown(ui.grpMode == "ico")
+    iconEditorPage:SetShown(ui.grpMode == "ico" and not onStack)
     if ui.grpMode == "grp" then
         AT.LayoutPage(groupEditorPage)
-    else
+    elseif not onStack then
         AT.LayoutPage(iconEditorPage)
     end
 end
@@ -12764,55 +12799,9 @@ local function BuildBarPane()
         function() return Options.EnchantHandItems() end,
         enchBarVis)
     Options.BuildYield()
-    AT.RowInput(pg, "Enchant IDs",
-        function()
-            local r = SelBar()
-            return r and Options.EnchantIDsText(r.driver) or ""
-        end,
-        function(v)
-            local r = SelBar()
-            if not r then return end
-            Options.SetEnchantIDs(r.driver, Options.ParseSpellIDs(v))
-            Store.Dirty("style", r.id)
-        end,
-        enchBarVis, "Enchant IDs this bar fills for, separated by commas or spaces. Empty: any weapon enchant. If two are on, the first listed shows.",
-        "Any enchant")
-    local ebNow = AT.AddRow(pg, 22, enchBarVis)
-    local ebNowFS = ebNow:CreateFontString(nil, "OVERLAY")
-    ebNowFS:SetFont(AT.FONT, 11, "")
-    ebNowFS:SetPoint("LEFT", 10, 0)
-    ebNowFS:SetPoint("RIGHT", -10, 0)
-    ebNowFS:SetJustifyH("LEFT")
-    ebNowFS:SetWordWrap(false)
-    ebNowFS:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    ebNow._sync = function()
-        local r = SelBar()
-        ebNowFS:SetText(r and r.barKind == "enchant" and Options.EnchantNowText(r) or "")
-    end
-    Options.BuildYield()
-    AT.RowDropdown(pg, win, "Add one on it now",
-        function() return 0 end,
-        function(v)
-            local r = SelBar()
-            if not (r and type(v) == "number" and v > 0) then return end
-            Options.AddEnchantID(r.driver, v)
-            Store.Dirty("style", r.id)
-            AT.LayoutPage(pg)
-        end,
-        function() return Options.EnchantPickItems(SelBar()) end,
-        enchBarVis)
-    local tplBarVis = function() return enchBarVis() and Options.HasEnchantTemplates() end
-    Options.EnchantTemplateGrid(pg, tplBarVis,
-        function() return Options.EnchantTemplatePick(SelBar()) end,
-        function(v) Options.SetEnchantTemplatePick(SelBar(), v) end,
-        false, function() local r = SelBar() return r and r.driver.hand end)
-    Options.BuildYield()
-    AT.RowButton(pg, "Use template", function()
-        if Options.ApplyEnchantTemplate(SelBar()) then
-            AT.LayoutPage(pg)
-            RefreshAll()
-        end
-    end, tplBarVis, 120)
+    Options.EnchantRows(pg, win, SelBar, enchBarVis,
+        "Enchant IDs this bar fills for, separated by commas or spaces. Empty: any weapon enchant. If two are on, the first listed shows.",
+        RefreshAll)
     -- A range bar: its preset of bands (or its own, edited on the Range tab), and
     -- the spell a Melee or Caster preset checks (Bars\AD_RangeBar.lua).
     do
@@ -18420,6 +18409,8 @@ function Options.Select(selType, id)
         return
     end
     if selType == "group" then
+        -- a jump lands on the icon's own editor, never its stack's page
+        ui.stackSel = nil
         if ui.grpMode ~= "ico" and ui.grpMode ~= "rem" then ui.grpMode = "grp" end
         local g = Store.Get(id)
         if g then ExpandedSet()[g.layoutId] = true end

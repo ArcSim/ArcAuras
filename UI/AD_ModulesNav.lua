@@ -21,6 +21,7 @@ NAV.LIST_TOP = 70   -- the module list's top, where Home sits on Layouts
 NAV.FOOT_H = 130    -- the ADDON foot: its caption and four rows
 NAV.PIN_H = 26      -- a PINNED shortcut row
 NAV.PIN_CAP = 18
+NAV.OPEN_GAP = 3    -- the open button to the pin, or to a PINNED row's edge
 NAV.ROW_H, NAV.CAP_H, NAV.ALL_H = 38, 26, 34
 
 function NAV.Mode()
@@ -175,6 +176,7 @@ function NAV.MakeRow(list, m)
     b.name:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 10, 1)
     b.name:SetJustifyH("LEFT")
     b.name:SetWordWrap(false)
+    if b.name.SetMaxLines then b.name:SetMaxLines(2) end
     b.name:SetText(Tr(m.name))
     b.tag = b:CreateFontString(nil, "OVERLAY")
     b.tag:SetFont(AT.FONT, 10, "")
@@ -185,6 +187,11 @@ function NAV.MakeRow(list, m)
     b.pin:SetPoint("RIGHT", -8, 0)
     MOD.WirePin(b.pin, m)
     b.pin:HookScript("OnLeave", function() NAV.Leave(b) end)
+    -- beside the pin's place, which stays its own while the pin hides: a hover never moves it
+    b.open = MOD.MakeOpen(b, 22)
+    b.open:SetPoint("RIGHT", -(8 + 22 + NAV.OPEN_GAP), 0)
+    MOD.WirePin(b.open, m)
+    b.open:HookScript("OnLeave", function() NAV.Leave(b) end)
     b:SetScript("OnClick", function()
         AT.CloseDropdown()
         Options.Select("modules", m.key)
@@ -228,7 +235,12 @@ function NAV.PaintRow(b)
     local pinOn = pinned or (used and b._hot == true)
     b.pin:SetShown(pinOn)
     if pinOn then MOD.PaintPin(b.pin) end
+    local opens = MOD.CanOpen(m)
+    b.open:SetShown(opens)
+    -- a name the two buttons leave too little room for takes a second line
+    b.name:SetWordWrap(opens)
     local w = (b:GetWidth() or 0) - 10 - 26 - 10 - ((used or pinned) and (22 + 8 + 6) or 8)
+        - (opens and (22 + NAV.OPEN_GAP) or 0)
     if w > 20 then
         b.name:SetWidth(w)
         b.tag:SetWidth(w)
@@ -325,6 +337,8 @@ function NAV.PinRow(i)
         AT.CloseDropdown()
         if s._key then Options.Select("modules", s._key) end
     end)
+    r.open = MOD.MakeOpen(r, 20)
+    r.open:SetPoint("RIGHT", -NAV.OPEN_GAP, 0)
     NAV.pinRows[i] = r
     return r
 end
@@ -349,6 +363,10 @@ function NAV.SyncFoot(mode)
         r._key = key
         r.icon:SetTexture(MOD.Icon(m))
         r.name:SetText(Tr(m.name))
+        MOD.WirePin(r.open, m)
+        local opens = MOD.CanOpen(m)
+        r.open:SetShown(opens)
+        r.name:SetPoint("RIGHT", opens and -(NAV.OPEN_GAP + 20 + 6) or -8, 0)
         local y = NAV.FOOT_H + (n - i) * NAV.PIN_H
         r:ClearAllPoints()
         r:SetPoint("BOTTOMLEFT", 6, y)
@@ -363,8 +381,13 @@ end
 
 -- The game's addon menu
 
--- Opens Arc Auras on the module, from the game's addon menu.
+-- From the game's addon menu: the module's own window, else Arc Auras on its page.
 function NAV.OpenModule(key)
+    local m = MOD.byKey[key]
+    if MOD.CanOpen(m) then
+        m.win.open()
+        return
+    end
     -- the window closes for combat and waits for it to end
     if Options.CombatBlocked and Options.CombatBlocked() then return end
     Options.Open()

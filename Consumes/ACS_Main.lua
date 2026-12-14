@@ -66,7 +66,7 @@ local OLD_NOTES = {
         .. "the potion cooldown. Nothing on 2 minute bosses."] = "mmana",
     ["+2.8% DPS on 4 minute bosses, two a pull (+0.4% beside two Major Mana on wipe nights); nothing on 2 minute ones. "
         .. "Demonic Rune counts too: farm it (free); one shared cooldown."] = "rune",
-    ["+1.9% DPS. Baked Salmon is the same and counts too."] = "food",
+    ["+1.9% DPS. Baked Salmon is the same and counts too. Well Fed stays through death."] = "food",
 }
 
 local function HasAlso(line, id)
@@ -226,14 +226,28 @@ local function Version9(l)
     if line then table.insert(l.lines, After(l, PURGING), line) end
 end
 
--- Version 11: Well Fed stays through death, so the Elemental food line no longer adds a meal for each death. A line
--- the player changed keeps its own rule.
-local function Version11(l)
+-- Version 12: Well Fed is lost on death after all, so the Elemental food line that version 11 kept through deaths
+-- takes a meal for each death again. Only a save that ran version 11 has such a line.
+local function Version12(l)
     if not (l.from or ""):find("^ele%-") then return end
     for _, line in ipairs(l.lines) do
-        if line.item == LOBSTER_STEW and line.rule == "time" and line.mins == 15 and line.death == true then
-            line.death = false
+        if line.item == LOBSTER_STEW and line.rule == "time" and line.mins == 15 and line.death == false then
+            line.death = true
         end
+    end
+end
+
+-- Version 13: a list keeps its template's lines as its base, so a later template change is offered as an update and
+-- a line the player changed is told apart. Every older list was brought up to version 12 above.
+local function Version13(l)
+    if l.from and not l.base then l.base = D.BASES12[l.from] end
+end
+
+-- Version 14: a fixed count for an item with charges counts its charges; before, it counted whole ones.
+local function Version14(l)
+    for _, line in ipairs(l.lines) do
+        local per = D.CHARGES[line.item]
+        if per and line.rule == "fixed" then line.n = (line.n or 0) * per end
     end
 end
 
@@ -251,7 +265,9 @@ local function PatchTemplates(db)
         if tv < 7 then Version7(l) end
         if tv < 8 then Version8(l) end
         if tv < 9 then Version9(l) end
-        if tv < 11 then Version11(l) end
+        if tv == 11 then Version12(l) end
+        if tv < 13 then Version13(l) end
+        if tv < 14 then Version14(l) end
         if l.from then
             for _, line in ipairs(l.lines) do
                 local key = OLD_NOTES[line.note or ""]
@@ -262,7 +278,59 @@ local function PatchTemplates(db)
     db.tv = D.TEMPLATE_VERSION
 end
 
+-- From the bundled copy to the standalone. Each has saved data of its own, so the copy leaves its data in a table the
+-- addon it ships in saves, and the standalone takes it the first time it starts: the account's once, and each
+-- character's own part the first time that character is met.
+local CARRY = "ArcAuras_ConsumesCarry"
+local BUNDLED = ADDON ~= "ConsumePlanner"
+-- what this session had to make: nothing of the player's is in it yet
+local newDB, newChar = false, false
+
+-- The live tables, not copies: the game writes them out as they are when the session ends.
+local function LeaveCarry()
+    local me = C.Me()
+    if not (BUNDLED and NS.db and me) then return end
+    local c = rawget(_G, CARRY)
+    if type(c) ~= "table" then
+        c = {}
+        _G[CARRY] = c
+    end
+    c.account = NS.db
+    if type(c.chars) ~= "table" then c.chars = {} end
+    c.chars[me] = NS.cdb
+end
+
+local function Copied(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = Copied(x) end
+    return t
+end
+
+local function TakeCarry()
+    local c = rawget(_G, CARRY)
+    if BUNDLED or type(c) ~= "table" then return false end
+    local took = false
+    if newDB and type(c.account) == "table" and type(c.account.lists) == "table" then
+        ConsumePlannerDB = Copied(c.account)
+        -- the copy starts in another look than the standalone: its pick stays with it
+        ConsumePlannerDB.theme = nil
+        ConsumePlannerDB.carried = true
+        newDB, took = false, true
+    end
+    local me = C.Me()
+    local mine = me and type(c.chars) == "table" and c.chars[me]
+    if newChar and type(mine) == "table" and type(ConsumePlannerDB) == "table" and ConsumePlannerDB.carried then
+        ConsumePlannerCharDB = Copied(mine)
+        newChar, took = false, true
+    end
+    return took
+end
+
 local function InitDB()
+    newDB = type(ConsumePlannerDB) ~= "table" or type(ConsumePlannerDB.lists) ~= "table"
+    newChar = type(ConsumePlannerCharDB) ~= "table" or next(ConsumePlannerCharDB) == nil
+    TakeCarry()
     ConsumePlannerDB = type(ConsumePlannerDB) == "table" and ConsumePlannerDB or {}
     ConsumePlannerCharDB = type(ConsumePlannerCharDB) == "table" and ConsumePlannerCharDB or {}
     local db, cdb = ConsumePlannerDB, ConsumePlannerCharDB
@@ -305,6 +373,7 @@ SlashCmdList.CONSUMEPLANNER = function() if NS.Toggle then NS.Toggle() end end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("PLAYER_LOGOUT")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("BANKFRAME_OPENED")
 ev:RegisterEvent("BANKFRAME_CLOSED")
@@ -327,7 +396,17 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         return
     end
     if not NS.cdb then return end
+    if event == "PLAYER_LOGOUT" then
+        LeaveCarry()
+        return
+    end
     if event == "PLAYER_ENTERING_WORLD" then
+        -- the other addon's saves can arrive after ours: until the world is entered, what was made here is still empty
+        if (newDB or newChar) and ConsumePlannerDB == NS.db and TakeCarry() then
+            InitDB()
+            NS.Changed("loaded")
+        end
+        newDB, newChar = false, false
         C.StartCharacter()
         return
     end

@@ -13,6 +13,60 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.3",
+        intro = "Blizzard Look for the Consume Planner and quicker modules.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Modules",
+                    desc = "Open a module's window right from the sidebar." },
+                { title = "Consume Planner",
+                    desc = "Blizzard Look: windows like the game's own." },
+                { title = "Consume Planner",
+                    desc = "Use buttons on your raid night items." },
+                { title = "Consume Planner",
+                    desc = "Pick which list updates to take." },
+                { title = "Consume Planner",
+                    desc = "Hide the ready-made lists." },
+                { title = "Reminders",
+                    desc = "Pick which weapon enchants to watch." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Modules",
+                    desc = "Commands show beside Open and on the minimap button." },
+                { title = "Consume Planner",
+                    desc = "Oils count by charges." },
+                { title = "Item Finds",
+                    desc = "New raids' loot with the boss that drops it." },
+                { title = "Item Finds",
+                    desc = "63 new items, Taldramir among them." },
+                { title = "Item Finds",
+                    desc = "New drop places for 60 items." },
+                { title = "Item Finds",
+                    desc = "Recipes show their current materials." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Consume Planner",
+                    desc = "Pasted lists import again." },
+                { title = "Consume Planner",
+                    desc = "Deleted ready-made lists stay gone." },
+                { title = "Consume Planner",
+                    desc = "Combat potions stay bright once packed." },
+                { title = "Consume Planner",
+                    desc = "Food counts as lost on death." },
+                { title = "Weapon enchants",
+                    desc = "Missing names the enchants you listed." },
+                { title = "Weapon enchants",
+                    desc = "Fishing poles no longer count as missing an imbue." },
+                { title = "Item Finds",
+                    desc = "New bows show their real stats." },
+                { title = "Item Finds",
+                    desc = "Potions and trinkets show their current effects." },
+                { title = "Item Finds",
+                    desc = "Logging in mid-fight keeps sharing on." },
+            } },
+        },
+    },
+    {
         version = "3.5.2",
         intro = "Smart Gear module, aura icon switch and fixes.",
         sections = {
@@ -2288,6 +2342,26 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.3",
+        intro = "Quicker modules and reminder enchants.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Modules",
+                    desc = "Open a module's window right from the sidebar." },
+                { title = "Reminders",
+                    desc = "Pick which weapon enchants to watch." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Modules",
+                    desc = "Commands show on the minimap button." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Weapon enchants",
+                    desc = "Missing names the enchants you listed." },
+            } },
+        },
+    },
     {
         version = "3.5.2",
         intro = "Smart Gear module, aura icon switch and fixes.",

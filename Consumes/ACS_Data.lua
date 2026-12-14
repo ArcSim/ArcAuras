@@ -21,8 +21,8 @@ D.ITEMS = {
     lmb = { name = "Lesser Mageblood Elixir", item = 250340, also = { 250341 }, rule = "time", mins = 30, death = true,
         price = 4189,
         note = "Mana: pays only past 2 minute fights (+0.4% DPS on 4 minute bosses). Greater Mageblood counts too." },
-    food = { name = "Lobster Stew", item = 13933, also = { 13935 }, rule = "time", mins = 15, death = false, price = 860,
-        note = "+1.9% DPS. Baked Salmon is the same and counts too. Well Fed stays through death." },
+    food = { name = "Lobster Stew", item = 13933, also = { 13935 }, rule = "time", mins = 15, death = true, price = 860,
+        note = "+1.9% DPS. Baked Salmon is the same and counts too." },
     woil = { name = "Wizard Oil", item = 20750, also = { 20749 }, rule = "time", mins = 30, death = false, price = 13895,
         note = "+1.6% DPS. Lesser Wizard Oil gives 0.5% less. Brilliant Wizard Oil counts too." },
     lwoil = { name = "Lesser Wizard Oil", item = 20746, also = { 20750, 20749 }, rule = "time", mins = 30,
@@ -142,8 +142,26 @@ D.GET = {
     [12662] = { get = "farm",
         how = "Drops from demons in Felwood, Azshara and the Blasted Lands. Binds when picked up." },
 }
+-- Items that go on several times before they are gone: how many charges a new one holds, for every such item.
+D.CHARGES = {}
+for n, ids in pairs({
+    [2] = { 224893, 227286 },
+    [3] = { 4546, 15723, 15778, 20387, 21267, 21325, 23379, 191272, 226856 },
+    [4] = { 12906 },
+    [5] = { 1187, 1262, 1402, 1851, 4376, 4386, 4388, 5880, 7667, 10831, 11582, 12300, 12323, 12815, 15875, 20397,
+        20398, 20399, 20409, 20410, 20411, 20413, 20414, 20744, 20745, 20746, 20747, 20748, 20749, 20750, 23163, 224806,
+        228980, 232611, 274918, 275633, 275688, 278194, 287979 },
+    [6] = { 279395 },
+    [8] = { 4403, 260802 },
+    [10] = { 1191, 3251, 4381, 15736, 15826, 18637, 21813, 21829, 21833 },
+    [20] = { 16991, 18149, 18150 },
+    [88] = { 21713 },
+}) do
+    for _, id in ipairs(ids) do D.CHARGES[id] = n end
+end
+
 -- saved template lists are brought up to this (ACS_Main)
-D.TEMPLATE_VERSION = 11
+D.TEMPLATE_VERSION = 14
 
 -- The lists for any class also show under each class they fit, after its own: a player looks under their class
 -- first. A list for any class not named here shows under Any alone.
@@ -161,5 +179,5 @@ D.PRICE_FROM = "last known price"
 D.FIRST_LIST = "Raid night"
 D.LASTS = { 15, 30, 60, 120 }
 D.DEFAULTS = { hrs = 3, pulls = 10, deaths = 6, tab = "Checklist" }
-D.LIMITS = { hrs = 12, pulls = 60, deaths = 40, mins = 1440, n = 99, lines = 60, lists = 50, name = 40, also = 10,
+D.LIMITS = { hrs = 12, pulls = 60, deaths = 40, mins = 1440, n = 9999, lines = 60, lists = 50, name = 40, also = 10,
     note = 200, cap = 99999999, each = 10 }

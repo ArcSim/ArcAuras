@@ -122,6 +122,29 @@ function DE.IDs(d)
     return out
 end
 
+-- The enchants a fishing pole takes, as Forever's game data allows them: lures,
+-- wizard and mana oils, warlock stones and a few special coatings. Imbues,
+-- poisons and sharpening stones do not go on one.
+DE.POLE_IDS = {}
+for _, id in ipairs({ 263, 264, 265, 266, 8773, 1803, 1823, 1824, 1825, 8059, 8060, 8061, 2623, 2624, 2625, 2626,
+    2627, 2628, 2629, 2684, 2685, 7602, 7644, 7650 }) do DE.POLE_IDS[id] = true end
+local POLE = 20   -- the fishing pole's weapon subclass
+
+-- The weapon in an icon's hand when it can take an enchant the icon tracks,
+-- else nil: a fishing pole is no weapon to a listed imbue or poison.
+function DE.WeaponFor(d)
+    local id = DE.WeaponIn(d and d.hand)
+    if not id or not (C_Item and C_Item.GetItemInfoInstant) then return id end
+    local sub = select(7, C_Item.GetItemInfoInstant(id))
+    if not Plain(sub) or sub ~= POLE then return id end
+    local ids = DE.IDs(d)
+    if #ids == 0 then return id end
+    for _, v in ipairs(ids) do
+        if DE.POLE_IDS[v] then return id end
+    end
+    return nil
+end
+
 -- Templates: every rank of the shaman's weapon imbues, and of the two totems
 -- that put an enchant on a group member's weapon, as Forever's game data
 -- numbers them. An addon cannot list a spell's enchants in game (it only sees
@@ -268,8 +291,8 @@ function DE.Feed(a)
     end
     DE.GlowWait(a, on and e.left or nil)
     f.icon:SetTexture(Factory.GetTexture(rec))
-    -- no weapon in the hand: the icon's No weapon state
-    local bare = DE.WeaponIn(rec.driver and rec.driver.hand) == nil
+    -- nothing in the hand that could take it: the icon's No weapon state
+    local bare = not on and DE.WeaponFor(rec.driver) == nil
     -- a sound on a real change only, never on the first read; the weapon
     -- leaving the hand is not the enchant running out
     local D = NS.DriverCooldown

@@ -128,7 +128,7 @@ local function Glow(f, rec, g)
         speed = V("GlowSpeed", 0.25), lines = V("GlowLines", 8), thickness = V("GlowThickness", 2),
         particles = V("GlowParticles", 4), scale = V("GlowScale", 1),
         xo = V("GlowXOffset", 0), yo = V("GlowYOffset", 0),
-        level = V("GlowLevel", 7) + F.Rise(rec), strata = V("GlowStrata", "inherit"),
+        level = V("GlowLevel", 7) + F.Rise(rec), strata = NS.Stacks and NS.Stacks.Strata(rec, V("GlowStrata", "inherit")) or V("GlowStrata", "inherit"),
         length = V("GlowLength", 0), mx = V("GlowMoveX", 0), my = V("GlowMoveY", 0),
     }
     local gtype = F.DrawnGlowStyle(V("GlowType", "button"), rec)

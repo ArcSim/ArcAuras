@@ -526,6 +526,14 @@ function ET.TimerDetail(r)
     end
     return nil
 end
+-- an enchant icon kept to the enchants it lists, a totem icon to one totem
+function ET.ListedEnchants(r)
+    local E = NS.DriverEnchant
+    return r ~= nil and r.kind == "enchant" and E ~= nil and #E.IDs(r.driver) > 0
+end
+function ET.OneTotem(r)
+    return r ~= nil and r.kind == "totem" and type(r.driver) == "table" and r.driver.spellID ~= nil
+end
 function ET.ActiveWords(r)
     local w = ET.SHOW_WHILE_WORDS[ET.ShowWhile(r)]
     if w then return w[1], w[2] end
@@ -682,6 +690,7 @@ ET.STATES = {
           grey = READY.grey, tint = READY.tint,
           fx = { glow = { "states.readyGlow" }, sound = { "alerts.readySoundEnabled" } } },
         { key = "missing", label = "Missing", when = "while no totem is out", alpha = COOLDOWN.alpha,
+          whenFn = function(r) return ET.OneTotem(r) and "while that totem is not out" or nil end,
           grey = COOLDOWN.grey, tint = COOLDOWN.tint,
           fx = { glow = { "states.cooldownGlow" }, sound = { "alerts.cooldownSoundEnabled" } } },
         -- a totem by spell or a slot icon: out, but its buff not on you
@@ -697,10 +706,12 @@ ET.STATES = {
           grey = READY.grey, tint = READY.tint,
           fx = { glow = { "states.readyGlow" }, sound = { "alerts.readySoundEnabled" } } },
         { key = "missing", label = "Missing", when = "while the weapon has none", alpha = COOLDOWN.alpha,
+          whenFn = function(r) return ET.ListedEnchants(r) and "while none of its listed enchants is on the weapon" or nil end,
           grey = COOLDOWN.grey, tint = COOLDOWN.tint,
           fx = { glow = { "states.cooldownGlow" }, sound = { "alerts.cooldownSoundEnabled" } } },
         -- a two-hander's off hand, a shield, bare hands
         { key = "noweapon", label = "No weapon", when = "while this hand holds no weapon",
+          whenFn = function(r) return ET.ListedEnchants(r) and "while this hand holds nothing that can take them" or nil end,
           alpha = { S, "noWeaponAlpha" }, alphaTip = "0 hides it while the hand has no weapon to enchant.",
           grey = { S, "noWeaponDesaturate" }, tint = { S, "noWeaponTintColor", on = "noWeaponTintEnabled" },
           fx = { glow = { "states.noWeaponGlow" }, sound = { "alerts.noWeaponSoundEnabled" } } },

@@ -14,11 +14,11 @@ S.NAME = "Buy Consumes"
 local TU = {}
 NS.TableUI = TU
 
--- The standalone wears a look file's tokens (NS.Look: the game window, or Parchment); a bundled copy keeps the theme's
--- look. Words on our pages by role come from the tokens, which read on that look's page; a look's palette may give
--- the theme's own roles one colour. The game's tooltip stays dark, so its lines keep the theme's own colours.
--- Read once the look is settled: the player's own pick (the Arc look or the game window) is known only after the
--- addon's saves load, and NS.OnLook runs this again then.
+-- A look file's tokens (NS.Look) dress our pages; with none set they wear the theme's own look. Words on our pages by
+-- role come from the tokens, which read on that look's page; a look's palette may give the theme's own roles one
+-- colour. The game's tooltip stays dark, so its lines keep the theme's own colours. Read once the look is settled:
+-- the player's own pick (the Arc look or the game window) is known only after the addon's saves load, and NS.OnLook
+-- runs this again then.
 local Look = NS.Look or {}
 local CLASSIC = AT.PALETTES and AT.PALETTES.classic and AT.PALETTES.classic.col
 local function Classic(k) return (CLASSIC and CLASSIC[k] and AT.RGB(CLASSIC[k])) or COL[k] end

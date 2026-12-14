@@ -9,8 +9,8 @@ local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local T = {}
 NS.Tracker = T
 
--- The standalone may wear a look of its own (a look file after the theme sets NS.Look); a copy bundled under another
--- folder keeps the theme's. The box reads the look's tokens only, never its name: Look.box dresses it, and a token left
+-- A look file after the theme may set a look of its own (NS.Look); without one, or with the Arc look picked, the theme's
+-- own stands. The box reads the look's tokens only, never its name: Look.box dresses it, and a token left
 -- nil is a piece not drawn (no header band, no rules). Every colour below is chosen here, once the look is settled: the
 -- player's own pick is known only after the saves load, and may take the look back to the theme's.
 local Look = NS.Look or {}
@@ -69,10 +69,13 @@ end
 
 -- Lengths in box units; every one becomes whole physical pixels at the box's own scale.
 local L = {
-    minW = 170, maxW = 360,
+    -- the widest a box gets: 360, and the room of the cog beside the X (its width and its gap), so a title fits as before
+    minW = 170, maxW = 383,
     hdrH = 20, rowH = 16, rowGap = 2,
     pad = 5, gap = 4, edge = 2,
     icon = 14, check = 12, chev = 16,
+    -- the Use button at a line's end: its width, its art's end caps, the room above and below it
+    useW = 35, useCap = 8, useIn = 1,
     maxRows = 14,
     -- first spots, in UI units: the Raid night box this far from the right edge, Stock this far left of it
     edgeGap = 30, spotGap = 12,
@@ -354,16 +357,24 @@ local function RowState(X, r)
     return min(r.bags, r.need), r.inBags and st ~= "off", r.inBags, false, st, left
 end
 
--- the buff column's words: On, the minutes left once short, Off; blank while it cannot be told
+-- Whether a done row fades. Raid night, Dimmed: only while its buff is on you, so a packed potion, which has no buff to
+-- wait for, stays bright. Hidden, a done row is on its way off the box and fades until it can leave.
+local function Fades(X, done, st)
+    return done and (X.kind == "stock" or Opt(X, "done") == "hide" or st == "on")
+end
+
+-- the buff column's words: On, the minutes left once short, No buff; blank while it cannot be told. "No buff" and not
+-- "Missing": the count beside it can say the bags hold it all.
 T.SHORT = 300
+T.NO_BUFF = "No buff"
 local function BuffText(st, left)
     if st == "on" and left and left <= T.SHORT then return ("%dm"):format(ceil(left / 60)), INK.ink end
     if st == "on" then return "On", INK.on end
-    if st == "off" then return "Off", INK.off end
+    if st == "off" then return T.NO_BUFF, INK.off end
     return "", INK.dim
 end
 
--- on an icon only the minutes once short: Off is its red edge, On with time to spare needs no word
+-- on an icon only the minutes once short: no buff is its red edge, On with time to spare needs no word
 local function IconBuff(st, left)
     if st == "on" and left and left <= T.SHORT then return ("%dm"):format(ceil(left / 60)), INK.ink end
     return "", INK.dim
@@ -410,9 +421,10 @@ end
 
 local function CountLine(X, r)
     local C = NS.Core
-    if X.kind ~= "stock" then return ("%d in bags of %d: %s"):format(r.bags, r.need, C.ToDo(r)) end
-    if r.bank == nil then return ("%d in bags of %d, the bank not counted yet"):format(r.bags, r.need) end
-    return ("%d in bags and %d in the bank of %d: %s"):format(r.bags, r.bank, r.need, C.ToDo(r))
+    local bags = C.CountText(r.line, r.bags)
+    if X.kind ~= "stock" then return ("%s in bags of %d: %s"):format(bags, r.need, C.ToDo(r)) end
+    if r.bank == nil then return ("%s in bags of %d, the bank not counted yet"):format(bags, r.need) end
+    return ("%s in bags and %d in the bank of %d: %s"):format(bags, r.bank, r.need, C.ToDo(r))
 end
 
 local function BuffLine(X, r)
@@ -428,7 +440,7 @@ local function UseHint(b)
     local u = b.use
     local hint
     if not u._item then
-        hint = ("None in your bags: click to open the %s tab."):format(b.X.tab)
+        hint = "None in your bags."
     elseif IsWeaponItem(u._item) then
         hint = "Click: on your main hand. Right-click: your off hand."
     else
@@ -442,9 +454,14 @@ end
 -- the row's own tooltip, from the row or from its item button on top of it
 local function RowEnter(self)
     local b = self.row or self
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     local r = b.r
-    if b.kind == "item" and r then
+    local item = b.kind == "item" and r
+    local note = b.kind == "empty" and b.noLines
+    local drag = b.X.cells and not (b.use and b.use:GetParent() == b) and not Opt(b.X, "lock")
+    -- a heading, the more note or nothing needed: nothing to say, no tooltip
+    if not (item or note or drag) then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if item then
         GameTooltip:SetItemByID(r.line.item)
         GameTooltip:AddLine(CountLine(b.X, r), 1, 1, 1)
         local bl = BuffLine(b.X, r)
@@ -454,15 +471,11 @@ local function RowEnter(self)
         elseif NS.Core.ahOpen then
             GameTooltip:AddLine("Click to search the auction house.", 0.75, 0.82, 0.92)
         end
-    elseif b.kind == "empty" and b.noLines then
-        GameTooltip:AddLine("Click to add items to this list.", 1, 1, 1)
-    else
-        GameTooltip:AddLine(("Click to open the %s tab."):format(b.X.tab), 1, 1, 1)
+    elseif note then
+        GameTooltip:AddLine("The cog opens the window, where you add items to this list.", 1, 1, 1)
     end
     -- the Icons layout has no title strip: its icons move it
-    if b.X.cells and not (b.use and b.use:GetParent() == b) and not Opt(b.X, "lock") then
-        GameTooltip:AddLine("Drag to move.", 0.75, 0.82, 0.92)
-    end
+    if drag then GameTooltip:AddLine("Drag to move.", 0.75, 0.82, 0.92) end
     GameTooltip:Show()
 end
 
@@ -503,17 +516,13 @@ end
 
 local function CellDragStop(self) EndDrag((self.row or self).X) end
 
--- After the game's own click on an item button: shift-clicks (which use nothing) search the auction house or open
--- the tab, and a click with nothing to use opens the tab. Both halves of a click arrive; the down half is ignored.
+-- After the game's own click on an item button: a shift-click (which uses nothing) searches the auction house while
+-- it is open. Nothing on a line opens the window: the cog does. Both halves of a click arrive; the down one is ignored.
 local function UsePostClick(self, _, down)
     if down then return end
     local b = self.row
     if JustDragged(b.X) then return end
-    if IsShiftKeyDown() then
-        if NS.Core.ahOpen and b.r then NS.Core.SearchOne(b.r.line) else Open(b.X.tab) end
-    elseif not self._item then
-        Open(b.X.tab)
-    end
+    if IsShiftKeyDown() and NS.Core.ahOpen and b.r then NS.Core.SearchOne(b.r.line) end
 end
 
 -- the item a row's button uses, and the weapon slots for an oil; nothing in the bags: the button does nothing
@@ -558,30 +567,29 @@ local function UseButton(b)
     u:SetScript("OnDragStop", CellDragStop)
     u:HookScript("OnEnter", RowEnter)
     u:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    -- the line's Use answers the mouse for it
+    u:HookScript("OnEnter", function() T.UseMouse(b, true) end)
+    u:HookScript("OnLeave", function() T.UseMouse(b, false) end)
+    u:HookScript("OnMouseDown", function() T.UseMouse(b, true, true) end)
+    u:HookScript("OnMouseUp", function() T.UseMouse(b, true) end)
+    u:HookScript("OnHide", function() T.UseMouse(b, false) end)
     b.use = u
     return u
 end
 
--- A row that should use its item but holds no button for it, whatever left it so: the box is set up again as the
--- mouse comes onto the row (in a fight the layout itself waits), so the click that follows uses the item.
+-- A line that should use its item and still gets the mouse itself: its button did not take it, whatever left it so
+-- (none, parked, hidden, no place on screen). The box is set up again as the mouse comes on (in a fight the layout
+-- waits), so the click that follows uses the item.
 local function RowEnterRepair(self)
     local X = self.X
-    if WantsUse(X) and self.kind == "item" and self.r
-        and not (self.use and self.use:GetParent() == self and self.use:IsShown()) then
-        T.Layout(X)
-    end
+    if WantsUse(X) and self.kind == "item" and self.r then T.Layout(X) end
     RowEnter(self)
 end
 
+-- a click on a line: an auction house search while the auction house is open, nothing else (the cog opens the window)
 local function RowClick(self)
     if JustDragged(self.X) then return end
-    if self.kind == "item" and self.r and NS.Core.ahOpen then
-        NS.Core.SearchOne(self.r.line)
-    elseif self.kind == "empty" and self.noLines then
-        Open("Lists")
-    else
-        Open(self.X.tab)
-    end
+    if self.kind == "item" and self.r and NS.Core.ahOpen then NS.Core.SearchOne(self.r.line) end
 end
 
 local function NewRow(X)
@@ -630,14 +638,14 @@ local function NewRow(X)
 end
 
 local function HeaderTip(X)
-    local s = ("Click to open the %s tab."):format(X.tab)
-    if not Opt(X, "lock") then s = s .. " Drag to move." end
-    if X.kind == "stock" and not NS.Core.BankAt() then s = s .. " Open your bank once to count it." end
+    local s = {}
+    if not Opt(X, "lock") then s[#s + 1] = "Drag to move." end
+    if X.kind == "stock" and not NS.Core.BankAt() then s[#s + 1] = "Open your bank once to count it." end
     if X.kind == "night" and NS.Buffs then
         local b = NS.Buffs.Summary(NS.Core.Active())
-        if b.total > 0 then s = s .. (" On you: %d of %d."):format(b.on, b.total) end
+        if b.total > 0 then s[#s + 1] = ("On you: %d of %d."):format(b.on, b.total) end
     end
-    return s
+    return table.concat(s, " ")
 end
 
 -- The X: the box goes until its show-when conditions next turn on, a Track pick, or Show on the Tracker tab. A box
@@ -661,6 +669,20 @@ end
 
 local function CloseLeave(x)
     x:Paint(DRESSED and INK.headInk or COL.chev)
+    GameTooltip:Hide()
+end
+
+-- the cog's glyph: the game's white settings cog, else its grey gear (both take the X's ink)
+local COG_ATLAS, COG_FILE = "GM-icon-settings", "Interface\\WorldMap\\GEAR_64GREY"
+local function CogEnter(cog)
+    cog:Paint(INK.headHot)
+    GameTooltip:SetOwner(cog, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(("Options: opens the %s tab."):format(cog.X.tab), 1, 1, 1)
+    GameTooltip:Show()
+end
+
+local function CogLeave(cog)
+    cog:Paint(DRESSED and INK.headInk or COL.chev)
     GameTooltip:Hide()
 end
 
@@ -737,10 +759,6 @@ local function Build(X)
     header.count:SetJustifyH("RIGHT")
     header.check = NewCheck(header)
     if DRESSED then header.check:SetVertexColor(INK.headInk[1], INK.headInk[2], INK.headInk[3], 1) end
-    header:SetScript("OnClick", function()
-        if JustDragged(X) then return end
-        Open(X.tab)
-    end)
     header:SetScript("OnDragStart", function(_, button) BeginDrag(X, button) end)
     header:SetScript("OnDragStop", function() EndDrag(X) end)
     AT.Tooltip(header, function() return header.name:GetText() or "" end, function() return HeaderTip(X) end)
@@ -782,6 +800,25 @@ local function Build(X)
     x:SetScript("OnLeave", CloseLeave)
     X.close = x
 
+    -- the cog: the one way from a box into the window, on the box's tab. It only opens a window, so it works in a
+    -- fight too, and the layout that places it waits like the X.
+    local cog = CreateFrame("Button", nil, box)
+    cog.X = X
+    cog:RegisterForClicks("LeftButtonUp")
+    cog.art = cog:CreateTexture(nil, "OVERLAY")
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(COG_ATLAS) then
+        cog.art:SetAtlas(COG_ATLAS)
+    else
+        cog.art:SetTexture(COG_FILE)
+        cog.art:SetDesaturated(true)
+    end
+    function cog:Paint(c) self.art:SetVertexColor(c[1], c[2], c[3], 1) end
+    cog:Paint(DRESSED and INK.headInk or COL.chev)
+    cog:SetScript("OnClick", function() Open(X.tab) end)
+    cog:SetScript("OnEnter", CogEnter)
+    cog:SetScript("OnLeave", CogLeave)
+    X.cog = cog
+
     X.rowsHost = CreateFrame("Frame", nil, box)
     -- one measuring string per size, its font set once: a font set just before a measure can read 0
     X.measure[10], X.measure[11], X.measure[12] = NewText(box, 10), NewText(box, 11), NewText(box, 12)
@@ -804,7 +841,9 @@ local function SyncUse(X, n)
     for i, b in ipairs(X.rows) do
         if want and i <= n and b.kind == "item" and b.r then
             local u = UseButton(b)
-            if u:GetParent() ~= b then
+            -- on its line and covering it: a new button has its parent but no place yet, and a frame with no place has
+            -- no size, so the line under it would take the click
+            if u:GetParent() ~= b or u:GetNumPoints() == 0 then
                 u:SetParent(b)
                 u:ClearAllPoints()
                 u:SetAllPoints(b)
@@ -845,6 +884,100 @@ local function SyncUse(X, n)
         c:ClearAllPoints()
         c:SetParent(X.park)
     end
+end
+
+-- The Use button at a line's end. It shows that a line can be pressed. Paint only: the game's item button lies over
+-- the whole line and takes the click, so this one may come, go and change in a fight, when the game's cannot.
+local function NewUseArt(b)
+    local a = CreateFrame("Frame", nil, b)
+    a:EnableMouse(false)
+    -- a finished line fades, its button does not
+    a:SetIgnoreParentAlpha(true)
+    if Look.Slices then
+        a.up = Look.Slices(a, "BACKGROUND", Look.redArt .. "Up")
+        a.lit = Look.Slices(a, "ARTWORK", Look.redArt .. "Highlight", "ADD")
+    end
+    a.fill = a:CreateTexture(nil, "BACKGROUND")
+    a.fill:SetTexture(AT.WHITE)
+    a.fill:SetAllPoints()
+    a.edges = {}
+    for i = 1, 4 do
+        a.edges[i] = a:CreateTexture(nil, "BORDER")
+        a.edges[i]:SetTexture(AT.WHITE)
+    end
+    a.fs = NewText(a, 10)
+    a.fs:SetJustifyH("CENTER")
+    a.fs:SetText("Use")
+    a:Hide()
+    b.useArt = a
+    return a
+end
+
+-- where it stands: the line's end, whole pixels
+local function PlaceUse(b, w, f, px)
+    local a = b.useArt or NewUseArt(b)
+    local inset, pad, h = P(L.useIn, f), P(L.pad, f), P(L.rowH, f)
+    a:ClearAllPoints()
+    a:SetPoint("TOPRIGHT", b, "TOPRIGHT", -pad * px, -inset * px)
+    a:SetSize(w * px, (h - 2 * inset) * px)
+    local t, bt, l, r = a.edges[1], a.edges[2], a.edges[3], a.edges[4]
+    for _, e in ipairs(a.edges) do e:ClearAllPoints() end
+    t:SetPoint("TOPLEFT") t:SetPoint("TOPRIGHT") t:SetHeight(px)
+    bt:SetPoint("BOTTOMLEFT") bt:SetPoint("BOTTOMRIGHT") bt:SetHeight(px)
+    l:SetPoint("TOPLEFT", 0, -px) l:SetPoint("BOTTOMLEFT", 0, px) l:SetWidth(px)
+    r:SetPoint("TOPRIGHT", 0, -px) r:SetPoint("BOTTOMRIGHT", 0, px) r:SetWidth(px)
+    for _, set in ipairs({ a.up, a.lit }) do
+        set[1]:SetWidth(P(L.useCap, f) * px)
+        set[3]:SetWidth(P(L.useCap, f) * px)
+    end
+    a.px = px
+    Shade(a.fs, px)
+end
+
+local function Show3(set, on)
+    for _, t in ipairs(set or {}) do t:SetShown(on) end
+end
+
+-- On a line whose click would use something right now: the game's button is on it, set to an item the bags still
+-- hold. Quiet while that item's buff is on you.
+local function PaintUse(b)
+    local a, u = b.useArt, b.use
+    if not a then return end
+    local on = u ~= nil and u:GetParent() == b and b.kind == "item" and b._mode == "list" and b.r ~= nil
+        and u._item ~= nil and Count(u._item) > 0
+    a:SetShown(on)
+    if not on then return end
+    local quiet, hot = BuffOf(b.X, b.r.line) == "on", a.hot == true
+    a.quiet = quiet
+    local red = a.up ~= nil and not quiet
+    Show3(a.up, red)
+    Show3(a.lit, red and hot)
+    if red then
+        for _, t in ipairs(a.up) do t:SetTexture(Look.redArt .. (a.down and "Down" or "Up")) end
+    end
+    -- in a look with red buttons the quiet one lights in the title's gold, as that look's other quiet buttons do
+    local gold = a.up ~= nil
+    local fill = gold and INK.headInk or (hot and COL.btnHover or COL.btn)
+    local edge = (hot and not gold) and COL.arc or COL.steel
+    local ink = red and Look.btnInk or ((quiet and not hot) and INK.dim or INK.ink)
+    a.fill:SetShown(not red and (hot or not quiet))
+    a.fill:SetVertexColor(fill[1], fill[2], fill[3], gold and 0.16 or 1)
+    for _, e in ipairs(a.edges) do
+        e:SetShown(not red)
+        e:SetVertexColor(edge[1], edge[2], edge[3], 1)
+    end
+    a.fs:SetTextColor(ink[1], ink[2], ink[3])
+    local drop = a.down and -(a.px or 0) or 0
+    a.fs:ClearAllPoints()
+    a.fs:SetPoint("TOPLEFT", a, "TOPLEFT", 0, drop)
+    a.fs:SetPoint("BOTTOMRIGHT", a, "BOTTOMRIGHT", 0, drop)
+end
+
+function T.UseMouse(b, hot, down)
+    local a = b.useArt
+    if not a then return end
+    a.hot, a.down = hot or nil, down or nil
+    PaintUse(b)
 end
 
 -- ── layout ──────────────────────────────────────────────────────────────────
@@ -908,7 +1041,7 @@ local function Plan(X)
     if #all == 0 or #lines == 0 then
         local noLines = not (list and #list.lines > 0)
         local t = C.Tag and C.Tag(TagShown())
-        local text = noLines and "Empty list: click to add items" or "Nothing needed for this night"
+        local text = noLines and "Empty list: add items with the cog" or "Nothing needed for this night"
         if #all > 0 and t then text = ("No %s lines on this list"):format(t.name) end
         shown[1] = { kind = "empty", noLines = noLines, text = text }
         return list, all, sum, shown, lines
@@ -971,7 +1104,7 @@ local function PaintRow(X, b, r, fade)
     if DRESSED and b._mode == "icons" then c = INK.overArt end
     b.count:SetTextColor(c[1], c[2], c[3])
     b.check:SetShown(checked)
-    b:SetAlpha((rowDone and fade) and (INK.done or DIM) or 1)
+    b:SetAlpha((fade and Fades(X, rowDone, st)) and (INK.done or DIM) or 1)
     if st == "on" and left then
         return left > T.SHORT and (left - T.SHORT) or (left - (ceil(left / 60) - 1) * 60)
     end
@@ -1017,6 +1150,7 @@ local function Soft(X)
             b.r = by[b.r.line] or b.r
             local due = PaintRow(X, b, b.r, true)
             if due and (not soon or due < soon) then soon = due end
+            PaintUse(b)
         elseif b:IsShown() and b.kind == "head" and heads[b.tag] then
             local h = heads[b.tag]
             b.hcount:SetText(("%d/%d"):format(h.got, h.total))
@@ -1128,7 +1262,7 @@ function T.Layout(X)
     if X.kind == "night" then
         for _, r in ipairs(all) do
             if IsBuff(r.line) then
-                for _, w in ipairs({ "88m", "Off", "On" }) do bw = max(bw, ceil(Measure(X, w, 11) * f)) end
+                for _, w in ipairs({ "88m", T.NO_BUFF, "On" }) do bw = max(bw, ceil(Measure(X, w, 11) * f)) end
                 break
             end
         end
@@ -1151,8 +1285,13 @@ function T.Layout(X)
     end
     -- the X's room at the title strip's right end, always there, so nothing shifts and the name keeps its room; one
     -- column of rows keeps it too, so their counts and checks stand under the strip's
-    local xw = Cb + gap
+    -- the cog stands left of the X, as far from it as the X from its other neighbour (G2), and takes room the same way
+    local G2 = pad + gap - edge
+    local xw = Cb + gap + Cb + G2
     local cx = (not icons and maxCols <= 1) and xw or 0
+    -- the Use buttons stand in that room; several columns have none, so they make their own
+    local uw = (WantsUse(X) and not icons) and max(P(L.useW, f), ceil(Measure(X, "Use", 10) * f) + 2 * pad) or 0
+    if uw > 0 then cx = max(cx, uw + gap) end
     local right = pad + cx + K + gap + cw + gap
     local hRight = pad + xw + K + gap + cw + gap
     local rowRight = right + (bw > 0 and (bw + gap) or 0)
@@ -1269,9 +1408,26 @@ function T.Layout(X)
     end
     close:SetSize(Cb * px, Cb * px)
     close:Show()
+    -- the cog: left of the X on the strip; in the Icons look (no strip) under the X, beside the squares
+    local cog = X.cog
+    cog:ClearAllPoints()
+    if icons then
+        cog:SetPoint("TOPLEFT", box, "TOPLEFT", (W + SG) * px, -(Cb + SG) * px)
+    else
+        cog:SetPoint("TOPRIGHT", box, "TOPRIGHT", -(B + edge + Cb + G2) * px, -(B + floor((Hh - Cb) / 2)) * px)
+    end
+    cog:SetSize(Cb * px, Cb * px)
+    -- the gear fills about half of its picture, so the picture overhangs the button evenly on every side: the strip's
+    -- height (a pixel short when the two differ by an odd count), the gear a little taller than the X
+    local over = floor((Hh - Cb) / 2)
+    cog.art:ClearAllPoints()
+    cog.art:SetPoint("TOPLEFT", cog, "TOPLEFT", -over * px, over * px)
+    cog.art:SetSize((Cb + 2 * over) * px, (Cb + 2 * over) * px)
+    cog:Show()
     -- above the title strip (a button across the whole strip) and the rim, never level with them: the client picks
     -- either of two frames on one level, so the X would lose clicks to the strip; the secure closer above the X
     close:SetFrameLevel((X.rim or header):GetFrameLevel() + 2)
+    cog:SetFrameLevel(close:GetFrameLevel())
     if X.sclose and X.sclose:GetParent() == box then X.sclose:SetFrameLevel(close:GetFrameLevel() + 2) end
     PaintHeader(X, list, sum)
 
@@ -1403,6 +1559,11 @@ function T.Layout(X)
     end
     for i = n + 1, #rows do rows[i]:Hide() end
     SyncUse(X, n)
+    for i = 1, n do
+        local b = rows[i]
+        if uw > 0 and b.use and b.kind == "item" then PlaceUse(b, uw, f, px) end
+        PaintUse(b)
+    end
     Tick(X, soon)
 
     if not geo.guessed then
@@ -1455,9 +1616,7 @@ local function IconEnter(self)
         end
         GameTooltip:AddLine(NeedLine(X, n), 1, 1, 1)
     end
-    local hint = ("Click to open the %s tab."):format(X.tab)
-    if not Opt(X, "lock") then hint = hint .. " Drag to move." end
-    GameTooltip:AddLine(hint, 0.75, 0.82, 0.92)
+    if not Opt(X, "lock") then GameTooltip:AddLine("Drag to move.", 0.75, 0.82, 0.92) end
     GameTooltip:Show()
 end
 
@@ -1478,10 +1637,6 @@ local function BuildIcon(X)
     q.count:SetJustifyH("RIGHT")
     q.count:SetJustifyV("BOTTOM")
     q.count:SetTextColor(INK.overArt[1], INK.overArt[2], INK.overArt[3])
-    q:SetScript("OnClick", function()
-        if X.dragging or X.dragEnd == GetTime() then return end
-        Open(X.tab)
-    end)
     q:SetScript("OnDragStart", function(_, button)
         if Opt(X, "lock") then return end
         X.dragging = true
@@ -1787,11 +1942,12 @@ local LOOK_TIP = "Icon when needed: one small icon, only while something needs d
     .. "is well."
 local LAYOUT_TIP = "Icons only: each item's picture with its count and check on it, no names and no title strip."
 local PER_TIP = "How many go in a line before the next line starts."
-local USE_TIP = "A click on a line uses it (an oil: main hand, right-click off hand). In a fight the box holds still "
-    .. "until it ends."
+local USE_TIP = "Use on each item you carry; a click anywhere on the line works (oils: right-click for the off hand). "
+    .. "In a fight the box holds still."
 local TIPS = {
     night = { show = "A small box on screen: are the night's items in your bags. Shows while every condition on the "
-        .. "right holds.", done = "Items your bags already cover for the night: faded, or off the box." },
+        .. "right holds.", done = "Dimmed: a packed line fades while its buff is on you. Hidden: what your bags cover leaves the "
+        .. "box, unless its buff is off." },
     stock = { show = "A small box on screen: do your bags and bank hold the night's items. Shows while every "
         .. "condition on the right holds.", done = "Items your bags and bank already cover for the night: faded, or "
         .. "off the box." },

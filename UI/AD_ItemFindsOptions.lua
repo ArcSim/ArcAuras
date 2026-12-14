@@ -25,8 +25,9 @@ local function Build(pg, m)
     MOD.Stamp(row, m, "full", "bool", Sharing)
     AT.RowDesc(pg, "Takes effect after a reload.", 20,
         function() local f = IF() return Sharing() and f.FullNeedsReload() end)
-    AT.RowButton(pg, "Open", function() local f = IF() if f then f.Open() end end,
+    row = AT.RowButton(pg, "Open", function() local f = IF() if f then f.Open() end end,
         function() local f = IF() return Sharing() and f.FullLoaded() end, 92, "The Item Finder window")
+    MOD.OpenWords(row, m)
     AT.RowDesc(pg, "See every find and where it drops at forever-item-finder.pages.dev.", 20, Avail)
     local f = IF()
     if f then
@@ -43,6 +44,8 @@ spec = {
     name = "Item Finds",
     desc = "Share the new Forever items you find with other players, and see everyone's on the finder website.",
     foreverOnly = true,
+    win = { slash = "FOREVERITEMFINDER", open = function() IF().Open() end,
+        ready = function() local f = IF() return f ~= nil and f.FullLoaded() end },
     -- a magnifying glass over a find
     glyph = {
         { 3, 3, 10, 2, "arc" }, { 3, 11, 10, 2, "arc" }, { 3, 3, 2, 10, "arc" }, { 11, 3, 2, 10, "arc" },

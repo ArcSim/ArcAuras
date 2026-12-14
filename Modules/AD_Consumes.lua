@@ -89,6 +89,12 @@ function M.OpenWindow()
     if f then f("") end
 end
 
+-- The loaded copy's look switch { IsOn, SetOn, NeedsReload }, or nil. The pick lives in the copy's own saved data.
+function M.Look()
+    local l = M.Running() and rawget(_G, M.SUB .. "Look")
+    return type(l) == "table" and l or nil
+end
+
 -- The words players type for it, from the loaded copy.
 function M.SlashWord()
     local w = _G["SLASH_" .. M.SLASH .. "1"]

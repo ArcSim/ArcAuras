@@ -25,17 +25,10 @@ local function Slots(bag)
     return C_Container.GetContainerNumSlots(bag) or 0
 end
 
--- every ID that counts for a line, its own item first
-local function Ids(line)
-    local t = { line.item }
-    for _, a in ipairs(line.also or {}) do t[#t + 1] = a end
-    return t
-end
-
 local function ListIds(list)
     local set = {}
     for _, line in ipairs(list and list.lines or {}) do
-        for _, id in ipairs(Ids(line)) do set[id] = true end
+        for _, id in ipairs(C.Ids(line)) do set[id] = true end
     end
     return set
 end
@@ -52,7 +45,7 @@ local function Held(bags, ids)
     return n
 end
 
--- what each row of the night is short in the bags, and the bank stack to take it from
+-- what each row of the night is short in the bags (charges, for an item that has them)
 local function Wants(list)
     local out = {}
     for _, r in ipairs(C.Rows(list)) do
@@ -64,12 +57,8 @@ end
 
 function M.ToTake(list)
     if not C.bankOpen then return 0 end
-    local n = 0
-    for _, w in ipairs(Wants(list)) do
-        local ids = {}
-        for _, id in ipairs(Ids(w.line)) do ids[id] = true end
-        n = n + math.min(w.short, Held(C.BANK, ids))
-    end
+    local n, bank = 0, C.ReadBags(C.BANK)
+    for _, w in ipairs(Wants(list)) do n = n + select(2, C.Draw({ bank }, w.line, w.short)) end
     return n
 end
 
@@ -109,10 +98,32 @@ local function Target(id, n)
     return nil
 end
 
+-- the bank slot of this item with the fewest charges left, so partly used ones go first
+local function LeastUsed(id)
+    local best, inBag, inSlot
+    for _, bag in ipairs(C.BANK) do
+        for slot = 1, Slots(bag) do
+            local info = Info(bag, slot)
+            if info and info.itemID == id and not info.isLocked then
+                local n = C.SlotCharges(bag, slot, id)
+                if not best or n < best then best, inBag, inSlot = n, bag, slot end
+            end
+        end
+    end
+    return inBag, inSlot
+end
+
 -- one move toward the night: a whole bank stack when it fits the shortfall, else a split of just what is short
 local function TakeOne(list)
     for _, w in ipairs(Wants(list)) do
-        for _, id in ipairs(Ids(w.line)) do
+        for _, id in ipairs(C.Ids(w.line)) do
+            if NS.Data.CHARGES[id] then
+                local bag, slot = LeastUsed(id)
+                if bag then
+                    C_Container.UseContainerItem(bag, slot)
+                    return true
+                end
+            end
             for _, bag in ipairs(C.BANK) do
                 for slot = 1, Slots(bag) do
                     local info = Info(bag, slot)

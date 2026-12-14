@@ -1,5 +1,22 @@
 # Arc Auras
 
+## 3.5.3
+
+Quicker modules and reminder enchants.
+
+### New Features
+
+- **Modules** - Open a module's window right from the sidebar.
+- **Reminders** - Pick which weapon enchants to watch.
+
+### Improvements
+
+- **Modules** - Commands show on the minimap button.
+
+### Bug Fixes
+
+- **Weapon enchants** - Missing names the enchants you listed.
+
 ## 3.5.2
 
 Smart Gear module, aura icon switch and fixes.

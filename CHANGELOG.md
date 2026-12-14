@@ -1,5 +1,39 @@
 # Arc Auras
 
+## 3.5.3
+
+Blizzard Look for the Consume Planner and quicker modules.
+
+### New Features
+
+- **Modules** - Open a module's window right from the sidebar.
+- **Consume Planner** - Blizzard Look: windows like the game's own.
+- **Consume Planner** - Use buttons on your raid night items.
+- **Consume Planner** - Pick which list updates to take.
+- **Consume Planner** - Hide the ready-made lists.
+- **Reminders** - Pick which weapon enchants to watch.
+
+### Improvements
+
+- **Modules** - Commands show beside Open and on the minimap button.
+- **Consume Planner** - Oils count by charges.
+- **Item Finds** - New raids' loot with the boss that drops it.
+- **Item Finds** - 63 new items, Taldramir among them.
+- **Item Finds** - New drop places for 60 items.
+- **Item Finds** - Recipes show their current materials.
+
+### Bug Fixes
+
+- **Consume Planner** - Pasted lists import again.
+- **Consume Planner** - Deleted ready-made lists stay gone.
+- **Consume Planner** - Combat potions stay bright once packed.
+- **Consume Planner** - Food counts as lost on death.
+- **Weapon enchants** - Missing names the enchants you listed.
+- **Weapon enchants** - Fishing poles no longer count as missing an imbue.
+- **Item Finds** - New bows show their real stats.
+- **Item Finds** - Potions and trinkets show their current effects.
+- **Item Finds** - Logging in mid-fight keeps sharing on.
+
 ## 3.5.2
 
 Smart Gear module, aura icon switch and fixes.

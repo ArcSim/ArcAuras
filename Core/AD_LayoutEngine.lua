@@ -329,6 +329,7 @@ local function IconLayer(f, rec, parent)
     local Rp = function(k) return Store.Resolve(rec, "position", k) end
     local strata = Rp("strata")
     local ls = LayoutStrataOf(rec)
+    if NS.Stacks and NS.Stacks.Of(rec) then strata = "AUTO" end
     if ls then
         f:SetFrameStrata(ls)
     elseif strata and strata ~= "AUTO" then
@@ -337,7 +338,9 @@ local function IconLayer(f, rec, parent)
     else
         f:SetFrameStrata(parent:GetFrameStrata())
     end
-    f:SetFrameLevel(parent:GetFrameLevel() + 2 + (Rp("frameLevel") or 0))
+    -- a stacked icon's layer is its place in the stack, over all of the ones under it
+    f._adStackLift = NS.Stacks and NS.Stacks.Lift(rec) or nil
+    f:SetFrameLevel(parent:GetFrameLevel() + 2 + (f._adStackLift or Rp("frameLevel") or 0))
     -- a Dynamic reflow comes here with no restyle: texts with their own strata
     if NS.TextAnchor then NS.TextAnchor.Restrata(f) end
 end
@@ -657,7 +660,13 @@ local function DynTargets(group, ctx, align, shape)
     local collapse = Store.Resolve(group, "arrangement", "dynamicCollapse") or "none"
     local active = {}
     for _, m in ipairs(ctx.members) do
-        if not DynDropsOut(m.rec, m.f, collapse) then active[#active + 1] = m end
+        m.out = DynDropsOut(m.rec, m.f, collapse)
+        local stays = not m.out
+        for _, x in ipairs(m.mates or {}) do
+            x.out = DynDropsOut(x.rec, x.f, collapse)
+            if not x.out then stays = true end
+        end
+        if stays then active[#active + 1] = m end
     end
     local out = {}
     if shape == "multi" then
@@ -772,11 +781,11 @@ local function DynApply(group, gf, ctx)
     PlaceGroupRoot(group, gf, bx + w / 2 - ctx.contentW / 2, ctx.contentH / 2 - by - h / 2)
     local smooth = Store.Resolve(group, "arrangement", "smoothMovement") == true
     local dur = Store.Resolve(group, "arrangement", "smoothDuration") or 0.18
-    for _, m in ipairs(ctx.members) do
+    local function Put(m, t)
         local f, rec = m.f, m.rec
         if Factory.frames[rec.id] == f then
-            local t = targets[m]
-            if t then
+            -- one icon of a stack out on its own: the others hold the spot
+            if t and not m.out then
                 -- Where the icon is now, relative to this pass's box, so a
                 -- box that moved doesn't make a standing icon jump.
                 local sx, sy = (f._adDynOX or 0) - bx, (f._adDynOY or 0) - by
@@ -805,6 +814,11 @@ local function DynApply(group, gf, ctx)
                 f:Hide()
             end
         end
+    end
+    for _, m in ipairs(ctx.members) do
+        local t = targets[m]
+        Put(m, t)
+        for _, x in ipairs(m.mates or {}) do Put(x, t) end
     end
     return sizeChanged
 end
@@ -1295,8 +1309,10 @@ Engine.ReleaseBar = ReleaseBar
 -- take (Store.GroupTakes).
 -- The dragged icon's centre (its own units) in a group frame's units: the two
 -- may sit in layouts of different scales.
+local dropFrom   -- a frame that stands in for the dragged icon's own (the stack tray's)
+local dropSkip   -- [iconId] = true: a whole stack being dragged
 local function InGroupUnits(gf, cx, cy, iconId)
-    local f = iconId and Factory.frames[iconId]
+    local f = dropFrom or (iconId and Factory.frames[iconId])
     if not f then return cx, cy end
     local fs, gs = f:GetEffectiveScale(), gf:GetEffectiveScale()
     if not (fs and gs) or gs <= 0 then return cx, cy end
@@ -1435,7 +1451,7 @@ local function GroupDropInfo(grec, gf, cx, cy, skipId)
     local maxRow = rows - 1
     for _, r in ipairs(Store.IconsOf(grec)) do
         local gp = CellOf(r)
-        if r.id ~= skipId and gp and ShowsRec(r) then
+        if r.id ~= skipId and not (dropSkip and dropSkip[r.id]) and gp and ShowsRec(r) then
             byCell[(gp.row or 0) * cols + (gp.col or 0)] = r
             if (gp.row or 0) > maxRow then maxRow = gp.row end
         end
@@ -1540,6 +1556,57 @@ end
 
 local dragState
 
+-- The group and cell under any frame of ours, for an icon pulled out of a
+-- stack's tray (UI\AD_StackHUD.lua).
+function Engine.FindDrop(f, iconId)
+    local cx, cy = f:GetCenter()
+    if not cx then return nil end
+    dropFrom = f
+    local grec, gf = FindDropGroup(cx, cy, iconId)
+    local info = grec and GroupDropInfo(grec, gf, cx, cy, iconId) or nil
+    dropFrom = nil
+    return grec, info
+end
+function Engine.ShowDrop(info, grec) ShowDropIndicator(info, grec ~= nil) end
+
+-- A free icon's spot on its layout under that frame.
+function Engine.FreeSpot(f, rec)
+    local layout = Store.LayoutOf(rec)
+    local lf = layout and layoutFrames[layout.id]
+    local cx, cy = f:GetCenter()
+    if not (lf and cx) then return nil end
+    local px, py = lf:GetCenter()
+    local fs, ls = f:GetEffectiveScale(), lf:GetEffectiveScale()
+    if not (px and fs and ls) or ls <= 0 then return nil end
+    return { layoutId = layout.id, x = cx * fs / ls - px, y = cy * fs / ls - py }
+end
+
+-- Escape, or the options closing: the dragged icon goes back where it was.
+function Engine.CancelDrag()
+    local st = dragState
+    if not st then return end
+    dragState, dropSkip = nil, nil
+    local f = Factory.frames[st.id]
+    if f then
+        f:StopMovingOrSizing()
+        f:SetScript("OnUpdate", nil)
+        if f._adOldStrata then
+            f:SetFrameStrata(f._adOldStrata)
+            if NS.TextAnchor then NS.TextAnchor.Restrata(f) end
+        end
+    end
+    if NS.Pins then NS.Pins.DragStop() end
+    HideDropIndicators()
+    if st.lastGF and st.lastGF._adChrome then RestGroupEdge(st.lastGF._adChrome.border) end
+    Engine.QueueRebuild()
+end
+
+-- whole pixels on an icon's own layout scale
+function Engine.SnapFor(rec, v) return math.max(Snap(1, ScaleOf(rec)), Snap(v, ScaleOf(rec))) end
+
+-- a stack's icon in front, as the grid shows it
+function Engine.ShowMember(f, rec) ShowIcon(f, rec) end
+
 local function WireIconDrag(f)
     if f._adIconDragHooked then return end
     f._adIconDragHooked = true
@@ -1551,12 +1618,24 @@ local function WireIconDrag(f)
         self:StartMoving()
         if NS.Pins then NS.Pins.DragStart() end
         dragState = { id = self._adRecId }
+        local H = NS.StackHUD
+        if H then
+            dropSkip = {}
+            for _, id in ipairs(NS.Stacks.Units(Store.Get(self._adRecId))) do dropSkip[id] = true end
+            H.DragBegan()
+        end
         self._adOldStrata = self:GetFrameStrata()
         self:SetFrameStrata("TOOLTIP")
         -- Live drop-target highlight while dragging.
         self:SetScript("OnUpdate", function(s)
             local cx, cy = s:GetCenter()
             if not (cx and dragState) then return end
+            dragState.place = H and H.DragOver(s, Store.Get(dragState.id))
+            if dragState.place ~= nil then
+                dragState.grec, dragState.info = nil, nil
+                HideDropIndicators()
+                return
+            end
             local grec, gf = FindDropGroup(cx, cy, dragState.id)
             if dragState.lastGF and dragState.lastGF ~= gf and dragState.lastGF._adChrome then
                 RestGroupEdge(dragState.lastGF._adChrome.border)
@@ -1595,6 +1674,12 @@ local function WireIconDrag(f)
         if not rec then Engine.QueueRebuild() return end
         local cx, cy = self:GetCenter()
         local grec = st and st.grec
+        -- a stack, a spot that can take this icon too, or the open tray
+        if NS.StackHUD and cx then
+            local info = grec and (st.info or GroupDropInfo(grec, groupFrames[grec.id], cx, cy, rec.id))
+            dropSkip = nil
+            if NS.StackHUD.Dropped(rec, grec, info, st.place) then return end
+        end
         -- A group takes over the icon's placement, so it lets go of its anchor
         -- rather than keep one to snap back to once it leaves the group.
         if grec and cx and NS.Anchor and NS.Anchor.IsEnabled(rec) then
@@ -1866,6 +1951,7 @@ function Engine.RefreshEditing()
     end
     -- the text drag boxes follow the item being edited
     if NS.TextDrag then NS.TextDrag.Refresh() end
+    if NS.StackHUD then NS.StackHUD.Refresh() end
 end
 
 local function WireGroupEdit(gf, rec)
@@ -2035,11 +2121,21 @@ local function PlaceGroup(group, container, flowMode)
     -- game answers known spells and talents), and a moved spot would stay
     -- moved. A drag gives it a new one. Overfull grids grow by rows.
     for _, rec in ipairs(icons) do drawnCell[rec.id] = nil end
+    -- a stack is one member of the grid (Core\AD_Stacks.lua)
+    local plan = NS.Stacks and NS.Stacks.Plan(group, shown, function(r) return MemberSize(r, slotW, slotH) end) or nil
+    local placed = shown
+    if plan then
+        placed = {}
+        for _, rec in ipairs(shown) do
+            if not plan.skip[rec.id] then placed[#placed + 1] = rec end
+        end
+    end
     local occupied = {}
     local pending = {}
     local maxRow = rows - 1
-    for _, rec in ipairs(shown) do
+    for _, rec in ipairs(placed) do
         local gp = rec.gpos
+        if plan and plan.at[rec.id] then gp = plan.cell[rec.id] end
         local key = gp and gp.row and gp.col and gp.col < cols
             and (gp.row * cols + gp.col) or nil
         if key and not occupied[key] then
@@ -2054,7 +2150,8 @@ local function PlaceGroup(group, container, flowMode)
         while occupied[k] do k = k + 1 end
         occupied[k] = rec
         local cell = { row = math.floor(k / cols), col = k % cols }
-        if rec.gpos == nil then rec.gpos = cell end
+        local owner = plan and plan.at[rec.id] or rec
+        if owner.gpos == nil then owner.gpos = cell end
         drawnCell[rec.id] = cell
         if cell.row > maxRow then maxRow = cell.row end
     end
@@ -2067,7 +2164,7 @@ local function PlaceGroup(group, container, flowMode)
     -- A packing group keeps the rows it is set to while its members fit: a
     -- saved cell past them (left from a full row, or from more rows) is drawn
     -- in the last free cells, in order, for this pass; a drag moves it for good.
-    if dynamic and #shown <= rows * cols then
+    if dynamic and #placed <= rows * cols then
         local cap, strays, free = rows * cols, {}, {}
         for key in pairs(occupied) do
             if key >= cap then strays[#strays + 1] = key end
@@ -2088,6 +2185,16 @@ local function PlaceGroup(group, container, flowMode)
         end
     end
     local needRows = math.max(rows, maxRow + 1)
+    -- every icon of a stack answers with the stack's cell
+    if plan then
+        for key, rec in pairs(occupied) do
+            if plan.mates[rec.id] then
+                local cell = { row = math.floor(key / cols), col = key % cols }
+                drawnCell[rec.id] = cell
+                for _, m in ipairs(plan.mates[rec.id]) do drawnCell[m.id] = cell end
+            end
+        end
+    end
 
     local growthH = R("growthH") or "RIGHT"
     local growthV = R("growthV") or "DOWN"
@@ -2114,19 +2221,27 @@ local function PlaceGroup(group, container, flowMode)
             local col = key % cols
             if growthH == "LEFT" then col = (cols - 1) - col end
             if growthV == "UP" then row = (needRows - 1) - row end
-            local f = Factory.Ensure(rec)
-            f:SetParent(container)
-            f:ClearAllPoints()
             local cl, ct = CascadeCorner(cas, col, row, stepX, stepY, pad)
-            PlaceCell(f, rec, container, cl, ct, slotW, slotH)
-            Factory.ApplyStyle(f, rec)
-            NS.DriverCooldown.Attach(rec, f)
-            WireIconDrag(f)
-            f:SetMovable(false)
-            Factory.ApplyMouse(f, false, rec)
-            Factory.SetEditMode(f, rec, false)
-            members[#members + 1] = { rec = rec, f = f, key = key }
-            dynOf[rec.id] = group.id
+            local function Make(r)
+                local f = Factory.Ensure(r)
+                f:SetParent(container)
+                f:ClearAllPoints()
+                PlaceCell(f, r, container, cl, ct, slotW, slotH)
+                Factory.ApplyStyle(f, r)
+                NS.DriverCooldown.Attach(r, f)
+                WireIconDrag(f)
+                f:SetMovable(false)
+                Factory.ApplyMouse(f, false, r)
+                Factory.SetEditMode(f, r, false)
+                dynOf[r.id] = group.id
+                return { rec = r, f = f, key = key }
+            end
+            local m = Make(rec)
+            for i, r in ipairs(plan and plan.mates[rec.id] or {}) do
+                m.mates = m.mates or {}
+                m.mates[i] = Make(r)
+            end
+            members[#members + 1] = m
         end
         table.sort(members, function(a, b) return a.key < b.key end)
         local ctx = { members = members, cols = cols, needRows = needRows,
@@ -2152,24 +2267,28 @@ local function PlaceGroup(group, container, flowMode)
         if growthH == "LEFT" then col = (cols - 1) - col end
         if growthV == "UP" then row = (needRows - 1) - row end
         local cl, ct = CascadeCorner(cas, col, row, stepX, stepY, pad)
-        local f = Factory.Ensure(rec)
-        f:SetParent(container)
-        f:ClearAllPoints()
-        -- Stop any glide left from play mode, or it would walk the icon off
-        -- its static cell after the panel opened.
-        dynAnims[f] = nil
-        f._adDynParent = nil
-        PlaceCell(f, rec, container, cl, ct, slotW, slotH)
-        Factory.ApplyStyle(f, rec)
-        NS.DriverCooldown.Attach(rec, f)
-        -- In edit mode grid icons drag into other groups, within this one, or
-        -- out to a free position; otherwise they are click-through.
-        WireIconDrag(f)
-        f:SetMovable(CanMove(rec))
-        Factory.ApplyMouse(f, editMode, rec)
-        Factory.SetEditMode(f, rec, editMode)
-        GhostTag(f, rec)
-        ShowIcon(f, rec)
+        local function Draw(rec)
+            local f = Factory.Ensure(rec)
+            f:SetParent(container)
+            f:ClearAllPoints()
+            -- Stop any glide left from play mode, or it would walk the icon off
+            -- its static cell after the panel opened.
+            dynAnims[f] = nil
+            f._adDynParent = nil
+            PlaceCell(f, rec, container, cl, ct, slotW, slotH)
+            Factory.ApplyStyle(f, rec)
+            NS.DriverCooldown.Attach(rec, f)
+            -- In edit mode grid icons drag into other groups, within this one, or
+            -- out to a free position; otherwise they are click-through.
+            WireIconDrag(f)
+            f:SetMovable(CanMove(rec))
+            Factory.ApplyMouse(f, editMode, rec)
+            Factory.SetEditMode(f, rec, editMode)
+            GhostTag(f, rec)
+            ShowIcon(f, rec)
+        end
+        Draw(rec)
+        for _, r in ipairs(plan and plan.mates[rec.id] or {}) do Draw(r) end
     end
     end
 
@@ -2233,12 +2352,16 @@ if NS.Conditions then
             for gid, ctx in pairs(dynCtx) do
                 local gf = groupFrames[gid]
                 if gf and gf:IsShown() then
-                    for _, m in ipairs(ctx.members) do
+                    local function Ask(m)
                         local id = m.rec.id
                         if not seen[id] and Factory.frames[id] == m.f then
                             seen[id] = true
                             fn(id)
                         end
+                    end
+                    for _, m in ipairs(ctx.members) do
+                        Ask(m)
+                        for _, x in ipairs(m.mates or {}) do Ask(x) end
                     end
                 end
             end
@@ -2757,7 +2880,10 @@ end
 local function ApplyEditMode()
     editMode = panelOpen or moveMode
     -- what an eye hid shows again on the next open
-    if not editMode then Store.ClearEditHidden() end
+    if not editMode then
+        Store.ClearEditHidden()
+        if NS.StackHUD then NS.StackHUD.Cancel() end
+    end
     -- First-come order resets on every panel open and close, so a closed panel
     -- builds the dynamic layout from the grid, not the last fight's arrivals.
     wipe(fcfsOrders)
@@ -2785,6 +2911,7 @@ function Engine.SetScreenEditing(on)
     if screenEditing == on then return end
     screenEditing = on
     if on then HideEditChrome() else ShowEditChrome() end
+    if NS.StackHUD then NS.StackHUD.Refresh() end
 end
 
 function Engine.IsScreenEditing() return screenEditing end

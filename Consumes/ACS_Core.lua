@@ -15,7 +15,12 @@ C.ahOpen = false
 local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 local QUESTION = 134400
 
+-- each list's count of changes its template offers, until a list changes
+local WEAK = { __mode = "k" }
+local updCount = setmetatable({}, WEAK)
+
 local function Changed(what)
+    if what == "list" then updCount = setmetatable({}, WEAK) end
     if NS.Changed then NS.Changed(what) end
 end
 
@@ -121,10 +126,46 @@ function C.RenameList(id, name)
     return true
 end
 
+-- what db.gone knows a ready-made list by: its template, whatever the boss length
+local function ReadyKey(from)
+    local t = from and C.Template(from)
+    return t and t.base.id or from
+end
+
+-- a ready-made list the player deleted is not offered again (made again from the template picker, it is)
+local function SetGone(from, on)
+    local db, key = DB(), ReadyKey(from)
+    if not key then return end
+    if on then
+        db.gone = db.gone or {}
+        db.gone[key] = true
+    elseif db.gone then
+        db.gone[key] = nil
+        if next(db.gone) == nil then db.gone = nil end
+    end
+end
+
+local function Offered(t)
+    local gone = DB() and DB().gone
+    return C.ShowOn("ready") and not (gone and gone[t.base.id])
+end
+
+-- The class's ready-made lists the list menu offers: not one already made, nor one the player deleted, none with the
+-- offer switched off. The template picker has them all either way.
+function C.ReadyLists(class)
+    local out, made = {}, {}
+    for _, l in ipairs(C.Lists()) do if l.from then made[l.from] = true end end
+    for _, t in ipairs(C.ClassTemplates(class)) do
+        if Offered(t) and not made[t.id] then out[#out + 1] = t end
+    end
+    return out
+end
+
 function C.DeleteList(id)
     local db = DB()
     if not C.List(id) then return nil, "No such list." end
     if #db.order <= 1 then return nil, "The last list stays." end
+    SetGone(db.lists[id].from, true)
     db.lists[id] = nil
     for i, v in ipairs(db.order) do
         if v == id then table.remove(db.order, i) break end
@@ -298,8 +339,9 @@ function C.TagCounts(rows)
 end
 
 -- what the addon adds to the game's own frames, for every character: "ah" (the Raid consumes button or the Buy
--- Consumes tab) and "bank" (its tab or bar); shown unless the player hides it
-local PLACES = { ah = true, bank = true }
+-- Consumes tab) and "bank" (its tab or bar), and "ready", the ready-made lists in the list menu; shown unless the
+-- player hides it
+local PLACES = { ah = true, bank = true, ready = true }
 
 function C.ShowOn(where)
     local h = NS.db and NS.db.hide
@@ -543,6 +585,7 @@ function C.StartCharacter()
             return l
         end
     end
+    if not Offered(t) then return nil end
     local empty = db.firstEmpty and C.List(db.firstEmpty)
     local list = C.FromTemplate(t.id)
     if not list then return nil end
@@ -611,8 +654,205 @@ function C.FromTemplate(tid)
     local lines = {}
     for i, key in ipairs(t.base.keys) do lines[i] = TemplateLineFor(t, key) end
     local list, why = C.NewList(t.base.list, lines)
-    if list then list.from = tid end
+    if list then
+        list.from = tid
+        list.base = C.LinesText(lines)
+        SetGone(tid, false)
+    end
     return list, why
+end
+
+-- ── updates from a template or an import string ──────────────────────────────
+
+-- what makes two lines the same amount of the same items: their IDs and amount, never the tag or the words
+local function Key(l)
+    local ids = { tostring(l.item) }
+    for _, a in ipairs(l.also or {}) do ids[#ids + 1] = tostring(a) end
+    return table.concat(ids, ",") .. ":" .. NS.Share.Amount(l)
+end
+
+-- lines as the text a list keeps as its base: the template's lines when the list was made or last updated
+function C.LinesText(lines)
+    local out = {}
+    for i, l in ipairs(lines or {}) do out[i] = Key(l) end
+    return table.concat(out, ";")
+end
+
+local function BaseLines(list)
+    if not list.base then return nil end
+    if list.base == "" then return {} end
+    local t = NS.Share.Decode("ACS1:x|" .. list.base)
+    return t and t.lines
+end
+
+-- two lines are one line when they count an item in common
+local function Pair(l, lines)
+    local ids = { [l.item] = true }
+    for _, a in ipairs(l.also or {}) do ids[a] = true end
+    for i, o in ipairs(lines) do
+        if ids[o.item] then return o, i end
+        for _, a in ipairs(o.also or {}) do
+            if ids[a] then return o, i end
+        end
+    end
+end
+
+-- the lines a list made from its template would have today
+local function TemplateLines(list)
+    local t = list.from and C.Template(list.from)
+    if not t then return nil end
+    local out = {}
+    for i, key in ipairs(t.base.keys) do out[i] = TemplateLineFor(t, key) end
+    return out
+end
+
+local function Counts(l)
+    local n = 1 + #(l.also or {})
+    return n == 1 and "Counts 1 item" or ("Counts " .. n .. " items")
+end
+
+-- the review's rows: what the source would change on the list. A line the player changed (it differs from the
+-- list's base) starts unticked; a line the player added or removed is left alone.
+local function Rows(list, theirs, base)
+    local rows = {}
+    for i, t in ipairs(theirs) do
+        local m = Pair(t, list.lines)
+        local b = base and Pair(t, base)
+        if m then
+            if Key(m) ~= Key(t) and not (b and Key(b) == Key(t)) then
+                local yours = base ~= nil and (b == nil or Key(b) ~= Key(m))
+                rows[#rows + 1] = { kind = m.item ~= t.item and "Replaced" or "Changed", yours = yours, tick = not yours,
+                    mine = m, theirs = t, at = i, src = theirs }
+            end
+        elseif not b then
+            rows[#rows + 1] = { kind = "New", yours = false, tick = true, theirs = t, at = i, src = theirs }
+        end
+    end
+    for _, m in ipairs(list.lines) do
+        if not Pair(m, theirs) then
+            local b = base and Pair(m, base)
+            if b or not base then
+                local yours = b ~= nil and Key(b) ~= Key(m)
+                rows[#rows + 1] = { kind = "Removed", yours = yours, tick = base ~= nil and not yours, mine = m,
+                    src = theirs }
+            end
+        end
+    end
+    for _, r in ipairs(rows) do
+        local m, t = r.mine, r.theirs
+        local shown = r.kind == "Removed" and m or t
+        r.name, r.item = C.Name(shown), shown.item
+        if r.kind == "New" then
+            r.now, r.update = "Not on it", C.RuleText(t)
+        elseif r.kind == "Removed" then
+            r.now, r.update = C.RuleText(m), "Off the list"
+        elseif r.kind == "Replaced" then
+            r.now, r.update = C.Name(m), C.Name(t)
+        elseif C.RuleText(m) ~= C.RuleText(t) then
+            r.now, r.update = C.RuleText(m), C.RuleText(t)
+        else
+            r.now, r.update = Counts(m), Counts(t)
+        end
+    end
+    return rows
+end
+
+-- the number of changes the list's template offers it now; 0 without a template or when nothing differs
+function C.UpdateCount(list)
+    if not (list and list.from) then return 0 end
+    local n = updCount[list]
+    if n then return n end
+    local theirs = TemplateLines(list)
+    if not theirs or C.LinesText(theirs) == list.base then
+        n = 0
+    else
+        n = #Rows(list, theirs, BaseLines(list))
+    end
+    updCount[list] = n
+    return n
+end
+
+function C.AnyUpdate()
+    for _, l in ipairs(C.Lists()) do
+        if C.UpdateCount(l) > 0 then return true end
+    end
+    return false
+end
+
+-- "Its template: Elemental: Wipe night with the flask", or nil for a list with no template
+function C.UpdateSource(list)
+    local t = list and list.from and C.Template(list.from)
+    if not t then return nil end
+    local name = t.base.list or t.name
+    if t.spec and t.class ~= "Any" then
+        local short, after = name:match("^(%a+)%s+(.+)$")
+        if short and #short >= 3 and #short < #t.spec and t.spec:lower():sub(1, #short) == short:lower() then
+            name = after
+        end
+        name = t.spec .. ": " .. name
+    end
+    return "Its template: " .. name
+end
+
+-- the review's rows from the list's template (text nil) or from an import string; nil and why when the string
+-- cannot be read. Each row: { kind, yours, tick, name, item, now, update }.
+function C.UpdateRows(list, text)
+    if not list then return nil, "No such list." end
+    if text == nil then
+        local theirs = TemplateLines(list)
+        if not theirs then return nil, "This list has no template." end
+        return Rows(list, theirs, BaseLines(list))
+    end
+    local t, why = NS.Share.Decode(text)
+    if not t then return nil, why end
+    return Rows(list, t.lines, BaseLines(list))
+end
+
+-- takes the ticked rows (ticks[i] for rows[i]); from its template the base becomes today's template, so an update
+-- the player has seen stops being offered, ticked or not
+function C.ApplyUpdate(list, rows, ticks, text)
+    if not (list and rows) then return nil end
+    for i, r in ipairs(rows) do
+        if ticks[i] and r.mine and r.kind ~= "New" then
+            for j, l in ipairs(list.lines) do
+                if l == r.mine then
+                    if r.kind == "Removed" then
+                        table.remove(list.lines, j)
+                    else
+                        local c = CopyLine(r.theirs)
+                        c.tag = l.tag
+                        -- the same item keeps what the source does not say: an import string carries no words or price
+                        if c.item == l.item then
+                            for _, k in ipairs({ "note", "price", "name", "get", "cap", "prof", "stack" }) do
+                                if c[k] == nil then c[k] = l[k] end
+                            end
+                        end
+                        list.lines[j] = c
+                    end
+                    break
+                end
+            end
+        end
+    end
+    for i, r in ipairs(rows) do
+        if ticks[i] and r.kind == "New" and #list.lines < D.LIMITS.lines then
+            local at = 1
+            for k = r.at - 1, 1, -1 do
+                local _, j = Pair(r.src[k], list.lines)
+                if j then
+                    at = j + 1
+                    break
+                end
+            end
+            table.insert(list.lines, at, CopyLine(r.theirs))
+        end
+    end
+    if text == nil then
+        local theirs = TemplateLines(list)
+        if theirs then list.base = C.LinesText(theirs) end
+    end
+    Changed("list")
+    return true
 end
 
 -- a fresh copy of one template line, with its 4 minute count when long
@@ -841,6 +1081,116 @@ local function Minutes(m)
     return m .. " min"
 end
 
+-- Items with charges. A weapon oil goes on five times before it is gone. A line for such an item counts charges
+-- everywhere (the need, the bags, the bank); what to take, buy or make is told in items.
+local function Per(id) return D.CHARGES[id] or 1 end
+
+-- how many charges a new one of the line's item holds; nil for an item used up at once
+function C.Charges(line) return line and D.CHARGES[line.item] or nil end
+
+-- "8 charges", or "8" for an item used up at once
+function C.CountText(line, n)
+    if not C.Charges(line) then return tostring(n) end
+    return n .. (n == 1 and " charge" or " charges")
+end
+
+-- The game's line for the charges left, "%d |4Charge:Charges;": what stands before and after the number, the plural
+-- as each of its words and as it is written.
+local function ChargeWords()
+    local fmt = rawget(_G, "ITEM_SPELL_CHARGES")
+    local pre, post = (type(fmt) == "string" and fmt or ""):match("^(.-)%%d(.*)$")
+    if not pre then return {} end
+    local out = { { pre, post } }
+    local a, forms, z = post:match("^(.-)|4(.-);(.*)$")
+    for w in (forms or ""):gmatch("[^:]+") do out[#out + 1] = { pre, a .. w .. z } end
+    return out
+end
+
+local function ChargesIn(text)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    for _, w in ipairs(ChargeWords()) do
+        local pre, post = w[1], w[2]
+        if text:sub(1, #pre) == pre and (post == "" or text:sub(-#post) == post) then
+            local n = text:sub(#pre + 1, #text - #post):match("^%d+$")
+            if n then return tonumber(n) end
+        end
+    end
+    return nil
+end
+
+-- the charges left on one held item, off its own tooltip; a new one's when that cannot be read
+local function ChargesLeft(id, get, a, b)
+    local per = Per(id)
+    local data = get and get(a, b)
+    for _, l in ipairs(type(data) == "table" and type(data.lines) == "table" and data.lines or {}) do
+        local t = type(l) == "table" and l.leftText
+        if type(t) == "string" and not (issecretvalue and issecretvalue(t)) then
+            local n = ChargesIn(t)
+            if n then return max(1, min(per, n)) end
+        end
+    end
+    return per
+end
+
+-- the charges left on the item in a bag or bank slot
+function C.SlotCharges(bag, slot, id)
+    return ChargesLeft(id, C_TooltipInfo and C_TooltipInfo.GetBagItem, bag, slot)
+end
+
+-- What a place holds: counts, the items by ID; uses, the charges left on each one that has charges, the fewest first.
+local function Hold(part, id, n, charges)
+    part.counts[id] = (part.counts[id] or 0) + n
+    if not charges then return end
+    local t = part.uses[id] or {}
+    part.uses[id] = t
+    local at = #t + 1
+    while at > 1 and t[at - 1] > charges do at = at - 1 end
+    table.insert(t, at, charges)
+end
+
+function C.ReadBags(bags)
+    local part = { at = time(), counts = {}, uses = {} }
+    for _, bag in ipairs(bags) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local id = info and info.itemID
+            if id then
+                Hold(part, id, info.stackCount or 1, D.CHARGES[id] and C.SlotCharges(bag, slot, id) or nil)
+            end
+        end
+    end
+    return part
+end
+
+-- every ID that counts for a line, its own item first
+function C.Ids(line)
+    local t = { line.item }
+    for _, a in ipairs(line.also or {}) do t[#t + 1] = a end
+    return t
+end
+
+-- How much of `short` these places cover and how many items that takes: the line's own item before the others, partly
+-- used ones before full ones. A place counted before charges were kept holds full ones.
+function C.Draw(parts, line, short)
+    local got, items = 0, 0
+    for _, part in ipairs(parts) do
+        for _, id in ipairs(C.Ids(line)) do
+            local n, per = part.counts[id] or 0, Per(id)
+            if per == 1 then
+                n = min(n, short - got)
+                got, items = got + n, items + n
+            else
+                local left = part.uses and part.uses[id]
+                for i = 1, n do
+                    if got >= short then break end
+                    got, items = got + (left and left[i] or per), items + 1
+                end
+            end
+        end
+    end
+    return min(got, short), items
+end
+
 function C.RuleText(line)
     if line.rule == "time" then
         if line.carry then return "Carry " .. line.carry .. ", lasts " .. Minutes(line.mins or 60) end
@@ -848,7 +1198,7 @@ function C.RuleText(line)
         return "Lasts " .. Minutes(line.mins or 60) .. each .. (line.death and ", again after a death" or "")
     end
     if line.rule == "pull" then return (line.n or 0) .. " a pull" end
-    return "Carry " .. (line.n or 0)
+    return "Carry " .. C.CountText(line, line.n or 0)
 end
 
 -- ── how a line's item is got ──────────────────────────────────────────────
@@ -948,14 +1298,31 @@ function C.Need(line, night)
     return 0
 end
 
+-- how many times the bags' items of this ID can be used: the charges left where it has them
 local function ItemCount(id)
     local f = (C_Item and C_Item.GetItemCount) or GetItemCount
-    return (f and f(id)) or 0
+    return (f and f(id, false, D.CHARGES[id] ~= nil)) or 0
 end
 
 function C.Bags(line)
-    local n = ItemCount(line.item)
-    for _, id in ipairs(line.also or {}) do n = n + ItemCount(id) end
+    local n = 0
+    for _, id in ipairs(C.Ids(line)) do n = n + ItemCount(id) end
+    return n
+end
+
+-- how many times what a place holds for a line can be used
+local function CountIn(part, line)
+    local counts = part and part.counts
+    if not counts then return 0 end
+    local n = 0
+    for _, id in ipairs(C.Ids(line)) do
+        local left = part.uses and part.uses[id]
+        if left then
+            for _, u in ipairs(left) do n = n + u end
+        else
+            n = n + (counts[id] or 0) * Per(id)
+        end
+    end
     return n
 end
 
@@ -963,9 +1330,7 @@ end
 function C.Bank(line)
     local bank = NS.cdb and NS.cdb.bank
     if not bank then return nil end
-    local n = bank.counts[line.item] or 0
-    for _, id in ipairs(line.also or {}) do n = n + (bank.counts[id] or 0) end
-    return n
+    return CountIn(bank, line)
 end
 
 function C.BankAt()
@@ -977,15 +1342,7 @@ end
 -- item added to a list later is counted too.
 function C.ScanBank()
     if not C.bankOpen or not NS.cdb then return nil end
-    local counts = {}
-    for _, bag in ipairs(BANK) do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local id = info and info.itemID
-            if id then counts[id] = (counts[id] or 0) + (info.stackCount or 1) end
-        end
-    end
-    NS.cdb.bank = { at = time(), counts = counts }
+    NS.cdb.bank = C.ReadBags(BANK)
     local me = C.Mine()
     if me then me.bank = NS.cdb.bank end
     return true
@@ -1015,42 +1372,29 @@ end
 function C.ScanBags()
     local me = C.Mine()
     if not me then return nil end
-    local counts = {}
-    for bag = 0, 4 do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local id = info and info.itemID
-            if id then counts[id] = (counts[id] or 0) + (info.stackCount or 1) end
-        end
-    end
-    me.bags = { at = time(), counts = counts }
+    me.bags = C.ReadBags({ 0, 1, 2, 3, 4 })
     return true
 end
 
 -- The mailbox, like the bank, can only be read while it is open: every attachment, kept per character.
 function C.ScanMail()
     if not (C.mailOpen and NS.cdb) then return nil end
-    local counts = {}
+    local part = { at = time(), counts = {}, uses = {} }
+    local read = C_TooltipInfo and C_TooltipInfo.GetInboxItem
     local n = (GetInboxNumItems and GetInboxNumItems()) or 0
     local attachments = tonumber(rawget(_G, "ATTACHMENTS_MAX_RECEIVE")) or 16
     for i = 1, n do
         for a = 1, attachments do
             local _, id, _, count = GetInboxItem(i, a)
-            if type(id) == "number" then counts[id] = (counts[id] or 0) + (count or 1) end
+            if type(id) == "number" then
+                Hold(part, id, count or 1, D.CHARGES[id] and ChargesLeft(id, read, i, a) or nil)
+            end
         end
     end
-    NS.cdb.mail = { at = time(), counts = counts }
+    NS.cdb.mail = part
     local me = C.Mine()
     if me then me.mail = NS.cdb.mail end
     return true
-end
-
-local function CountIn(part, line)
-    local counts = part and part.counts
-    if not counts then return 0 end
-    local n = counts[line.item] or 0
-    for _, a in ipairs(line.also or {}) do n = n + (counts[a] or 0) end
-    return n
 end
 
 -- nil until the mailbox has been open once on this character
@@ -1066,7 +1410,7 @@ function C.MailAt()
 end
 
 -- What the other characters of this realm hold of a line (bags, bank and mail as each last saw them): the total and
--- { name, n } most first. Only they can mail it over.
+-- { name, n, parts } most first. Only they can mail it over.
 function C.Alts(line)
     local db, me = NS.db, C.Me()
     local realm = me and me:match("%-(.*)$")
@@ -1076,7 +1420,11 @@ function C.Alts(line)
             local n = CountIn(c.bags, line) + CountIn(c.bank, line) + CountIn(c.mail, line)
             if n > 0 then
                 total = total + n
-                by[#by + 1] = { name = key:match("^(.-)%-") or key, key = key, n = n }
+                local parts = {}
+                for _, where in ipairs({ "bags", "bank", "mail" }) do
+                    if c[where] and c[where].counts then parts[#parts + 1] = c[where] end
+                end
+                by[#by + 1] = { name = key:match("^(.-)%-") or key, key = key, n = n, parts = parts }
             end
         end
     end
@@ -1118,7 +1466,8 @@ function C.Price(line)
     return line.price, false
 end
 
--- one row per line the night needs at least one of
+-- One row per line the night needs at least one of. need, bags, bank, mail, alts, have and missing count uses (the
+-- charges of an item that has them); fromBank, fromMail, fromAlts, altsFrom and buy count items.
 function C.Rows(list, night)
     list = list or C.Active()
     night = night or C.Night()
@@ -1133,25 +1482,28 @@ function C.Rows(list, night)
             local alts, altsBy = C.Alts(line)
             local have = bags + (bank or 0) + (mail or 0)
             local short = max(0, need - bags)
-            local fromBank = min(bank or 0, short)
-            short = short - fromBank
-            local fromMail = min(mail or 0, short)
-            short = short - fromMail
-            local fromAlts, altsFrom = min(alts, short), {}
-            local left = fromAlts
-            for _, a in ipairs(altsBy) do
-                if left <= 0 then break end
-                local n = min(a.n, left)
-                altsFrom[#altsFrom + 1] = { name = a.name, n = n }
-                left = left - n
+            local function From(parts)
+                local got, items = C.Draw(parts, line, short)
+                short = short - got
+                return items
             end
+            local fromBank = From({ bank and NS.cdb.bank })
+            local fromMail = From({ mail and NS.cdb.mail })
+            local fromAlts, altsFrom = 0, {}
+            for _, a in ipairs(altsBy) do
+                if short <= 0 then break end
+                local n = From(a.parts)
+                altsFrom[#altsFrom + 1] = { name = a.name, n = n }
+                fromAlts = fromAlts + n
+            end
+            local buy = ceil(short / Per(line.item))
             local price, live = C.Price(line)
             rows[#rows + 1] = {
                 line = line, index = i, need = need, bags = bags, bank = bank, mail = mail, alts = alts, have = have,
                 missing = max(0, need - have), fromBank = fromBank, fromMail = fromMail, fromAlts = fromAlts,
-                altsFrom = altsFrom, buy = short - fromAlts,
+                altsFrom = altsFrom, buy = buy,
                 inBags = bags >= need, covered = have >= need, price = price, live = live, get = (C.How(line)),
-                tag = C.LineTag(line), cost = price and (short - fromAlts) * price or nil,
+                tag = C.LineTag(line), cost = price and buy * price or nil,
                 overCap = (price and line.cap and price > line.cap) and true or false,
             }
         end
@@ -1181,11 +1533,17 @@ function C.Summary(rows)
     return s
 end
 
+-- "3 more (bank not counted)", "3 more charges (bank not counted)"
+local function More(r)
+    local n = r.need - r.bags
+    return ("%d more%s (bank not counted)"):format(n, C.Charges(r.line) and (n == 1 and " charge" or " charges") or "")
+end
+
 -- What to do so this character owns enough (bags, bank and mail): "Have it", else get it from the other characters
 -- and buy, make or farm the rest.
 function C.StockToDo(r)
     if r.covered then return "Have it" end
-    if r.bank == nil then return ("%d more (bank not counted)"):format(r.need - r.bags) end
+    if r.bank == nil then return More(r) end
     local parts = {}
     for _, a in ipairs(r.altsFrom or {}) do parts[#parts + 1] = ("get %d from %s"):format(a.n, a.name) end
     if r.buy > 0 or #parts == 0 then parts[#parts + 1] = C.GetText(r.line, r.buy):lower() end
@@ -1196,7 +1554,7 @@ end
 -- "Take 2 from the bank, collect 3 from the mail, get 4 from Arcalt, buy 1"
 function C.ToDo(r)
     if r.inBags then return "Ready" end
-    if r.bank == nil then return ("%d more (bank not counted)"):format(r.need - r.bags) end
+    if r.bank == nil then return More(r) end
     local parts = {}
     if r.fromBank > 0 then parts[#parts + 1] = ("take %d from the bank"):format(r.fromBank) end
     if (r.fromMail or 0) > 0 then parts[#parts + 1] = ("collect %d from the mail"):format(r.fromMail) end

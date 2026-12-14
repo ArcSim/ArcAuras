@@ -10,16 +10,21 @@ NS.Buffs = B
 local max, floor = math.max, math.floor
 local huge = math.huge
 
--- What the consumables leave on you, from Forever's own data (build 1.60.1.71309, no hotfix changes them).
--- AURA: item = { buff spell, use spell, seconds } for flasks, elixirs and potions; FOOD: item = its Well Fed spell;
+-- What the consumables leave on you, from Forever's own data (build 1.60.1.71346, no hotfix changes them).
+-- AURA: item = { buff spell, use spell, seconds } for flasks, elixirs, potions, and drinks and meals that are their own
+-- buff; FOOD: item = its Well Fed spell, or the buff a meal gives in its place once it is eaten;
 -- ENCHANT: item = the temporary weapon enchant its use puts on; WELL_FED: every Well Fed spell.
 local AURA = {
+    [5265] = { 5909, 5909, 600 }, [5342] = { 6114, 6114, 300 }, [6657] = { 8213, 8213, 3600 },
+    [12217] = { 15852, 15852, 600 }, [20709] = { 25037, 25037, 900 }, [21114] = { 25722, 25722, 900 },
+    [21151] = { 25804, 25804, 900 }, [287416] = { 1322587, 1322587, 1200 }, [287972] = { 25722, 25722, 900 },
     [6373] = { 7844, 7844, 1800 }, [8423] = { 10692, 10692, 3600 },
     [13452] = { 17538, 17538, 1800 }, [13454] = { 17539, 17539, 3600 }, [13512] = { 17628, 17628, 7200 },
     [250337] = { 1250940, 1250940, 1800 }, [250338] = { 1250941, 1250941, 1800 },
     [250340] = { 1250944, 1250944, 1800 }, [250341] = { 1250948, 1250948, 1800 },
     [250343] = { 1250972, 1250972, 1800 }, [250348] = { 1250981, 1250981, 1800 },
-    [250351] = { 1250986, 1250986, 1800 }, [250936] = { 1251931, 1251931, 30 }, [250937] = { 1251932, 1251932, 30 },
+    [250351] = { 1250986, 1250986, 1800 }, [250954] = { 1252558, 1252558, 300 }, [250955] = { 1252559, 1252559, 300 },
+    [281234] = { 1310655, 1310655, 600 },
 }
 local FOOD = {
     [724] = 1248422, [733] = 1248688, [787] = 1249519, [1017] = 1248420, [1082] = 1248421, [2680] = 1248420,
@@ -30,7 +35,9 @@ local FOOD = {
     [5476] = 1249521, [5477] = 1248421, [5479] = 1248406, [5480] = 1248422, [5525] = 1248406, [5526] = 1248406,
     [5527] = 1248406, [6038] = 1248406, [6290] = 1249519, [6316] = 1249521, [6887] = 1249520, [6888] = 1248406,
     [6890] = 1248422, [7806] = 19705, [7807] = 19705, [7808] = 19705, [8364] = 1249519, [8957] = 1249521,
-    [10841] = 1249907, [11584] = 19705, [12209] = 1248420, [12210] = 1248421, [12212] = 1248420, [12213] = 1248406,
+    [10841] = 1249907, [11584] = 19705, [11950] = 18191, [13810] = 18125, [13813] = 18141, [19318] = 23697,
+    [21023] = 25661, [23176] = 29040, [232436] = 470361, [232438] = 470367,
+    [12209] = 1248420, [12210] = 1248421, [12212] = 1248420, [12213] = 1248406,
     [12214] = 1248406, [12215] = 1248406, [12216] = 1248421, [12218] = 1248406, [12224] = 1248421,
     [13851] = 1248420, [13927] = 1249519, [13928] = 1249523, [13929] = 1249523, [13930] = 1249521,
     [13931] = 1249520, [13932] = 1249519, [13933] = 1249520, [13934] = 1249519, [13935] = 1249520,
@@ -61,6 +68,10 @@ local WELL_FED = {
     1283082, 1294007, 1302064, 1319310,
 }
 local FOOD_SUB = 5
+-- what is used in the fight has no buff to wait for: explosives, potions and bandages among the consumables, and the
+-- trade goods (runes). The few potions that last are in AURA.
+local FIGHT_SUB = { [0] = true, [1] = true, [7] = true }
+local TRADE_GOODS = 7
 B.AURA, B.FOOD, B.ENCHANT, B.WELL_FED = AURA, FOOD, ENCHANT, WELL_FED
 
 -- ── reading the game ────────────────────────────────────────────────────────
@@ -141,7 +152,8 @@ end
 
 -- ── what an item leaves on you ──────────────────────────────────────────────
 -- "aura", { spell IDs } or "enchant", { enchant IDs }, or nil when nothing lasting is known.
--- An item the tables do not know: a food counts any Well Fed, anything else the aura of its use spell.
+-- An item the tables do not know: a food counts any Well Fed, what is used in the fight nothing, anything else the aura
+-- of its use spell.
 function B.Kind(id)
     local a = AURA[id]
     if a then return "aura", { a[1] } end
@@ -149,6 +161,7 @@ function B.Kind(id)
     if ENCHANT[id] then return "enchant", { ENCHANT[id] } end
     local _, _, _, _, _, class, sub = Instant(id)
     if class == 0 and sub == FOOD_SUB then return "aura", WELL_FED end
+    if class == TRADE_GOODS or (class == 0 and FIGHT_SUB[sub]) then return nil end
     local spell = UseSpell(id)
     if spell then return "aura", { spell } end
     return nil

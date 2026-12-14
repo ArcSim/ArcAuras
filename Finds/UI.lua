@@ -648,10 +648,10 @@ local function Pct(p)
     return "<0.1%"
 end
 
--- a source's drop rate in words: "1.2% in the beta", "4.5% in Classic"; short: just the number
+-- a source's drop rate in words: "8.5% in Forever", "1.2% in the beta", "4.5% in Classic"; short: just the number
 local function RateText(src, short)
     if short then return Pct(src.chance) end
-    return Pct(src.chance) .. (src.beta and " in the beta" or " in Classic")
+    return Pct(src.chance) .. (src.live and " in Forever" or src.beta and " in the beta" or " in Classic")
 end
 
 local SIDE = { Alliance = "a", Horde = "h" }
@@ -833,7 +833,7 @@ local function Spot(en, shown)
 end
 
 -- the status rows, { label, value }: what the item is, how to get it (the first known source; a find with no known
--- source says where it was found), the drop rate for drops (Forever beta's where researched, else Classic's), and
+-- source says where it was found), the drop rate for drops (live Forever's or the beta's where researched, else Classic's), and
 -- who found it
 local ITEM_STATUS = { h = "Changed by a hotfix", c = "Changed from Classic", o = "Old Classic item" }
 local DROPPED = { l = true, o = true, w = true, r = true, c = true }

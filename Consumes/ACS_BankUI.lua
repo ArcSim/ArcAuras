@@ -257,7 +257,8 @@ local function MakeRow(sub, i)
     end
     row:SetScript("OnEnter", function(self)
         if not self.r then return end
-        W.ItemTip(self, self.r.line.item, { { ("Take %d for tonight."):format(self.r.fromBank), NS.TableUI.TIP.arc } })
+        local text = C.Charges(self.r.line) and "Take %d for tonight, partly used ones first." or "Take %d for tonight."
+        W.ItemTip(self, self.r.line.item, { { text:format(self.r.fromBank), NS.TableUI.TIP.arc } })
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return row

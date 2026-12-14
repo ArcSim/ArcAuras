@@ -68,6 +68,13 @@ local function Broker(ldb)
             tt:AddLine(Tr("Left-click: options"), 0.8, 0.86, 0.94)
             tt:AddLine(Tr("Right-click: move layouts"), 0.8, 0.86, 0.94)
             tt:AddLine(Tr("Drag: move this button"), 0.55, 0.6, 0.68)
+            -- what to type, for each module that is on
+            local MOD = NS.Options and NS.Options.Modules
+            if not (MOD and MOD.Commands and tt.AddDoubleLine) then return end
+            tt:AddLine(" ")
+            for _, c in ipairs(MOD.Commands()) do
+                tt:AddDoubleLine(c[1], c[2], 1, 1, 1, 0.247, 0.788, 0.949)
+            end
         end,
     })
 end

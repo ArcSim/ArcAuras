@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 120200, 16001
+## Interface: 120100, 120105, 120107, 120200, 16001
 ## Title: |cff3fc9f2Arc|r Auras
 ## Notes: Icons, icon groups and bars for your cooldowns, auras and resources, all set up from one panel. /arcauras or /arcui2
 ## Notes-deDE: Symbole, Symbolgruppen und Balken für deine Abklingzeiten, Auren und Ressourcen, alles in einem Fenster eingerichtet. /arcauras oder /arcui2
@@ -7,9 +7,9 @@
 ## Notes-zhCN: 为你的技能冷却、光环和资源提供图标、图标组和状态条，全部在一个面板中设置。/arcauras 或 /arcui2
 ## Notes-zhTW: 為你的技能冷卻、光環和資源提供圖示、圖示群組和量條，全部在一個面板中設定。/arcauras 或 /arcui2
 ## Author: Arc
-## Version: 3.5.2.a
+## Version: 3.5.3
 ## IconTexture: Interface\AddOns\ArcAuras\Textures\ArcAuras_Icon_256
-## SavedVariables: ArcAurasDB
+## SavedVariables: ArcAurasDB, ArcAuras_ConsumesCarry
 ## OptionalDeps: ArcUI, Masque
 ## X-Curse-Project-ID: 1713362
 ## X-Wago-ID: ZKxOZv6k
@@ -129,6 +129,9 @@ Bars\AD_Wheel.lua
 Bars\AD_SoundItem.lua
 Bars\AD_AuraBarPrebuild.lua
 Core\AD_LayoutEngine.lua
+#@do-not-package@
+Core\AD_Stacks.lua
+#@end-do-not-package@
 Core\AD_EditOps.lua
 Core\AD_Pins.lua
 Drivers\AD_DriverReminders.lua
@@ -180,6 +183,10 @@ UI\AD_EditorTabs.lua
 UI\AD_EffectsTab.lua
 UI\AD_ExtTriggersUI.lua
 UI\AD_TrackList.lua
+#@do-not-package@
+UI\AD_StackPage.lua
+UI\AD_StackHUD.lua
+#@end-do-not-package@
 UI\AD_CombinedTriggers.lua
 UI\AD_CopyTrigger.lua
 UI\AD_BarEffects.lua

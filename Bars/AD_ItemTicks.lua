@@ -1,4 +1,4 @@
--- AD_ItemTicks: item marks on resource bars, a tick where an item's gain just fits under the max.
+-- AD_ItemTicks: item marks on resource bars, a tick where an item's gain just fits under the max, with the item's icon on it when asked.
 -- Owns the bag and item cooldown reads, their events and the cooldown-end timer; the bars runtime asks for the marks through ResourceCostFractions.
 -- Bag counts and item cooldowns read plain on both games; a secret answer keeps the last plain one.
 local ADDON, NS = ...
@@ -45,7 +45,8 @@ function IT.MarksOf(rec)
         local amount = tonumber(Store.Resolve(rec, "ticks", "itemMarkAmount" .. suf)) or 0
         if #items > 0 and amount > 0 then
             out = out or {}
-            out[#out + 1] = { items = items, amount = amount }
+            out[#out + 1] = { items = items, amount = amount,
+                icon = Store.Resolve(rec, "ticks", "itemMarkIcon" .. suf) == true }
         end
     end
     return out
@@ -84,15 +85,16 @@ function IT.Cooldown(id)
     return s, d, held
 end
 
--- Ready when one of its items is in the bags and off cooldown; else the
--- soonest end among the owned ones still cooling down.
+-- Ready when one of its items is in the bags and off cooldown (the third
+-- return: the first such item); else the soonest end among the owned ones
+-- still cooling down.
 function IT.MarkReady(mark, now)
     local soon
     for _, id in ipairs(mark.items) do
         if IT.Count(id) > 0 then
             local s, d, held = IT.Cooldown(id)
             if not held then
-                if d <= 0 or s + d <= now then return true end
+                if d <= 0 or s + d <= now then return true, nil, id end
                 local e = s + d
                 if not soon or e < soon then soon = e end
             end
@@ -101,18 +103,19 @@ function IT.MarkReady(mark, now)
     return false, soon
 end
 
--- which marks of the bar are up ("10" = first up, second down) and the soonest end
+-- which marks of the bar are up ("1,0" = first up, second down; one with an
+-- icon names its item, so a swap to the next item draws again) and the soonest end
 function IT.State(rec, now)
     local marks = IT.MarksOf(rec)
     if not marks then return nil, "", nil end
     local sig, soon = {}, nil
     for i, m in ipairs(marks) do
-        local ok, e = IT.MarkReady(m, now)
-        m.ready = ok
-        sig[i] = ok and "1" or "0"
+        local ok, e, id = IT.MarkReady(m, now)
+        m.ready, m.id = ok, id
+        sig[i] = ok and (m.icon and tostring(id) or "1") or "0"
         if e and (not soon or e < soon) then soon = e end
     end
-    return marks, table.concat(sig), soon
+    return marks, table.concat(sig, ","), soon
 end
 
 -- One timer for the soonest cooldown end; a later end waits for the next pass.
@@ -162,6 +165,24 @@ function IT.Fractions(entry, range, out)
     if not (marks and type(range) == "number" and range > 0) then return out end
     for _, m in ipairs(marks) do
         if m.ready and m.amount < range then out[#out + 1] = (range - m.amount) / range end
+    end
+    return out
+end
+
+-- The ready marks with Show its icon on, appended to the bar's cost icons
+-- (AD_Bars LayoutCostIcons draws both): the item's picture, its mark's place
+-- and the share of the power it stays lit up to.
+function IT.Icons(entry, range, out)
+    local rec = entry and entry.rec
+    if not (type(range) == "number" and range > 0 and IT.Wants(rec)) then return out end
+    local marks = IT.State(rec, GetTime())
+    for _, m in ipairs(marks) do
+        if m.icon and m.ready and m.amount < range then
+            local frac = (range - m.amount) / range
+            local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(m.id)
+            out = out or {}
+            out[#out + 1] = { tex = tex or 134400, frac = frac, litTo = frac }
+        end
     end
     return out
 end

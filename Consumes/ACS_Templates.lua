@@ -4,101 +4,101 @@ local ADDON, NS = ...
 local D = NS.Data
 local I, G, T, S = D.ITEMS, D.GET, D.TEMPLATES, D.STACK
 
-I["3387"] = { name = "Limited Invulnerability Potion", item = 3387, rule = "fixed", n = 10, note = "immune to physical attacks for 6 sec", price = 19497 }
-I["3824"] = { name = "Shadow Oil", item = 3824, rule = "time", mins = 30, death = false, note = "15% chance of a Shadow Bolt on hit, scales with spell power", price = 7989 }
-I["3826"] = { name = "Troll's Blood Elixir", item = 3826, rule = "time", mins = 60, death = true, note = "12 health every 5 sec, a small extra", price = 1199 }
-I["3829"] = { name = "Frost Oil", item = 3829, rule = "time", mins = 30, death = false, note = "10% chance of a Frostbolt on hit; Shadow Oil is the other pick", price = 8887 }
-I["4392"] = { name = "Advanced Target Dummy", item = 4392, rule = "fixed", n = 5, note = "pulls nearby enemies for 15 sec", price = 6900, prof = "Engineering" }
+I["3387"] = { name = "Limited Invulnerability Potion", item = 3387, rule = "fixed", n = 10, note = "immune to physical attacks for 6 sec", price = 15898 }
+I["3824"] = { name = "Shadow Oil", item = 3824, rule = "time", mins = 30, death = false, note = "15% chance of a Shadow Bolt on hit, scales with spell power", price = 6701 }
+I["3826"] = { name = "Troll's Blood Elixir", item = 3826, rule = "time", mins = 60, death = true, note = "12 health every 5 sec, a small extra", price = 1030 }
+I["3829"] = { name = "Frost Oil", item = 3829, rule = "time", mins = 30, death = false, note = "10% chance of a Frostbolt on hit; Shadow Oil is the other pick", price = 7021 }
+I["4392"] = { name = "Advanced Target Dummy", item = 4392, rule = "fixed", n = 5, note = "pulls nearby enemies for 15 sec", price = 6592, prof = "Engineering" }
 I["5342"] = { name = "Raptor Punch", item = 5342, rule = "time", mins = 5, death = true, note = "MM +0.4%, Survival +0.1% (sim): 4 Intellect for 5 min, mana for MM", price = 184 }
-I["5634"] = { name = "Free Action Potion", item = 5634, rule = "fixed", n = 5, note = "immune to stuns and slows for 30 sec", price = 2385 }
-I["6373"] = { name = "Elixir of Fire Power", item = 6373, rule = "time", mins = 30, death = true, note = "+10 fire spell damage, stacks with Greater Arcane", price = 600 }
-I["7676"] = { name = "Thistle Tea", item = 7676, rule = "pull", n = 1, long = 1, note = "100 energy, on the rune cooldown", price = 1665 }
+I["5634"] = { name = "Free Action Potion", item = 5634, rule = "fixed", n = 5, note = "immune to stuns and slows for 30 sec", price = 2013 }
+I["6373"] = { name = "Elixir of Fire Power", item = 6373, rule = "time", mins = 60, death = true, note = "+10 fire spell damage, stacks with Greater Arcane", price = 550 }
+I["7676"] = { name = "Thistle Tea", item = 7676, rule = "pull", n = 1, long = 1, note = "100 energy, on the rune cooldown", price = 1495 }
 I["8410"] = { name = "R.O.I.D.S.", item = 8410, rule = "time", mins = 60, death = true, note = "+25 Strength for 1 h; one Blasted Lands buff at a time" }
 I["8411"] = { name = "Lung Juice Cocktail", item = 8411, rule = "time", mins = 60, death = true, note = "+25 Stamina for 1 h; one Blasted Lands buff at a time" }
 I["8412"] = { name = "Ground Scorpok Assay", item = 8412, rule = "time", mins = 60, death = true, note = "+25 Agility for 1 h; one Blasted Lands buff at a time" }
-I["8423"] = { name = "Cerebral Cortex Compound", item = 8423, rule = "time", mins = 60, death = true, note = "Ele +0.3% / +0.7%, Elehance +1.1% / +1.2%. Not yet checked beside Arcane Intellect." }
+I["8423"] = { name = "Cerebral Cortex Compound", item = 8423, rule = "time", mins = 60, death = true, note = "Does not stack with Arcane Intellect: only for a raid without a mage. Without Arcane Intellect: Ele +0.3% / +0.7%, Elehance +1.1% / +1.2%." }
 I["8424"] = { name = "Gizzard Gum", item = 8424, rule = "time", mins = 60, death = true, note = "+25 Spirit for 1 h, stacks with raid buffs (not yet checked)" }
 I["8928"] = { name = "Instant Poison VI", item = 8928, rule = "time", mins = 30, death = false, note = "main hand, Asn +7.9%, Sub +2.1%, Combat +6.7% SS / +3.3% BS. 30 min or 250 charges: Assassination and Combat SS use 40-50 a 2 min boss, so reapply every 5-6 pulls", price = 399 }
 I["8952"] = { name = "Roasted Quail", item = 8952, rule = "fixed", n = 10, note = "assumes a happy pet (+25% pet damage)", price = 260 }
-I["9036"] = { name = "Magic Resistance Potion", item = 9036, rule = "fixed", n = 15, note = "+50 to all resistances for 3 min", price = 4595 }
-I["9088"] = { name = "Gift of Arthas", item = 9088, rule = "time", mins = 30, death = true, note = "attackers can catch a disease that makes them take 8 more damage a hit", price = 16395 }
-I["9155"] = { name = "Arcane Elixir", item = 9155, also = { 13454 }, rule = "time", mins = 30, death = true, note = "+20 spell damage; Greater Arcane Elixir counts too", price = 8876 }
-I["9206"] = { name = "Elixir of Greater Strength", item = 9206, also = { 12451 }, rule = "time", mins = 60, death = true, note = "+25 Strength; Juju Power replaces it and counts too", price = 15257 }
-I["9224"] = { name = "Potion of Demon Slaying", item = 9224, rule = "fixed", n = 10, note = "melee: +180 attack power against demons for 5 min", price = 19797 }
-I["9264"] = { name = "Elixir of Shadow Power", item = 9264, rule = "time", mins = 30, death = true, note = "+40 shadow spell damage, stacks with Greater Arcane", price = 31007 }
+I["9036"] = { name = "Magic Resistance Potion", item = 9036, rule = "fixed", n = 15, note = "+50 to all resistances for 3 min", price = 3220 }
+I["9088"] = { name = "Gift of Arthas", item = 9088, rule = "time", mins = 60, death = true, note = "attackers can catch a disease that makes them take 8 more damage a hit", price = 13079 }
+I["9155"] = { name = "Arcane Elixir", item = 9155, also = { 13454 }, rule = "time", mins = 60, death = true, note = "+20 spell damage; Greater Arcane Elixir counts too", price = 7274 }
+I["9206"] = { name = "Elixir of Greater Strength", item = 9206, also = { 12451 }, rule = "time", mins = 60, death = true, note = "+25 Strength; Juju Power replaces it and counts too", price = 12895 }
+I["9224"] = { name = "Potion of Demon Slaying", item = 9224, rule = "fixed", n = 10, note = "melee: +180 attack power against demons for 5 min", price = 15593 }
+I["9264"] = { name = "Elixir of Shadow Power", item = 9264, rule = "time", mins = 60, death = true, note = "+40 shadow spell damage, stacks with Greater Arcane", price = 28877 }
 I["10646"] = { name = "Goblin Sapper Charge", item = 10646, rule = "pull", n = 1, long = 1, note = "engineers: Asn +0.2%, Sub +0.2%, Combat +0.1% SS / +0.2% BS beside Dense Dynamite", price = 6498, prof = "Engineering" }
-I["12217"] = { name = "Dragonbreath Chili", item = 12217, rule = "time", mins = 10, death = true, note = "fire breath on melee hits, scales with spell power; stacks with Well Fed", price = 5389 }
-I["12404"] = { name = "Dense Sharpening Stone", item = 12404, also = { 12643 }, rule = "time", mins = 30, death = false, note = "+8 weapon damage; Dense Weightstone (maces, staves) counts too", price = 1270 }
+I["12217"] = { name = "Dragonbreath Chili", item = 12217, rule = "time", mins = 10, death = true, note = "fire breath on melee hits, scales with spell power; stacks with Well Fed", price = 4799 }
+I["12404"] = { name = "Dense Sharpening Stone", item = 12404, also = { 12643 }, rule = "time", mins = 30, death = false, note = "+8 weapon damage; Dense Weightstone (maces, staves) counts too", price = 965 }
 I["12451"] = { name = "Juju Power", item = 12451, rule = "time", mins = 30, death = true, note = "+30 Strength; replaces Elixir of Greater Strength" }
 I["12460"] = { name = "Juju Might", item = 12460, rule = "time", mins = 10, death = true, note = "+40 attack power for 10 min; Winterfall Firewater is the buyable one" }
 I["12662"] = { name = "Demonic Rune", item = 12662, also = { 20520 }, rule = "pull", n = 1, long = 2, note = "MM and BM mana (sim, lists); Dark Rune is the same effect" }
-I["12820"] = { name = "Winterfall Firewater", item = 12820, also = { 246948, 12460 }, rule = "time", mins = 20, death = true, note = "+35 attack power for 20 min; Distilled Firewater is the same, Juju Might counts too", price = 10996 }
-I["13442"] = { name = "Mighty Rage Potion", item = 13442, rule = "pull", n = 2, long = 3, note = "45 to 75 rage and +60 Strength for 20 sec", price = 26650 }
+I["12820"] = { name = "Winterfall Firewater", item = 12820, also = { 246948, 12460 }, rule = "time", mins = 30, death = true, note = "+35 attack power for 30 min; Distilled Firewater is the same, Juju Might counts too", price = 9021 }
+I["13442"] = { name = "Mighty Rage Potion", item = 13442, rule = "pull", n = 2, long = 3, note = "45 to 75 rage and +60 Strength for 20 sec", price = 20988 }
 I["13443"] = { name = "Superior Mana Potion", item = 13443, rule = "pull", n = 1, long = 2, note = "BM / MM wipe nights: the cheaper mana potion (sim, lists)", price = 8600 }
-I["13444"] = { name = "Major Mana Potion", item = 13444, rule = "pull", n = 1, long = 2, note = "1350 to 2250 mana", price = 26500 }
-I["13445"] = { name = "Elixir of Greater Defense", item = 13445, rule = "time", mins = 60, death = true, note = "tanks: +450 armor; does not stack with Phalanx's armor", price = 4400 }
-I["13452"] = { name = "Elixir of the Mongoose", item = 13452, rule = "time", mins = 30, death = true, note = "+25 Agility and 2% crit (only one elixir's 2% crit counts)", price = 11324 }
-I["13454"] = { name = "Greater Arcane Elixir", item = 13454, rule = "time", mins = 60, death = true, note = "+35 spell damage", price = 29000 }
-I["13455"] = { name = "Greater Stoneshield Potion", item = 13455, rule = "pull", n = 2, long = 3, note = "+2000 armor for 2 min, the tank potion", price = 2875 }
-I["13456"] = { name = "Greater Frost Protection Potion", item = 13456, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 frost damage", price = 13798 }
-I["13457"] = { name = "Greater Fire Protection Potion", item = 13457, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 fire damage", price = 14993 }
-I["13458"] = { name = "Greater Nature Protection Potion", item = 13458, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 nature damage", price = 19099 }
-I["13459"] = { name = "Greater Shadow Protection Potion", item = 13459, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 shadow damage", price = 17027 }
-I["13461"] = { name = "Greater Arcane Protection Potion", item = 13461, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 arcane damage", price = 12972 }
-I["13510"] = { name = "Flask of the Titans", item = 13510, rule = "time", mins = 120, death = false, note = "+1200 health for 2 h, stays through death", price = 434371 }
-I["13511"] = { name = "Flask of Distilled Wisdom", item = 13511, rule = "time", mins = 120, death = false, note = "+2000 mana for 2 h, the healers' flask", price = 414993 }
-I["13512"] = { name = "Flask of Supreme Power", item = 13512, rule = "time", mins = 120, death = false, note = "+150 spell damage for 2 h, stays through death", price = 428995 }
+I["13444"] = { name = "Major Mana Potion", item = 13444, rule = "pull", n = 1, long = 2, note = "1350 to 2250 mana", price = 26296 }
+I["13445"] = { name = "Elixir of Greater Defense", item = 13445, rule = "time", mins = 60, death = true, note = "tanks: +450 armor; does not stack with Phalanx's armor", price = 3342 }
+I["13452"] = { name = "Elixir of the Mongoose", item = 13452, rule = "time", mins = 60, death = true, note = "+25 Agility and 2% crit (only one elixir's 2% crit counts)", price = 10192 }
+I["13454"] = { name = "Greater Arcane Elixir", item = 13454, rule = "time", mins = 60, death = true, note = "+35 spell damage", price = 24491 }
+I["13455"] = { name = "Greater Stoneshield Potion", item = 13455, rule = "pull", n = 2, long = 3, note = "+2000 armor for 2 min, the tank potion", price = 2601 }
+I["13456"] = { name = "Greater Frost Protection Potion", item = 13456, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 frost damage", price = 10144 }
+I["13457"] = { name = "Greater Fire Protection Potion", item = 13457, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 fire damage", price = 12820 }
+I["13458"] = { name = "Greater Nature Protection Potion", item = 13458, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 nature damage", price = 16399 }
+I["13459"] = { name = "Greater Shadow Protection Potion", item = 13459, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 shadow damage", price = 14500 }
+I["13461"] = { name = "Greater Arcane Protection Potion", item = 13461, rule = "fixed", n = 5, note = "absorbs 1950 to 3250 arcane damage", price = 9999 }
+I["13510"] = { name = "Flask of the Titans", item = 13510, rule = "time", mins = 120, death = false, note = "+1200 health for 2 h, stays through death", price = 422900 }
+I["13511"] = { name = "Flask of Distilled Wisdom", item = 13511, rule = "time", mins = 120, death = false, note = "+2000 mana for 2 h, the healers' flask", price = 409951 }
+I["13512"] = { name = "Flask of Supreme Power", item = 13512, rule = "time", mins = 120, death = false, note = "+150 spell damage for 2 h, stays through death", price = 399965 }
 I["13603"] = { name = "Major Spellstone", item = 13603, rule = "time", mins = 120, death = false, note = "+21 shadow damage and 2% haste on the weapon, stacks with Wizard Oil" }
 I["13701"] = { name = "Major Firestone", item = 13701, rule = "time", mins = 120, death = false, note = "+21 fire damage and 2% spell crit on the weapon, stacks with Wizard Oil" }
-I["13933"] = { name = "Lobster Stew", item = 13933, also = { 13935 }, rule = "time", mins = 15, death = false, note = "+28 spell damage; Baked Salmon is the same. Well Fed stays through death", price = 860 }
-I["14530"] = { name = "Heavy Runecloth Bandage", item = 14530, rule = "fixed", n = 20, note = "heals 2504 over 8 sec; needs First Aid 225", price = 1175, prof = "First Aid" }
+I["13933"] = { name = "Lobster Stew", item = 13933, also = { 13935 }, rule = "time", mins = 15, death = false, note = "+28 spell damage; Baked Salmon is the same. Well Fed stays through death", price = 838 }
+I["14530"] = { name = "Heavy Runecloth Bandage", item = 14530, rule = "fixed", n = 20, note = "heals 2504 over 8 sec; needs First Aid 225", price = 1204, prof = "First Aid" }
 I["18042"] = { name = "Thorium Headed Arrow", item = 18042, rule = "fixed", n = 2000, note = "the cheap arrow; 36 (Survival) to 51 (MM) a minute of combat", price = 29 }
 I["18284"] = { name = "Kreeg's Stout Beatdown", item = 18284, rule = "time", mins = 15, death = true, note = "+25 Spirit, -5 Intellect; stacks with Well Fed", price = 1500 }
-I["18588"] = { name = "Ez-Thro Dynamite II", item = 18588, also = { 260814 }, rule = "pull", n = 2, long = 4, note = "213 to 287 fire damage, anyone can use it; SAF-T Clever counts too", price = 5098 }
+I["18588"] = { name = "Ez-Thro Dynamite II", item = 18588, also = { 260814 }, rule = "pull", n = 2, long = 4, note = "213 to 287 fire damage, anyone can use it; SAF-T Clever counts too", price = 2479 }
 I["18641"] = { name = "Dense Dynamite", item = 18641, rule = "pull", n = 2, long = 4, note = "engineers: the same damage as SAF-T Clever Dynamite for 0.27g", price = 2696, prof = "Engineering" }
-I["20520"] = { name = "Dark Rune", item = 20520, also = { 12662 }, rule = "pull", n = 0, long = 2, note = "900 to 1500 mana, its own cooldown beside potions; Demonic Rune counts too", price = 25090 }
-I["20747"] = { name = "Lesser Mana Oil", item = 20747, rule = "time", mins = 30, death = false, note = "10 mana every 5 sec and +20 healing; beats Wizard Oil for healers", price = 4473 }
-I["20750"] = { name = "Wizard Oil", item = 20750, also = { 20749 }, rule = "time", mins = 30, death = false, note = "+24 spell damage; Brilliant Wizard Oil counts too", price = 13895 }
+I["20520"] = { name = "Dark Rune", item = 20520, also = { 12662 }, rule = "pull", n = 0, long = 2, note = "900 to 1500 mana, its own cooldown beside potions; Demonic Rune counts too", price = 26090 }
+I["20747"] = { name = "Lesser Mana Oil", item = 20747, rule = "time", mins = 30, death = false, note = "10 mana every 5 sec and +20 healing; beats Wizard Oil for healers", price = 3000 }
+I["20750"] = { name = "Wizard Oil", item = 20750, also = { 20749 }, rule = "time", mins = 30, death = false, note = "+24 spell damage; Brilliant Wizard Oil counts too", price = 9899 }
 I["20844"] = { name = "Deadly Poison V", item = 20844, rule = "time", mins = 30, death = false, note = "off hand, Asn +21.9%, Sub +6.1%, Combat +12.6% SS / +8.0% BS. 30 min or 240 charges: Assassination uses ~48 a 2 min boss, so reapply every 5 pulls", price = 600 }
-I["21151"] = { name = "Rumsey Rum Black Label", item = 21151, rule = "time", mins = 15, death = true, note = "+15 Stamina, stacks with Well Fed", price = 1598 }
-I["21546"] = { name = "Elixir of Holy Power", item = 21546, rule = "time", mins = 30, death = true, note = "+40 holy spell damage (Forever's rework of Greater Firepower)", price = 9496 }
-I["247755"] = { name = "Elixir of Minor Force", item = 247755, rule = "time", mins = 30, death = true, note = "+1 physical damage a hit, cheap", price = 199 }
-I["249870"] = { name = "Sage's Tea", item = 249870, rule = "time", mins = 15, death = false, note = "+44 healing for healers. Well Fed stays through death", price = 3254 }
-I["250067"] = { name = "Bat Hachee", item = 250067, rule = "time", mins = 15, death = false, note = "Enh +0.9% / +0.9%. Well Fed stays through death.", price = 1877 }
-I["250069"] = { name = "Flank au Poivre", item = 250069, also = { 250072 }, rule = "time", mins = 15, death = false, note = "+20 Agility; Swiftstrike Steak is the same. Well Fed stays through death", price = 1424 }
-I["250070"] = { name = "Bear Bruscitti", item = 250070, also = { 20452, 250071 }, rule = "time", mins = 15, death = false, note = "+20 Strength; Smoked Desert Dumplings and Steaming Stag Steak are the same. Well Fed stays through death", price = 1698 }
+I["21151"] = { name = "Rumsey Rum Black Label", item = 21151, rule = "time", mins = 15, death = true, note = "+15 Stamina, stacks with Well Fed", price = 1500 }
+I["21546"] = { name = "Elixir of Holy Power", item = 21546, rule = "time", mins = 60, death = true, note = "+40 holy spell damage (Forever's rework of Greater Firepower)", price = 8800 }
+I["247755"] = { name = "Elixir of Minor Force", item = 247755, rule = "time", mins = 60, death = true, note = "+1 physical damage a hit, cheap", price = 145 }
+I["249870"] = { name = "Sage's Tea", item = 249870, rule = "time", mins = 15, death = false, note = "+44 healing for healers. Well Fed stays through death", price = 3124 }
+I["250067"] = { name = "Bat Hachee", item = 250067, rule = "time", mins = 15, death = false, note = "Enh +0.9% / +0.9%. Well Fed stays through death.", price = 1875 }
+I["250069"] = { name = "Flank au Poivre", item = 250069, also = { 250072 }, rule = "time", mins = 15, death = false, note = "+20 Agility; Swiftstrike Steak is the same. Well Fed stays through death", price = 1622 }
+I["250070"] = { name = "Bear Bruscitti", item = 250070, also = { 20452, 250071 }, rule = "time", mins = 15, death = false, note = "+20 Strength; Smoked Desert Dumplings and Steaming Stag Steak are the same. Well Fed stays through death", price = 1599 }
 I["250072"] = { name = "Swiftstrike Steak", item = 250072, rule = "time", mins = 15, death = false, note = "Asn +1.2%, Sub +1.2%, Combat +1.2% SS / +1.2% BS (sim, 2 min boss)", price = 2055 }
-I["250081"] = { name = "Clam Linguine", item = 250081, also = { 250068 }, rule = "time", mins = 15, death = false, note = "+20 Stamina; Savory Turtle Stew is the same. Well Fed stays through death", price = 1374 }
-I["250329"] = { name = "Elixir of the Phalanx", item = 250329, rule = "time", mins = 30, death = true, note = "+400 health and +500 armor", price = 30394 }
-I["250333"] = { name = "Greater Cleric's Elixir", item = 250333, rule = "time", mins = 30, death = true, note = "+40 healing, the only elixir that adds healing", price = 29987 }
-I["250335"] = { name = "Elixir of Greater Fortitude", item = 250335, also = { 250329 }, rule = "time", mins = 30, death = true, note = "+400 health; Elixir of the Phalanx counts too", price = 24560 }
-I["250337"] = { name = "Elixir of the Owl", item = 250337, rule = "time", mins = 30, death = true, note = "only its 2% crit counts (Arcane Intellect overwrites its Intellect); Mongoose, Grizzly, Whale or Sages give the same crit", price = 39003 }
-I["250340"] = { name = "Lesser Mageblood Elixir", item = 250340, also = { 250341 }, rule = "time", mins = 30, death = true, note = "6 mana every 5 sec; Greater Mageblood counts too", price = 4189 }
-I["250341"] = { name = "Greater Mageblood Elixir", item = 250341, rule = "time", mins = 30, death = true, note = "20 mana every 5 sec", price = 37500 }
-I["250343"] = { name = "Elixir of Nature Power", item = 250343, rule = "time", mins = 30, death = true, note = "+40 nature spell damage, stacks with Greater Arcane", price = 29989 }
-I["250348"] = { name = "Elixir of the Whale", item = 250348, also = { 250338 }, rule = "time", mins = 30, death = true, note = "+25 Spirit and 2% crit; Elixir of Sages is the same, any 2% crit elixir gives the crit", price = 34997 }
-I["250351"] = { name = "Elixir of the Grizzly", item = 250351, rule = "time", mins = 30, death = true, note = "+25 Strength and 2% crit (overrides Juju Power)", price = 32498 }
-I["250936"] = { name = "Superior Spellblasting Potion", item = 250936, also = { 250937 }, rule = "pull", n = 2, long = 3, note = "+33 spell damage for 30 sec; Major counts too", price = 14782 }
-I["250937"] = { name = "Major Spellblasting Potion", item = 250937, rule = "pull", n = 2, long = 3, note = "+47 spell damage for 30 sec, on every potion cooldown", price = 25000 }
+I["250081"] = { name = "Clam Linguine", item = 250081, also = { 250068 }, rule = "time", mins = 15, death = false, note = "+20 Stamina; Savory Turtle Stew is the same. Well Fed stays through death", price = 1268 }
+I["250329"] = { name = "Elixir of the Phalanx", item = 250329, rule = "time", mins = 60, death = true, note = "+400 health and +500 armor", price = 23920 }
+I["250333"] = { name = "Greater Cleric's Elixir", item = 250333, rule = "time", mins = 60, death = true, note = "+40 healing, the only elixir that adds healing", price = 25945 }
+I["250335"] = { name = "Elixir of Greater Fortitude", item = 250335, also = { 250329 }, rule = "time", mins = 60, death = true, note = "+400 health; Elixir of the Phalanx counts too", price = 16472 }
+I["250337"] = { name = "Elixir of the Owl", item = 250337, rule = "time", mins = 60, death = true, note = "only its 2% crit counts (Arcane Intellect overwrites its Intellect); Mongoose, Grizzly, Whale or Sages give the same crit", price = 38578 }
+I["250340"] = { name = "Lesser Mageblood Elixir", item = 250340, also = { 250341 }, rule = "time", mins = 60, death = true, note = "6 mana every 5 sec; Greater Mageblood counts too", price = 3616 }
+I["250341"] = { name = "Greater Mageblood Elixir", item = 250341, rule = "time", mins = 60, death = true, note = "20 mana every 5 sec", price = 33689 }
+I["250343"] = { name = "Elixir of Nature Power", item = 250343, rule = "time", mins = 60, death = true, note = "+40 nature spell damage, stacks with Greater Arcane", price = 24982 }
+I["250348"] = { name = "Elixir of the Whale", item = 250348, also = { 250338 }, rule = "time", mins = 60, death = true, note = "+25 Spirit and 2% crit; Elixir of Sages is the same, any 2% crit elixir gives the crit", price = 30495 }
+I["250351"] = { name = "Elixir of the Grizzly", item = 250351, rule = "time", mins = 60, death = true, note = "+25 Strength and 2% crit (overrides Juju Power)", price = 29980 }
+I["250936"] = { name = "Superior Spellblasting Potion", item = 250936, also = { 250937 }, rule = "pull", n = 2, long = 3, note = "+33 spell damage for 30 sec; Major counts too", price = 9879 }
+I["250937"] = { name = "Major Spellblasting Potion", item = 250937, rule = "pull", n = 2, long = 3, note = "+47 spell damage for 30 sec, on every potion cooldown", price = 21067 }
 I["250941"] = { name = "Greater Frenzy Potion", item = 250941, rule = "pull", n = 2, long = 3, note = "-0.3% against Major Frenzy (sim)", price = 8342 }
 I["250943"] = { name = "Major Frenzy Potion", item = 250943, rule = "pull", n = 2, long = 3, note = "Survival +0.6%, BM +0.5% (sim); MM loses 2.6% with it: it takes the mana potion's cooldown", price = 29857 }
-I["250954"] = { name = "Potion of Elemental Purging", item = 250954, rule = "fixed", n = 15, note = "casters: +105 spell damage against elementals for 5 min", price = 16973 }
-I["250955"] = { name = "Potion of Beast Slaying", item = 250955, rule = "fixed", n = 15, note = "melee: +180 attack power against beasts for 5 min", price = 9295 }
-I["260814"] = { name = "SAF-T Clever Dynamite", item = 260814, rule = "pull", n = 2, long = 4, note = "340 to 460 fire damage, needs no profession", price = 24995 }
+I["250954"] = { name = "Potion of Elemental Purging", item = 250954, rule = "fixed", n = 15, note = "casters: +105 spell damage against elementals for 5 min", price = 15070 }
+I["250955"] = { name = "Potion of Beast Slaying", item = 250955, rule = "fixed", n = 15, note = "melee: +180 attack power against beasts for 5 min", price = 9398 }
+I["260814"] = { name = "SAF-T Clever Dynamite", item = 260814, rule = "pull", n = 2, long = 4, note = "340 to 460 fire damage, needs no profession", price = 16757 }
 I["274274"] = { name = "Flask of Natural Aggression", item = 274274, rule = "time", mins = 120, death = false, note = "Survival Auto Weave +1.8%, BM +1.8%, MM +1.8% (sim, 2 min)" }
 I["274275"] = { name = "Flask of Natural Precision", item = 274275, rule = "time", mins = 120, death = false, note = "Survival Kick Weave +1.9% (sim, 2 min); Aggression there -0.3%" }
 I["274387"] = { name = "Swiftfeather Arrow", item = 274387, rule = "fixed", n = 2000, note = "+0.9% Survival, +1.4% BM, +1.7% MM over Thorium Headed Arrow (sim); 2,000 is about 40 (MM) to 56 (Survival) minutes of combat" }
-I["277499"] = { name = "Scroll of Greater Cryoblast", item = 277499, rule = "pull", n = 2, long = 4, note = "448 to 568 frost damage, explosive cooldown, stand still", price = 1388 }
-I["277500"] = { name = "Scroll of Imbue Greater Flame", item = 277500, rule = "time", mins = 60, death = false, note = "+20 fire damage on a staff, stacks with Wizard Oil", price = 758 }
-I["277502"] = { name = "Scroll of Imbue Precision", item = 277502, rule = "time", mins = 60, death = false, note = "+1% crit on a staff, stacks with Wizard Oil", price = 963 }
+I["277499"] = { name = "Scroll of Greater Cryoblast", item = 277499, rule = "pull", n = 2, long = 4, note = "448 to 568 frost damage, explosive cooldown, stand still", price = 1100 }
+I["277500"] = { name = "Scroll of Imbue Greater Flame", item = 277500, rule = "time", mins = 60, death = false, note = "+20 fire damage on a staff, stacks with Wizard Oil", price = 199 }
+I["277502"] = { name = "Scroll of Imbue Precision", item = 277502, rule = "time", mins = 60, death = false, note = "+1% crit on a staff, stacks with Wizard Oil", price = 1499 }
 
-G[8410] = G[8410] or { get = "turnin", how = "Bloodmage Drazial (Blasted Lands 50.6, 14.2, level 45+): Snickerfang Jowls once, then Rage of Ages (repeatable), one each.", mats = { { item = 8391, n = 3, price = 679 }, { item = 8392, n = 2, price = 4863 }, { item = 8393, n = 1, price = 10499 } } }
-G[8411] = G[8411] or { get = "turnin", how = "Bloodmage Drazial (Blasted Lands 50.6, 14.2, level 45+): A Boar's Vitality once, then Spirit of the Boar (repeatable), one each.", mats = { { item = 8392, n = 3, price = 4863 }, { item = 8393, n = 2, price = 10499 }, { item = 8394, n = 1, price = 7700 } } }
-G[8412] = G[8412] or { get = "turnin", how = "Bloodmage Drazial (Blasted Lands 50.6, 14.2, level 45+): The Decisive Striker once, then Salt of the Scorpok (repeatable), one each.", mats = { { item = 8393, n = 3, price = 10499 }, { item = 8396, n = 2, price = 16500 }, { item = 8392, n = 1, price = 4863 } } }
-G[8424] = G[8424] or { get = "turnin", how = "Bloodmage Lynnore (Blasted Lands 50.6, 14.3, level 45+): Vulture's Vigor once, then Spiritual Domination (repeatable), one each.", mats = { { item = 8396, n = 10, price = 16500 }, { item = 8391, n = 2, price = 679 } } }
+G[8410] = G[8410] or { get = "turnin", how = "Bloodmage Drazial (Blasted Lands 50.6, 14.2, level 45+): Snickerfang Jowls once, then Rage of Ages (repeatable), one each.", mats = { { item = 8391, n = 3, price = 595 }, { item = 8392, n = 2, price = 4199 }, { item = 8393, n = 1, price = 6055 } } }
+G[8411] = G[8411] or { get = "turnin", how = "Bloodmage Drazial (Blasted Lands 50.6, 14.2, level 45+): A Boar's Vitality once, then Spirit of the Boar (repeatable), one each.", mats = { { item = 8392, n = 3, price = 4199 }, { item = 8393, n = 2, price = 6055 }, { item = 8394, n = 1, price = 6450 } } }
+G[8412] = G[8412] or { get = "turnin", how = "Bloodmage Drazial (Blasted Lands 50.6, 14.2, level 45+): The Decisive Striker once, then Salt of the Scorpok (repeatable), one each.", mats = { { item = 8393, n = 3, price = 6055 }, { item = 8396, n = 2, price = 14845 }, { item = 8392, n = 1, price = 4199 } } }
+G[8424] = G[8424] or { get = "turnin", how = "Bloodmage Lynnore (Blasted Lands 50.6, 14.3, level 45+): Vulture's Vigor once, then Spiritual Domination (repeatable), one each.", mats = { { item = 8396, n = 10, price = 14845 }, { item = 8391, n = 2, price = 595 } } }
 G[8928] = G[8928] or { get = "craft", how = "Rogue Poisons skill (trainer recipe): 4 Dust of Deterioration (vendor) + 1 Crystal Vial; Alterac Valley's reagent vendors (Kurdrum Barleybeard, Yaelika Farclaw) sell it too. Main hand", mats = { { item = 8924, n = 4, price = 100 }, { item = 8925, n = 1, price = 478 } } }
-G[12451] = G[12451] or { get = "turnin", how = "Witch Doctor Mau'ari, Everlook (Winterspring 61.9, 38.3), level 55+: Winterfall E'ko, one Juju Power each (repeatable).", mats = { { item = 12431, n = 1, price = 10943 } } }
-G[12460] = G[12460] or { get = "turnin", how = "Witch Doctor Mau'ari, Everlook (Winterspring 61.9, 38.3), level 55+: Frostmaul E'ko, one Juju Might each (repeatable).", mats = { { item = 12436, n = 1, price = 25092 } } }
+G[12451] = G[12451] or { get = "turnin", how = "Witch Doctor Mau'ari, Everlook (Winterspring 61.9, 38.3), level 55+: Winterfall E'ko, one Juju Power each (repeatable).", mats = { { item = 12431, n = 1, price = 7749 } } }
+G[12460] = G[12460] or { get = "turnin", how = "Witch Doctor Mau'ari, Everlook (Winterspring 61.9, 38.3), level 55+: Frostmaul E'ko, one Juju Might each (repeatable).", mats = { { item = 12436, n = 1, price = 26000 } } }
 G[13603] = G[13603] or { get = "craft", how = "The warlock makes it with a Soul Shard (Create Spellstone). Binds when picked up." }
 G[13701] = G[13701] or { get = "craft", how = "The warlock makes it with a Soul Shard (Create Firestone). Binds when picked up." }
 G[20844] = G[20844] or { get = "craft", how = "Rogue Poisons skill (trainer recipe): 7 Deathweed + 1 Crystal Vial; Alterac Valley's reagent vendors (Kurdrum Barleybeard, Yaelika Farclaw) sell it too. Off hand", mats = { { item = 5173, n = 7, price = 50 }, { item = 8925, n = 1, price = 478 } } }
@@ -115,7 +115,7 @@ S[7676] = { cd = "Rune, Thistle Tea, Target Dummy", secs = 120, own = 300 }
 S[8410] = { cd = "Blasted Lands buff", secs = 3600, slot = "Blasted Lands buff", proof = 1 }
 S[8411] = { cd = "Blasted Lands buff", secs = 3600, slot = "Blasted Lands buff", proof = 1 }
 S[8412] = { cd = "Blasted Lands buff", secs = 3600, slot = "Blasted Lands buff", proof = 1 }
-S[8423] = { cd = "Blasted Lands buff", secs = 3600, slot = "Blasted Lands buff", proof = 1 }
+S[8423] = { cd = "Blasted Lands buff", secs = 3600, slot = "Blasted Lands buff", slotAlso = { "Intellect buff (Arcane Intellect)" }, proof = 1 }
 S[8424] = { cd = "Blasted Lands buff", secs = 3600, slot = "Blasted Lands buff", proof = 1 }
 S[8928] = { slot = "Weapon imbue: main hand", proof = 0 }
 S[9036] = { cd = "Potion", secs = 120 }

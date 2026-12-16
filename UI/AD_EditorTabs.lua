@@ -240,14 +240,9 @@ function ET.CardStart(pg, spec)
     return c
 end
 
--- Marks the card's rows, which the search's jump reads, and counts a sound
--- row's Play button in the card's width.
+-- Marks the card's rows, which the search's jump reads.
 function ET.CardEnd(c)
-    for _, r in ipairs(c:Rows()) do
-        r._adCard = c
-        local m = r._adMeta
-        if m and m.def and m.def.t == "sound" then r._colTrail = 58 end
-    end
+    for _, r in ipairs(c:Rows()) do r._adCard = c end
     return c
 end
 
@@ -274,7 +269,7 @@ local GLOW_ORDER = { "When", "TimeUnit", "TimePct", "TimeSec", "AuraLength", "Ty
 -- When each glow card fires, in plain words for its header.
 local WARN_WORDS = { ammo = "your ammo runs low", petHealth = "your pet's health is low",
     petMood = "your pet is not happy" }
-local AURA_WORDS = { always = "the aura is up", pandemic = "the last 30% of it", time = "little time is left",
+local AURA_WORDS = { always = "the aura is up", pandemic = NS.IsForever == true and "the last 30% of it" or "its pandemic window", time = "little time is left",
     missing = "the aura is missing", both = "always" }
 ET.GLOW_WHEN = {
     -- a deck's glows have cards of their own; Nature's Guardian, a timer, keeps When ready

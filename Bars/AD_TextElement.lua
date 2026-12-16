@@ -44,11 +44,13 @@ TX.countFmts = {}  -- [prefix|suffix] = the stack count's rule formatter
 
 local SOURCES = {}
 for _, s in ipairs(Schema.TEXT_SOURCES or {}) do SOURCES[s] = true end
-local NUMERIC = { power = true, health = true, combo = true, ammo = true, spellCharges = true, auraStacks = true }
-local COUNTED = { combo = true, ammo = true, spellCharges = true }
+local NUMERIC = { power = true, health = true, absorb = true, combo = true, ammo = true, spellCharges = true, auraStacks = true }
+local COUNTED = { absorb = true, combo = true, ammo = true, spellCharges = true }
 local TIMED = { spellCd = true, auraTime = true }
 local AURA = { auraTime = true, auraStacks = true }
 local CUSTOM = { rules = true, custom = true }
+-- a value of the unit the text names
+local ON_UNIT = { health = true, absorb = true, name = true }
 -- words, not a value: typed, or custom words on a spell's or an aura's state
 local WORDS = { static = true, spellText = true, auraText = true }
 local SPELL_WHEN, AURA_WHEN = {}, {}
@@ -377,6 +379,11 @@ function TX.PaintHealth(e)
     end
 end
 
+-- Every absorb shield on the unit, added up: hidden from us, so only shown.
+function TX.PaintAbsorb(e)
+    TX.Number(e, UnitGetTotalAbsorbs and UnitGetTotalAbsorbs(e.rec.driver.unit or "player"))
+end
+
 -- The separator between a first name and a surname, the game's own.
 function TX.NameSeparator()
     local C = Constants and Constants.CharacterNameSeparatorConsts
@@ -401,7 +408,7 @@ function TX.PaintName(e)
     TX.Write(e, first, false)
 end
 
--- A unit's health or name hides while the unit is not there (an empty party
+-- A unit's health, shields or name hides while the unit is not there (an empty party
 -- slot, no target), as health bars do; never the player's, and never while the
 -- options are open (the sample shows). UnitExists can read secret in combat on
 -- Forever: then the host's alpha is set from it C-side.
@@ -409,7 +416,7 @@ function TX.UnitGate(e)
     local host = e.txHost
     if not host then return end
     local s = TX.Source(e.rec)
-    local unit = (s == "health" or s == "name") and (e.rec.driver.unit or "player") or "player"
+    local unit = ON_UNIT[s] and (e.rec.driver.unit or "player") or "player"
     if unit == "player" or K.IsEditMode() or not UnitExists then
         host:SetAlpha(1)
         return
@@ -1077,7 +1084,8 @@ function TX.AttachProc(e)
 end
 
 TX.PAINT = {
-    static = TX.PaintStatic, power = TX.PaintPower, health = TX.PaintHealth, name = TX.PaintName, combo = TX.PaintCombo,
+    static = TX.PaintStatic, power = TX.PaintPower, health = TX.PaintHealth, absorb = TX.PaintAbsorb,
+    name = TX.PaintName, combo = TX.PaintCombo,
     ammo = TX.PaintAmmo, petMood = TX.PaintMood, range = TX.PaintRange, clock = TX.PaintClock,
     spellCd = TX.FeedCooldown, spellCharges = TX.PaintCharges, rules = TX.PaintCustom,
     custom = TX.PaintCustom, spellText = TX.PaintSpellText, auraText = TX.PaintAuraText, proc = TX.PaintProc,
@@ -1144,11 +1152,11 @@ local function HealthPred(unit)
     end
 end
 
--- a unit's health and name texts (nil: every one), what a swap of the unit repaints
+-- a unit's health, shield and name texts (nil: every one), what a swap of the unit repaints
 local function UnitPred(unit)
     return function(e)
         local s = TX.Source(e.rec)
-        return (s == "health" or s == "name") and (unit == nil or (e.rec.driver.unit or "player") == unit)
+        return ON_UNIT[s] == true and (unit == nil or (e.rec.driver.unit or "player") == unit)
     end
 end
 
@@ -1190,10 +1198,16 @@ TX.HANDLERS = {
         if IsSecret(unit) then unit = nil end
         PaintWhere("health", HealthPred(unit))
     end,
+    UNIT_ABSORB_AMOUNT_CHANGED = function(_, unit)
+        if IsSecret(unit) then unit = nil end
+        PaintWhere("absorb", function(e)
+            return TX.Source(e.rec) == "absorb" and (unit == nil or (e.rec.driver.unit or "player") == unit)
+        end)
+    end,
     PLAYER_TARGET_CHANGED = function()
         PaintWhere("target", function(e)
             local s = TX.Source(e.rec)
-            local onUnit = (s == "health" or s == "name") and (e.rec.driver.unit or "player") == "target"
+            local onUnit = ON_UNIT[s] and (e.rec.driver.unit or "player") == "target"
             return onUnit or s == "combo" or UsablePred(e)
         end)
         TX.NudgeAuras("target")
@@ -1206,7 +1220,7 @@ TX.HANDLERS = {
         if unit ~= nil and unit ~= "player" and not IsSecret(unit) then return end
         PaintWhere("pet", function(e)
             local s = TX.Source(e.rec)
-            return ((s == "health" or s == "name") and (e.rec.driver.unit or "player") == "pet") or s == "petMood"
+            return (ON_UNIT[s] and (e.rec.driver.unit or "player") == "pet") or s == "petMood"
         end)
         TX.NudgeAuras("pet")
     end,
@@ -1220,7 +1234,7 @@ TX.HANDLERS = {
     GROUP_ROSTER_UPDATE = function()
         PaintWhere("roster", function(e)
             local s = TX.Source(e.rec)
-            return (s == "health" or s == "name") and tostring(e.rec.driver.unit or ""):match("^party") ~= nil
+            return ON_UNIT[s] and tostring(e.rec.driver.unit or ""):match("^party") ~= nil
         end)
     end,
     UNIT_HAPPINESS = function() PaintWhere("mood", SourceIs("petMood")) end,
@@ -1275,8 +1289,10 @@ function TX.Needs()
             if NS.IsForever == true then
                 n.PLAYER_TARGET_CHANGED, n.UNIT_SPELLCAST_SUCCEEDED, n.comboCast = true, true, true
             end
-        elseif s == "health" or s == "name" then
-            if s == "health" then n.UNIT_HEALTH, n.UNIT_MAXHEALTH = true, true else n.UNIT_NAME_UPDATE = true end
+        elseif ON_UNIT[s] then
+            if s == "health" then n.UNIT_HEALTH, n.UNIT_MAXHEALTH = true, true
+            elseif s == "absorb" then n.UNIT_ABSORB_AMOUNT_CHANGED = true
+            else n.UNIT_NAME_UPDATE = true end
             local u = rec.driver.unit or "player"
             if u == "target" then n.PLAYER_TARGET_CHANGED = true
             elseif u == "focus" then n.PLAYER_FOCUS_CHANGED = true
@@ -1323,6 +1339,7 @@ TX.UNITS = {
     UNIT_SPELLCAST_SUCCEEDED = TX_PLAYER, UNIT_HAPPINESS = { "pet" },
     UNIT_HEALTH = NS.Schema and NS.Schema.HEALTH_UNITS, UNIT_MAXHEALTH = NS.Schema and NS.Schema.HEALTH_UNITS,
     UNIT_NAME_UPDATE = NS.Schema and NS.Schema.HEALTH_UNITS,
+    UNIT_ABSORB_AMOUNT_CHANGED = NS.Schema and NS.Schema.HEALTH_UNITS,
 }
 
 -- Arms and disarms against what the live elements need; run after every
@@ -1520,6 +1537,7 @@ function TX.SampleText(e)
     elseif s == "health" then
         if show == "percent" then return "65%", false end
         return (show == "max") and 12000 or 7800, true
+    elseif s == "absorb" then return 2400, true
     elseif s == "name" then return TX.SampleName(rec), false
     elseif s == "combo" then return 3, true
     elseif s == "ammo" then return 400, true
@@ -1579,7 +1597,7 @@ function TX.Describe(rec)
     local L = Schema.TEXT_SOURCE_LABELS or {}
     local base = Tr(L[s] or s)
     local unit = d.unit or "player"
-    if (s == "health" or s == "name") and unit ~= "player" then
+    if ON_UNIT[s] and unit ~= "player" then
         local O = NS.Options
         base = Tr("%s of %s"):format(base, Tr((O and O.HealthUnitLabel and O.HealthUnitLabel(unit)) or tostring(unit)))
     end

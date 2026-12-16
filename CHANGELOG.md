@@ -1,5 +1,31 @@
 # Arc Auras
 
+## 3.5.4
+
+Absorb shields as a number, biome gear swaps and fixes.
+
+### New Features
+
+- **Text** - Show absorb shields as a number.
+- **Smart Gear** - Swap by biome: pick them, or use the item's own.
+- **Resource bars** - Item marks can show the item's icon.
+- **Conditions** - Moving, and target within 8 or 10 yards.
+
+### Improvements
+
+- **Consume Planner** - Lists ask for fewer elixirs, they last an hour.
+- **Consume Planner** - Cerebral Cortex Compound is off the Elemental lists.
+- **Consume Planner** - Newer auction prices.
+
+### Bug Fixes
+
+- **Aura icons** - No leftover timer numbers after closing the window.
+- **Keybinds** - Items and trinkets in a macro show their key.
+- **Masque** - The swipe covers the whole icon on Blizzard Modern.
+- **Settings** - Buttons no longer cut off in a small window.
+- **Consume Planner** - The Defensive tag is no longer cut off.
+- **Consume Planner** - Counts and long to-dos no longer overlap.
+
 ## 3.5.3
 
 Blizzard Look for the Consume Planner and quicker modules.

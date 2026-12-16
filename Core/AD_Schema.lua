@@ -59,9 +59,10 @@ Schema.BAR_KINDS = { "cooldown", "aura", "swing", "resource", "health", "cast", 
     "wheel", "special", "sound", "cdmbar", "totembar" }
 -- A text element's sources (rec.driver.source, Bars\AD_TextElement.lua): each
 -- reads plain in combat or reaches the screen through a text sink only.
-Schema.TEXT_SOURCES = { "static", "power", "health", "name", "combo", "ammo", "petMood", "range", "clock",
+Schema.TEXT_SOURCES = { "static", "power", "health", "absorb", "name", "combo", "ammo", "petMood", "range", "clock",
     "spellCd", "spellCharges", "auraTime", "auraStacks", "rules", "custom", "spellText", "auraText", "proc" }
-Schema.TEXT_SOURCE_LABELS = { static = "Words you type", power = "Your power", health = "Health", name = "Name",
+Schema.TEXT_SOURCE_LABELS = { static = "Words you type", power = "Your power", health = "Health",
+    absorb = "Absorb shields", name = "Name",
     combo = "Combo points", ammo = "Ammo count", petMood = "Pet happiness", range = "Target range band",
     clock = "Time of day", spellCd = "A spell's cooldown", spellCharges = "A spell's charges",
     auraTime = "An aura's time left", auraStacks = "An aura's stacks", rules = "Custom rules",
@@ -2053,13 +2054,20 @@ Schema.icon = {
             label = "Tint" },
         activeGlowTintColor = { d = { 1, 0.35, 0.35, 1 }, t = "color", kinds = SPX, noDefault = true, inherit = false,
             label = "Tint color" },
-        -- Engine-driven, no reads. Forever opens no pandemic window: "pandemic" draws the last 30%.
+        -- Engine-driven, no reads. Forever opens no pandemic window: "pandemic"
+        -- draws the last 30% there and is never offered.
         activeGlowWhen = { d = "always", t = "enum", values = { "always", "pandemic", "time", "missing", "both", "parts" },
-            labels = { always = "While the aura is up", pandemic = "In the last 30%",
+            labels = { always = "While the aura is up", pandemic = NS.IsForever == true and "In the last 30%" or "In the pandemic window",
                 time = "When little time is left", missing = "While the aura is missing", both = "Always",
                 parts = "While its parts hold" },
             -- parts: a combined trigger with no aura part (UI\AD_CombinedTriggers.lua), never picked here
-            valueIf = { pandemic = function() return false end, parts = function() return false end,
+            valueIf = { pandemic = function(r)
+                    if NS.IsForever == true then return false end
+                    -- the game's window is the aura's: not a totem's time or a set duration's
+                    local DA = NS.DriverAura
+                    return r == nil or r.kind == "aura" or (DA ~= nil and DA.ShapeFor ~= nil and DA.ShapeFor(r) ~= nil)
+                end,
+                parts = function() return false end,
                 missing = function(r)
                     local DA = NS.DriverAura
                     return DA ~= nil and DA.MissingGlowOK ~= nil and DA.MissingGlowOK(r)
@@ -2068,7 +2076,9 @@ Schema.icon = {
                     local DA = NS.DriverAura
                     return DA ~= nil and DA.HolderGlowOK ~= nil and DA.HolderGlowOK(r)
                 end },
-            desc = "While the aura is up, only once little time is left, only while the aura is missing, or always. Works in combat.",
+            desc = NS.IsForever == true
+                and "While the aura is up, only once little time is left, only while the aura is missing, or always. Works in combat."
+                or "The pandemic window is when a recast wastes no time, right on extended DoTs too. Auras without one never glow with it.",
             label = "Glow when", dep = { { field = "activeGlow" }, { field = "activeGlowState", empty = true } },
             onSetSlot = function(rec, _, suf) Schema.FillGlowLength(rec, suf) end },
         -- Percent is exact for any aura; seconds need the aura's length typed
@@ -4852,10 +4862,11 @@ Schema.bar = {
         -- nothing is compared.
         tickSpellIcons = { d = false, t = "bool", kinds = BK_RES, label = "Spell icons on cost ticks",
             showIf = function(rec) return Schema.HasCostMarks(rec) end, dep = { field = "ticksShow" } },
+        -- Item marks with Show its icon on wear this size and side too.
         tickIconSize = { d = 0, t = "int", min = 0, max = 64, kinds = BK_RES, label = "Cost icon size (0 = bar height)",
-            dep = { { field = "ticksShow" }, { field = "tickSpellIcons" } } },
+            dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
         tickIconSide = { d = "TOP", t = "enum", values = { "TOP", "BOTTOM", "CENTER" }, kinds = BK_RES, label = "Cost icon side",
-            dep = { { field = "ticksShow" }, { field = "tickSpellIcons" } } },
+            dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
         tickIconDim = { d = false, t = "bool", kinds = BK_RES, label = "Dim icons you cannot afford",
             dep = { { field = "ticksShow" }, { field = "tickSpellIcons" } } },
         tickChannelOnly = { inherit = false, d = false, t = "bool", kinds = BK_CAST, label = "Tick marks on channels only",
@@ -4904,6 +4915,10 @@ Schema.bar = {
             kinds = BK_RES, showIf = function(r) return Schema.ItemMarkShown(r, 1) end,
             label = "Power it gives", dep = { field = "ticksShow" },
             desc = "The mark sits this far below the max, where using the item fills the bar without going over." },
+        itemMarkIcon = { inherit = false, noDefault = true, d = false, t = "bool", kinds = BK_RES,
+            showIf = function(r) return Schema.ItemMarkShown(r, 1) end,
+            label = "Show its icon", dep = { field = "ticksShow" },
+            desc = "The item's icon sits at its mark: dim until using it wastes nothing. Its size and side are under Spell costs." },
         itemMarkCount = { inherit = false, noDefault = true, d = 0, t = "int", min = 0, max = 4, kinds = BK_RES,
             adds = "item mark", label = "Number of item marks", dep = { field = "ticksShow" } },
     } },
@@ -5723,11 +5738,20 @@ Schema.NumberCastSpells()
 -- Item marks 2 to 4: mark 1's fields again, numbered, shown once the resource
 -- bar has that many (itemMarkCount, the "+ Add item mark" row).
 Schema.ITEM_MARK_SLOTS = 4
-Schema.ITEM_MARK_FIELDS = { "itemMarkItems", "itemMarkAmount" }
+Schema.ITEM_MARK_FIELDS = { "itemMarkItems", "itemMarkAmount", "itemMarkIcon" }
 function Schema.ItemMarkShown(rec, k)
     local Store = NS.Store
     if not (rec and Store and rec.barKind == "resource") then return false end
     return (tonumber(Store.Resolve(rec, "ticks", "itemMarkCount")) or 0) >= k
+end
+-- An added item mark shows its icon: the cost icons' size and side apply.
+function Schema.ItemMarkIconOn(rec)
+    local Store = NS.Store
+    for k = 1, Schema.ITEM_MARK_SLOTS do
+        if not Schema.ItemMarkShown(rec, k) then return false end
+        if Store.Resolve(rec, "ticks", "itemMarkIcon" .. ((k == 1) and "" or tostring(k))) == true then return true end
+    end
+    return false
 end
 function Schema.NumberItemMarks()
     local fields = Schema.bar.ticks.fields

@@ -267,8 +267,8 @@ function IA.MapAuraSwipeInset(o, sw, kS, pad)
     end
 end
 
--- v1's pandemic border: the Cooldown Manager's pandemic art in the game's pandemic window (here
--- the last 30 percent), on the next free aura glow in Arc Auras' Pandemic border style, sized a
+-- v1's pandemic border: the Cooldown Manager's pandemic art in the game's pandemic window,
+-- on the next free aura glow in Arc Auras' Pandemic border style, sized a
 -- sixth of the short side out from the button, less the padding, plus the crop (v1's formula).
 -- used = the glows taken, max = the glows the icon has.
 function IA.MapPandemicBorder(o, eff, ctx, kS, used, max)
@@ -281,16 +281,13 @@ function IA.MapPandemicBorder(o, eff, ctx, kS, used, max)
     Put(o, "auraActive", "activeGlow" .. suf, true)
     Put(o, "auraActive", "activeGlowType" .. suf, "pandemic")
     Put(o, "auraActive", "activeGlowNative" .. suf, true)
-    Put(o, "auraActive", "activeGlowWhen" .. suf, "time")
-    Put(o, "auraActive", "activeGlowTimeUnit" .. suf, "pct")
-    Put(o, "auraActive", "activeGlowTimePct" .. suf, 30)
+    Put(o, "auraActive", "activeGlowWhen" .. suf, "pandemic")
     Put(o, "auraActive", "activeGlowCombatOnly" .. suf, false)
     local W, H = tonumber(ctx.W) or 36, tonumber(ctx.H) or 36
     local off = (tonumber(eff.zoom) or 0.08) * math.min(W, H) - (tonumber(eff.padding) or 0)
     local u = Clamp(IA.Units(off, kS) or 0, -50, 50)
     Put(o, "auraActive", "activeGlowXOffset" .. suf, u)
     Put(o, "auraActive", "activeGlowYOffset" .. suf, u)
-    Note(ctx, "the game's pandemic window as the last 30 percent")
 end
 
 -- v1's keybind look: its upper-case short form, the spec's find-and-replace lists as
@@ -1210,10 +1207,7 @@ function IA.MapArcAuraIcon(eff, ctx)
         IA.MapGlow(o, { sec = "auraActive", prefix = "activeGlow", suf = suf, aura = true, combat = true }, s.g, ctx)
         ctx.nativeGlow = native
         if s.timed then
-            Put(o, "auraActive", "activeGlowWhen" .. suf, "time")
-            Put(o, "auraActive", "activeGlowTimeUnit" .. suf, "pct")
-            Put(o, "auraActive", "activeGlowTimePct" .. suf, 30)
-            Note(ctx, "the game's pandemic window as the last 30 percent")
+            Put(o, "auraActive", "activeGlowWhen" .. suf, "pandemic")
         else
             Put(o, "auraActive", "activeGlowWhen" .. suf, s.when or "always")
         end
@@ -1678,7 +1672,7 @@ function IA.MapAuraIcon(eff, ctx)
     if db.enabled == true then Put(o, "appearance", "dispelBorderStyle", "game") end
 
     -- glows, each on a glow of its own: the ready glow while the aura is up (with CDM Pandemic
-    -- Timing only in the game's pandemic window, the last 30 percent here), the hidden aura glow
+    -- Timing only in the game's pandemic window), the hidden aura glow
     -- while it is up, and Glow When Missing. A glow on a state drawn at no opacity never shows.
     local slots = {}
     if not iao then
@@ -1701,10 +1695,7 @@ function IA.MapAuraIcon(eff, ctx)
         local suf = (k > 1) and tostring(k) or ""
         IA.MapGlow(o, { sec = "auraActive", prefix = "activeGlow", suf = suf, aura = true, combat = true }, s.g, ctx)
         if s.timed then
-            Put(o, "auraActive", "activeGlowWhen" .. suf, "time")
-            Put(o, "auraActive", "activeGlowTimeUnit" .. suf, "pct")
-            Put(o, "auraActive", "activeGlowTimePct" .. suf, 30)
-            Note(ctx, "the game's pandemic window as the last 30 percent")
+            Put(o, "auraActive", "activeGlowWhen" .. suf, "pandemic")
         else
             Put(o, "auraActive", "activeGlowWhen" .. suf, s.when)
         end

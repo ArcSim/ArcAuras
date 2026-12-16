@@ -58,15 +58,11 @@ local function ReadSlot(slot)
     -- A macro: the client reports what it would cast or use as the id, with
     -- the third return naming the kind; an older one gives the macro index.
     if kind == "macro" and type(id) == "number" then
-        if sub == "spell" or sub == "item" then return sub, id end
-        local sid = GetMacroSpell and GetMacroSpell(id)
+        if sub == "spell" then return sub, id end
+        local sid = sub ~= "item" and GetMacroSpell and GetMacroSpell(id)
         if sid and not Secret(sid) then return "spell", sid end
-        local _, link = nil, nil
-        if GetMacroItem then _, link = GetMacroItem(id) end
-        if type(link) == "string" and not Secret(link) then
-            local iid = tonumber(link:match("item:(%d+)"))
-            if iid then return "item", iid end
-        end
+        local item = Store.MacroItem(slot, id, sub)
+        if item then return "item", item end
         return nil
     end
     if (kind == "spell" or kind == "item") and type(id) == "number" then return kind, id end

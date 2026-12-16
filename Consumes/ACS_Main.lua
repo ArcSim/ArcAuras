@@ -67,6 +67,11 @@ local OLD_NOTES = {
     ["+2.8% DPS on 4 minute bosses, two a pull (+0.4% beside two Major Mana on wipe nights); nothing on 2 minute ones. "
         .. "Demonic Rune counts too: farm it (free); one shared cooldown."] = "rune",
     ["+1.9% DPS. Baked Salmon is the same and counts too. Well Fed stays through death."] = "food",
+    ["+2.4% DPS. Arcane Elixir (30 minutes) gives 1.0% less."] = "gae",
+    ["+35 attack power for 20 min; Distilled Firewater is the same, Juju Might counts too"] = "12820",
+    ["+0.3% DPS (+0.7% on 4 minute bosses). Check once: with Arcane Intellect up, use one; Intellect should rise by "
+        .. "25."] = "cortex",
+    ["Ele +0.3% / +0.7%, Elehance +1.1% / +1.2%. Not yet checked beside Arcane Intellect."] = "8423",
 }
 
 local function HasAlso(line, id)

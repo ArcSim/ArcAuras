@@ -1379,12 +1379,18 @@ local function WireButton(btn)
     stacks:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
     btn._adStacks = stacks
 
-    -- rehome the countdown fontstring onto the overlay (born a frame level
-    -- below; frame level beats draw layer)
+    -- The countdown number goes on a child of its swipe at the overlay's level,
+    -- over the glows. Only the swipe hides it: the game clears the swipe for an
+    -- aura without a duration and leaves the last number in the text.
     if swipe.GetCountdownFontString then
         local cfs = swipe:GetCountdownFontString()
         if cfs then
-            cfs:SetParent(overlay)
+            local home = CreateFrame("Frame", nil, swipe)
+            home:SetAllPoints()
+            home:EnableMouse(false)
+            home:SetFrameLevel(overlay:GetFrameLevel())
+            btn._adCdText = home
+            cfs:SetParent(home)
             cfs:SetDrawLayer("OVERLAY", 7)
         end
     end
@@ -1420,6 +1426,7 @@ local function AnchorButton(b, holder, lift)
     if b._adSwipe then b._adSwipe:SetFrameLevel(lvl + S.swipe) end
     if b._adEdgeHost then b._adEdgeHost:SetFrameLevel(lvl + S.edge) end
     if b.TextOverlay then b.TextOverlay:SetFrameLevel(lvl + S.text) end
+    if b._adCdText then b._adCdText:SetFrameLevel(lvl + S.text) end
     if b._adTimeGate then b._adTimeGate:SetFrameLevel(lvl + S.gate) end
     if b._adBeforeCopy then b._adBeforeCopy:SetFrameLevel(lvl + Factory.BUTTON_STACK_LOW.copy) end
 end

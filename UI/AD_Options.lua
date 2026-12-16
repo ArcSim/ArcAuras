@@ -1698,7 +1698,7 @@ function Options.SoundRow(pg, owner, label, section, field, ctx, visible, filesO
         end,
         visible)
     local play = AT.MakeSmallButton(row, "Play", 52)
-    play:SetPoint("LEFT", row._colCtrl, "RIGHT", 6, 0)
+    AT.RowTrail(row, play, 6)
     play:SetScript("OnClick", function()
         AT.CloseDropdown()
         local r = ctx()
@@ -1847,6 +1847,8 @@ function Options.DepOK(rec, family, section, d, tier)
     end
     -- unlessFree: a free icon has no group scale, so its size rows show.
     if d.unlessFree and not rec.groupId then return true end
+    -- orShows(rec): another setting of this record needs the row as well
+    if d.orShows and d.orShows(rec) then return true end
     local v = Store.Resolve(rec, d.section or section, d.field)
     if d.nonempty then return v ~= nil and v ~= "" end
     if d.empty then return v == nil or v == "" end
@@ -6677,6 +6679,7 @@ local function SlotRow(pg, family, sec, ctx, vis, s)
         end,
         function() AT.LayoutPage(pg) end)
     row._colLabel, row._colCtrl = lbl, dd
+    row._colMin = 110
     AT.Tooltip(dd, AT.Tr("Anchor %d"):format(s), (s == 1)
         and "What it anchors to. Anchors added after it are tried in order while it is not on screen."
         or "Used while the anchors above it are not on screen, with the same points and offsets.")
@@ -6789,6 +6792,9 @@ local function SlotRow(pg, family, sec, ctx, vis, s)
             chip:SetWidth(math.max(SLOT_CHIP_W, math.ceil(tw) + 8))
         end
         local list = A.BackupsOK(r)
+        -- what follows the list at its least, for the column's measure
+        row._colTrail = (isFrame and (6 + SLOT_NAME_MIN) or 0) + 6 + pick:GetWidth()
+            + (word and (6 + chip:GetWidth()) or 0) + (list and (6 + 3 * SLOT_BTN + 6 + 12) or 0)
         -- On a narrow window the name box gives up room first, so the button
         -- and the word never run into the row's own buttons. Read from the
         -- last layout; with nothing to read yet it stays whole.
@@ -8036,7 +8042,7 @@ local function PreviewFS(d)
     if ab and ab:IsShown() then
         if d.fs == "countdown" then
             local sw = ab._adSwipe
-            return sw and sw.GetCountdownFontString and sw:GetCountdownFontString()
+            return sw and sw:IsShown() and sw.GetCountdownFontString and sw:GetCountdownFontString() or nil
         end
         if d.fs == "stackText" then return ab._adStacks end
     end
@@ -13743,8 +13749,9 @@ local function BuildBarPane()
     })
     -- a potion's or rune's mark, while one is in the bags and ready (Bars\AD_ItemTicks.lua)
     BarSub(tickVis, "Item marks", "ticks", {
-        "itemMarkItems", "itemMarkAmount", "itemMarkItems2", "itemMarkAmount2",
-        "itemMarkItems3", "itemMarkAmount3", "itemMarkItems4", "itemMarkAmount4", "itemMarkCount",
+        "itemMarkItems", "itemMarkAmount", "itemMarkIcon", "itemMarkItems2", "itemMarkAmount2", "itemMarkIcon2",
+        "itemMarkItems3", "itemMarkAmount3", "itemMarkIcon3", "itemMarkItems4", "itemMarkAmount4", "itemMarkIcon4",
+        "itemMarkCount",
     }, function(r)
         return r ~= nil and r.barKind == "resource" and Store.Resolve(r, "ticks", "ticksShow") == true
     end)

@@ -57,7 +57,8 @@ end
 local WORN = { 0.659, 0.824, 0.416 }  -- the board's worn green (#A8D26A)
 
 -- what an And line's second picker reads: its picks, or Any
-local ANY = { dungeon = "Any dungeon", raidInstance = "Any raid", class = "Any class", spec = "Any spec" }
+local ANY = { dungeon = "Any dungeon", raidInstance = "Any raid", class = "Any class", spec = "Any spec",
+    biome = "Any biome" }
 local function WhichWord(l)
     if not ANY[l.k] then return nil end
     local picks = ns.Rules.LinePicks(l)
@@ -458,7 +459,7 @@ function Panel:And(i, j)
 end
 
 -- an And line's picks (several at once): places hold Any, what the line holds and the instance you stand in;
--- Class every class; Spec your class's specs (retail)
+-- Class every class; Spec your class's specs (retail); Biome every biome (Forever)
 function Panel:WhichItems(i, j)
     local l = self:And(i, j)
     if not (l and ANY[l.k]) then return {} end
@@ -485,6 +486,8 @@ function Panel:WhichItems(i, j)
             local id, name = GetSpecializationInfo(n)
             if id then add(id, name) end
         end
+    elseif l.k == "biome" then
+        for _, b in ipairs(R().Biomes()) do add(b.key, b.word) end
     end
     return out
 end
@@ -646,7 +649,8 @@ function Panel:Draw()
         -- + And, Stays
         ly = ly + GAP
         c.addAnd:ClearAllPoints(); c.addAnd:SetPoint("TOPLEFT", c.indent, -ly)
-        local showStay = not isSets and info.use
+        -- in its biome an item stays for as long as the biome does
+        local showStay = not isSets and info.use and x.on ~= "biome"
         c.stayLabel:SetShown(showStay); c.stay:SetShown(showStay); c.stayAfter:SetShown(showStay)
         if showStay then
             c.stayLabel:ClearAllPoints(); c.stayLabel:SetPoint("LEFT", c.addAnd, "RIGHT", 14, 0)

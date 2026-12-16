@@ -1568,6 +1568,14 @@ function C.Gold(copper)
     return ("%.2fg"):format((copper or 0) / 10000)
 end
 
+-- the same in a narrow column: from 1000 gold on, without the silver and copper it has no room for
+function C.GoldCell(copper)
+    copper = copper or 0
+    if copper < 10000000 then return C.Gold(copper) end
+    local g = floor(copper / 10000 + 0.5)
+    return g < 100000 and ("%dg"):format(g) or ("%dk"):format(floor(g / 1000))
+end
+
 -- ── the auction house ─────────────────────────────────────────────────────
 
 -- What a row sends to the auction house: the item itself, the materials of a made or turned-in one, nothing for a

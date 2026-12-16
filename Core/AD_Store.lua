@@ -3551,6 +3551,45 @@ function Store.SpellMatch(want, got, eff, byName)
     return false
 end
 
+-- The item a macro on an action button uses now, nil for none. The macro is
+-- asked by its name on the button, since the id the button reports (`id`,
+-- `sub`: GetActionInfo's) is not always the item. Macros that share a name are
+-- told apart by that id or by the button's picture.
+local function MacroUses(which)
+    local _, link = GetMacroItem(which)
+    if type(link) ~= "string" or (issecretvalue and issecretvalue(link)) then return nil end
+    return tonumber(link:match("item:(%d+)"))
+end
+function Store.MacroItem(slot, id, sub)
+    local said = not (issecretvalue and issecretvalue(sub)) and sub == "item" and PlainNum(id) or nil
+    local textOf = (C_ActionBar and C_ActionBar.GetActionText) or GetActionText
+    local name = textOf and textOf(slot)
+    if not GetMacroItem or type(name) ~= "string" or (issecretvalue and issecretvalue(name)) then return said end
+    local pic = GetActionTexture and GetActionTexture(slot)
+    if issecretvalue and issecretvalue(pic) then pic = nil end
+    local function Fits(item)
+        return item == said or (pic ~= nil and C_Item.GetItemIconByID(item) == pic)
+    end
+    -- the game reads a name made of digits as a macro's number
+    local digits = tonumber(name) ~= nil
+    local item = not digits and MacroUses(name) or nil
+    if item and Fits(item) then return item end
+    if not (item or said or digits) or not (GetNumMacros and GetMacroInfo) then return item or said end
+    local consts = Constants and Constants.MacroConsts
+    local cap = tonumber(consts and consts.MAX_ACCOUNT_MACROS) or tonumber(MAX_ACCOUNT_MACROS) or 120
+    local account, own = GetNumMacros()
+    account, own = tonumber(account) or 0, tonumber(own) or 0
+    local same, only = 0, nil
+    for i = 1, cap + own do
+        if (i <= account or i > cap) and GetMacroInfo(i) == name then
+            local uses = MacroUses(i)
+            if uses and Fits(uses) then return uses end
+            same, only = same + 1, uses
+        end
+    end
+    return (same == 1 and only) or said
+end
+
 -- Keys for a lookup table of seen spells (a bar slot's spell, filed for its
 -- keybind or art), the forms Store.SpellMatch compares: the ID, its base form
 -- and, with byName, "n:" .. their names.
@@ -5125,14 +5164,15 @@ end
 
 -- A slot's sequence (Drivers\AD_TrinketGroup.lua): up to 8 entries { id, on, n, stay, key, ands }. on is the timing;
 -- ands, up to 4 lines that must all hold: { k = kind } plus, by kind, pids / pnames (the dungeons or raids it names,
--- side by side), pid / pname (a place), classes (a set of class tags) or the Load Conditions talent shape (talents,
+-- side by side), pid / pname (a place), classes (a set of class tags), biomes (a set of biome keys) or the Load Conditions talent shape (talents,
 -- talentsNot, talentEntry, talentMode). A trinket may sit in one slot's list more than once (copies with their own
 -- rules); seen: items to leave out. Entries saved before And lines
 -- (on = "while" with w, on = "place") become Any time with that one line.
-Store.SEQ_ON = { ready = true, early = true, always = true, ["while"] = true, key = true, click = true, place = true }
+Store.SEQ_ON = { ready = true, early = true, always = true, ["while"] = true, key = true, click = true, place = true,
+    biome = true }
 Store.SEQ_AND = { dungeon = true, raidInstance = true, battleground = true, arena = true, encounter = true, place = true,
     mounted = true, flying = true, swimming = true, resting = true, instance = true, openWorld = true, class = true,
-    talents = true, spec = true }
+    talents = true, spec = true, biome = true }
 Store.SET_ON = { always = true, key = true, click = true }
 Store.SEQ_AND_MAX = 4
 
@@ -5163,6 +5203,12 @@ function Store.CleanAndLine(l)
             if on == true and type(tag) == "string" and #tag <= 16 and n < 13 then set[tag], n = true, n + 1 end
         end
         if n > 0 then x.classes = set end
+    elseif l.k == "biome" then
+        local set, n = {}, 0
+        for key, on in pairs(type(l.biomes) == "table" and l.biomes or {}) do
+            if on == true and type(key) == "string" and #key <= 16 and n < 12 then set[key], n = true, n + 1 end
+        end
+        if n > 0 then x.biomes = set end
     elseif l.k == "spec" then
         local set, n = {}, 0
         for id, on in pairs(type(l.specs) == "table" and l.specs or {}) do

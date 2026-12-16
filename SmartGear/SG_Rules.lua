@@ -30,10 +30,10 @@ R.PAIR = { slot11 = "slot12", slot12 = "slot11", slot13 = "slot14", slot14 = "sl
 
 R.GO = { "ready", "early", "always", "key", "click" }
 R.GO_WORD = { ready = "When it is ready", early = "Before it is ready", always = "Any time", key = "On its key",
-    click = "Only on a click" }
+    click = "Only on a click", biome = "In its biome" }
 R.KIND_WORD = { dungeon = "Dungeon", raidInstance = "Raid", battleground = "Battleground", arena = "Arena",
     openWorld = "Open world", mounted = "Mounted", swimming = "Swimming", resting = "Resting", class = "Class",
-    talents = "Talents", spec = "Spec" }
+    talents = "Talents", spec = "Spec", biome = "Biome" }
 R.SCOPE_WORD = { char = "This character", spec = "This spec", class = "Every %s", account = "Every character" }
 -- Goes on can name a place or a While itself: that is Any time with the place as the first line (the engine's shape)
 R.GO_PLACE_WORD = { dungeon = "In a dungeon", raidInstance = "In a raid", battleground = "In a battleground",
@@ -257,11 +257,32 @@ function R.Fits(key)
     return out
 end
 
--- the And kinds offered here; Spec only where specs exist. Talents comes with the engine's talent picker; a saved
--- talents line still shows and holds.
+-- The engine's biomes in its order, { key, word (a list row), short (a closed field) }; empty on retail, which has
+-- none, and without the engine.
+function R.Biomes()
+    local tg = E()
+    local out = {}
+    if not (tg and R.IsForever() and type(tg.BIOMES) == "table" and type(tg.AndBiome) == "function") then return out end
+    local h = tg.host or tg.ownHost
+    for _, b in ipairs(tg.BIOMES) do
+        out[#out + 1] = { key = b.key, word = h and h.Tr and h.Tr(b.word) or b.word,
+            short = tg.BiomeWords({ [b.key] = true }) or b.word }
+    end
+    return out
+end
+
+-- Whether an item has a bonus in some biome (always no on retail).
+function R.HasBiome(id)
+    local tg = E()
+    return id ~= nil and tg ~= nil and type(tg.BiomeOf) == "function" and R.IsForever() and tg.BiomeOf(id) ~= nil
+end
+
+-- the And kinds offered here; Spec only where specs exist, Biome only on Forever. Talents comes with the engine's
+-- talent picker; a saved talents line still shows and holds.
 function R.Kinds()
-    local out = { "dungeon", "raidInstance", "battleground", "arena", "openWorld", "mounted", "swimming", "resting",
-        "class" }
+    local out = { "dungeon", "raidInstance", "battleground", "arena", "openWorld" }
+    if #R.Biomes() > 0 then out[#out + 1] = "biome" end
+    for _, k in ipairs({ "mounted", "swimming", "resting", "class" }) do out[#out + 1] = k end
     if R.SpecKey() then out[#out + 1] = "spec" end
     return out
 end
@@ -290,6 +311,10 @@ function R.LinePicks(l)
             out[#out + 1] = { value = id, name = type(name) == "string" and name or tostring(id) }
         end
         table.sort(out, function(a, b) return a.name < b.name end)
+    elseif l.k == "biome" then
+        for _, b in ipairs(R.Biomes()) do
+            if l.biomes and l.biomes[b.key] then out[#out + 1] = { value = b.key, name = b.short } end
+        end
     end
     return out
 end
@@ -300,11 +325,12 @@ end
 -- an And line's picks as the engine keeps them: one toggle per pick that changes
 local function EngineToggles(tg, key, i, j, l, picks)
     local want, have = {}, {}
-    for _, p in ipairs(picks) do want[p.value] = p.name end
+    for _, p in ipairs(picks) do want[p.value] = true end
     for _, p in ipairs(R.LinePicks(l)) do have[p.value] = true end
     local function toggle(v, name)
         if l.k == "class" then tg.AndClass(nil, key, i, j, v)
         elseif l.k == "spec" then tg.AndSpec(nil, key, i, j, v)
+        elseif l.k == "biome" then tg.AndBiome(nil, key, i, j, v)
         else tg.AndWhich(nil, key, i, j, v, name) end
     end
     if #picks == 0 and (l.k == "dungeon" or l.k == "raidInstance") then
@@ -402,13 +428,17 @@ function R.GoOf(x)
     return x and x.on
 end
 
--- Goes on's choices for an entry: the cooldown ones for a use item, Any time, the places and Whiles, key, click
+-- Goes on's choices for an entry: the cooldown ones for a use item, Any time, its biome for an item that has one, the
+-- places and Whiles, key, click
 function R.GoChoices(x, isSets)
     local out = {}
     local use = x and x.id and not isSets and R.Item(x.id).use
     for _, on in ipairs(R.GO) do
         if use or (on ~= "ready" and on ~= "early") then out[#out + 1] = { value = on, text = R.GO_WORD[on] } end
         if on == "always" then
+            if x and not isSets and R.HasBiome(x.id) then
+                out[#out + 1] = { value = "biome", text = R.GO_WORD.biome }
+            end
             for _, k in ipairs(R.Kinds()) do
                 if R.GO_PLACE_WORD[k] then out[#out + 1] = { value = "while:" .. k, text = R.GO_PLACE_WORD[k] } end
             end
@@ -567,10 +597,26 @@ function R.ScopeWord(scope)
 end
 
 -- the window's PREVIEW row
+-- Whether one of these biomes is at a previewed place: where you stand for the open world or the instance you are in,
+-- else the instances that are one biome throughout (one with biomes only in some rooms cannot be known from outside).
+local function BiomeAt(set, place)
+    local tg = E()
+    if not (tg and tg.BIOMES and R.IsForever()) then return true end
+    local here = place.kind == "world" or (place.id ~= nil and place.id == select(8, GetInstanceInfo()))
+    if here then return tg.InBiome(set) == true end
+    for _, b in ipairs(tg.BIOMES) do
+        if set and set[b.key] then
+            for _, map in ipairs(b.maps or {}) do if map == place.id then return true end end
+        end
+    end
+    return false
+end
+
 -- What a slot would wear at a place, judged on the place lines alone: anything the preview cannot know (a key, a
 -- click, mounted) counts as not holding; class and spec are judged for this character.
 local function HoldsAt(x, place)
     if x.on == "key" or x.on == "click" then return false end
+    if x.on == "biome" and not BiomeAt(R.HasBiome(x.id) and E().BiomeOf(x.id) or nil, place) then return false end
     for _, a in ipairs(x.ands or {}) do
         local pids = a.pids or {}
         local function at(kind)
@@ -586,6 +632,7 @@ local function HoldsAt(x, place)
         elseif a.k == "spec" then
             local id = R.SpecID()
             if id and next(a.specs or {}) and not a.specs[id] then return false end
+        elseif a.k == "biome" then if a.biomes and not BiomeAt(a.biomes, place) then return false end
         elseif a.k ~= "talents" then return false
         end
     end

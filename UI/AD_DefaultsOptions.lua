@@ -1076,9 +1076,10 @@ function D.BuildFoot(family, pg, mine)
         end,
         function() return sel end,
         function(v) sel = v end)
-    dd:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
+    copyRow._colLabel, copyRow._colCtrl = lbl, dd
+    copyRow._colMin = 90
     local copy = AT.MakeSmallButton(copyRow, "Copy", 70)
-    copy:SetPoint("LEFT", dd, "RIGHT", 6, 0)
+    AT.RowTrail(copyRow, copy, 6)
     copyRow._sync = dd.Refresh
     copyRow._adDropdown, copyRow._adCopy = dd, copy
     copy:SetScript("OnClick", function()

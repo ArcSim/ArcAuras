@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 45
+AT.VERSION = 46
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -64,6 +64,7 @@ AT.LAY = {
     gap  = 18,           -- between section blocks; any less and a titled
                          -- block doesn't read as separate from the one above
     fieldW = 180,
+    colKeep = 110,       -- a label column keeps this much before a control gives up width
     sliderW = 110,       -- the slider; with the [-][value][+] stepper
                          -- the cluster is ~190px, like ArcSkin's range rows
     -- AT.Card: a card is cardMin to cardMax wide (a wide pane leaves the rest
@@ -719,6 +720,17 @@ local function FitButton(b, minW)
     end
 end
 
+-- The width a button's words and its own floor ask for now (FitButton's rule),
+-- and the least its words need.
+local function ButtonNeed(b)
+    local cur = b:GetWidth() or 0
+    if b._atW ~= nil and cur ~= b._atW then b._atMinW = cur end
+    local tw = TextW(b.fs)
+    local full = b._atMinW or cur
+    if tw > 0 and math.ceil(tw) + BTN_FIT > full then full = math.ceil(tw) + BTN_PAD end
+    return full, (tw > 0) and math.min(full, math.ceil(tw) + BTN_PAD) or full
+end
+
 -- Raised button: navy fill and a steel border, cyan only on hover.
 -- b:SetLabel(text, minW) changes the words and fits the button to them.
 function AT.MakeSmallButton(parent, label, w)
@@ -1008,7 +1020,9 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         local want = math.ceil(widest) + 30
         if want < 80 then want = 80 end
         if want > 300 then want = 300 end
-        b:SetWidth(want)
+        -- a narrow column may hold it shorter (_capW, the layout's)
+        b._fullW = want
+        b:SetWidth(math.min(want, b._capW or want))
     end
 
     -- Re-reads the value and re-sizes to the current items: a list that
@@ -1033,7 +1047,7 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         local vis = math.min(#items, 12)
         local list = CreateFrame("Frame", nil, owner, "BackdropTemplate")
         list:SetFrameLevel(owner:GetFrameLevel() + 30)
-        list:SetWidth(b:GetWidth()); list:SetHeight(vis * 20 + 2)
+        list:SetWidth(math.max(b:GetWidth() or 0, b._fullW or 0)); list:SetHeight(vis * 20 + 2)
         Skin(list, COL.panel, COL.focus)
         list:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -1)
         list._owner = b
@@ -1499,8 +1513,40 @@ function AT.AddRow(pg, h, visibleFn)
     -- pass (a tab strip) can ask for the next-frame re-pass.
     row._pg = pg
     row._ctrlX = (sec and sec.ctrlX) or LAY.ctrl
+    row._sec = sec
     if sec then sec.rows[#sec.rows + 1] = row else pg._rows[#pg._rows + 1] = row end
     return row
+end
+
+-- A button (or any piece) after a row's control: placed there, and counted when
+-- the section's column is measured, so a narrow column never cuts it off.
+function AT.RowTrail(row, b, gap)
+    local list = row._colTrails or {}
+    local prev = list[#list]
+    gap = gap or 6
+    b:SetPoint("LEFT", prev and prev.b or row._colCtrl, "RIGHT", gap, 0)
+    list[#list + 1] = { b = b, gap = gap }
+    row._colTrails = list
+end
+-- what trails a row's control: the width its builder names, and its buttons
+local function TrailW(r)
+    local w = r._colTrail or 0
+    for _, t in ipairs(r._colTrails or {}) do
+        if t.b:IsShown() then w = w + t.gap + (t.b:GetWidth() or 0) end
+    end
+    return w
+end
+
+-- The width a row has for its own layout: its section's, not the page's, so a
+-- row in one of two columns fits its column. nil until a width is known.
+function AT.RowRoom(row)
+    local w = row._sec and row._sec._boxW
+    if not w then
+        w = row._pg and row._pg:GetWidth() or 0
+        if w < 60 then return nil end
+        w = w - 12
+    end
+    return w - 12
 end
 
 function AT.RowLabel(row, text)
@@ -2023,6 +2069,16 @@ end
 -- caller knows it (a card), else measured. synced: the rows' _sync already ran
 -- this pass. Returns the rows' full height.
 local function LayRows(pg, sec, side, bw, synced)
+    -- An anchored frame has no width until the client lays it out, so on the
+    -- first pass the box measures 0. Derive it from the page (sized by the
+    -- window) with the section insets.
+    bw = bw or sec.box:GetWidth() or 0
+    if bw <= 60 then
+        local pw = (pg:GetWidth() or 0) - (pg._leadX or 0)
+        if pw > 60 then bw = (side and (pw / 2) or pw) - 12 end
+    end
+    -- what a row's own sync may fit itself to (AT.RowRoom)
+    sec._boxW = (bw > 60) and bw or nil
     -- Sync before measuring: a label that arrives in _sync would otherwise be
     -- measured empty and squeeze the column.
     if not synced then
@@ -2043,26 +2099,34 @@ local function LayRows(pg, sec, side, bw, synced)
         end
     end
     if col then
-        -- An anchored frame has no width until the client lays it out, so on
-        -- the first pass the box measures 0. Derive it from the page (sized by
-        -- the window) with the section insets.
-        bw = bw or sec.box:GetWidth() or 0
-        if bw <= 60 then
-            local pw = (pg:GetWidth() or 0) - (pg._leadX or 0)
-            if pw > 60 then
-                bw = (side and (pw / 2) or pw) - 12
-            end
-        end
         -- Still unknown: ask for one more pass on the next frame.
         if bw <= 60 then pg._sizeUnresolved = true end
         local capped = false
         if bw > 60 then
-            -- Cap the column so the widest control fits: the box clips its
-            -- children, so an overhanging one is cut off.
+            -- Cap the column so the widest control fits, with what trails it
+            -- (_colTrail: a slider's stepper): the box clips its children, so
+            -- an overhanging one is cut off. A control that can give up width
+            -- (_colMin) does so before the labels lose the room to read.
             local widest = 34
+            local keep = math.min(col, LAY.colKeep)
             for _, r in ipairs(sec.rows) do
                 if r._colCtrl and ((not r._visibleFn) or r._visibleFn()) then
-                    local cw = r._colCtrl:GetWidth() or 0
+                    local trail = TrailW(r)
+                    if r._colMin then
+                        -- a width its own code set since the last pass is its full one
+                        local cur = r._colCtrl:GetWidth() or 0
+                        local full = r._colCtrl._fullW
+                            or (r._colSet ~= nil and cur ~= r._colSet and cur) or r._colFull or cur
+                        r._colFull = full
+                        local room = math.floor(bw - 12 - trail - keep)
+                        local want = math.max(math.min(r._colMin, full), math.min(full, room))
+                        r._colCtrl._capW = (want < full) and want or nil
+                        if cur ~= want then r._colCtrl:SetWidth(want) end
+                        r._colSet = want
+                        -- a control of several pieces lays them out in it
+                        if r._colLay then r._colLay(want) end
+                    end
+                    local cw = (r._colCtrl:GetWidth() or 0) + trail
                     if cw > widest then widest = cw end
                 end
             end
@@ -2124,7 +2188,7 @@ function AT.CardNeed(sec)
                 if w > lab then lab = w end
             end
             if r._colCtrl then
-                local w = (r._colCtrl:GetWidth() or 0) + (r._colTrail or 0)
+                local w = math.max(r._colFull or 0, r._colCtrl:GetWidth() or 0) + TrailW(r)
                 if w > ctrl then ctrl = w end
             end
         end
@@ -2580,6 +2644,7 @@ function AT.RowInput(pg, label, get, set, visibleFn, desc, hint, live)
     box:SetScript("OnEditFocusGained", function() box:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1) end)
     box:SetScript("OnEditFocusLost", function() commit(); box:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end)
     row._colLabel, row._colCtrl = lbl, box
+    row._colMin = 90
     row._sync = function()
         if not box:HasFocus() then AT.BoxText(box, get() or "") end
         syncHint()
@@ -2593,6 +2658,7 @@ function AT.RowDropdown(pg, owner, label, get, set, itemsFn, visibleFn, onSelect
     local dd = AT.MakeDropdown(owner, row, nil, itemsFn, get, set, onSelect)
     dd:SetPoint("LEFT", row._ctrlX, 0)
     row._colLabel, row._colCtrl = lbl, dd
+    row._colMin = 90
     row._sync = dd.Refresh
     return row
 end
@@ -2835,6 +2901,7 @@ function AT.RowSlider(pg, label, get, set, minV, maxV, step, isPct, visibleFn)
     row._colLabel, row._colCtrl = lbl, s
     -- the stepper cluster after the slider: a card's width counts it
     row._colTrail = AT.SLIDER_TRAIL
+    row._colMin = 50
     row._sync = refresh
     return row
 end
@@ -2878,6 +2945,16 @@ function AT.RowActions(pg, list, align, visibleFn)
         for _, m in ipairs(made) do
             if (not m.vis) or m.vis() then shown[#shown + 1] = m.btn else m.btn:Hide() end
         end
+        -- a narrow column: the buttons give up their spare width, not their words
+        local room, need = AT.RowRoom(row), 24 + 8 * (#shown - 1)
+        for _, b in ipairs(shown) do need = need + (ButtonNeed(b)) end
+        local tight = room ~= nil and need > room + 12
+        for _, b in ipairs(shown) do
+            local full, least = ButtonNeed(b)
+            local w = tight and least or full
+            if b:GetWidth() ~= w then b:SetWidth(w) end
+            b._atW = w   -- the layout's width, not a new floor
+        end
         local prev
         for _, b in ipairs(shown) do
             b:ClearAllPoints()
@@ -2920,10 +2997,10 @@ function AT.RowDesc(pg, text, h, visibleFn)
     -- comes from the page: the row itself is unsized on the first pass.
     row._minH = h or LAY.descH
     row._sync = function()
-        local w = pg:GetWidth() or 0
+        local w = AT.RowRoom(row)
         -- No width yet: flag the page so LayoutPage runs again once it exists.
-        if w < 60 then pg._sizeUnresolved = true return end
-        fs:SetWidth(w - 36)
+        if not w then pg._sizeUnresolved = true return end
+        fs:SetWidth(w - 12)
         local want = math.max(row._minH, math.floor((fs:GetStringHeight() or 12) + 8))
         if row._h ~= want then row._h = want row:SetHeight(want) end
     end

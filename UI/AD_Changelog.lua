@@ -13,6 +13,44 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.4",
+        intro = "Absorb shields as a number, biome gear swaps and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Text",
+                    desc = "Show absorb shields as a number." },
+                { title = "Smart Gear",
+                    desc = "Swap by biome: pick them, or use the item's own." },
+                { title = "Resource bars",
+                    desc = "Item marks can show the item's icon." },
+                { title = "Conditions",
+                    desc = "Moving, and target within 8 or 10 yards." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Consume Planner",
+                    desc = "Lists ask for fewer elixirs, they last an hour." },
+                { title = "Consume Planner",
+                    desc = "Cerebral Cortex Compound is off the Elemental lists." },
+                { title = "Consume Planner",
+                    desc = "Newer auction prices." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Aura icons",
+                    desc = "No leftover timer numbers after closing the window." },
+                { title = "Keybinds",
+                    desc = "Items and trinkets in a macro show their key." },
+                { title = "Masque",
+                    desc = "The swipe covers the whole icon on Blizzard Modern." },
+                { title = "Settings",
+                    desc = "Buttons no longer cut off in a small window." },
+                { title = "Consume Planner",
+                    desc = "The Defensive tag is no longer cut off." },
+                { title = "Consume Planner",
+                    desc = "Counts and long to-dos no longer overlap." },
+            } },
+        },
+    },
+    {
         version = "3.5.3",
         intro = "Blizzard Look for the Consume Planner and quicker modules.",
         sections = {
@@ -2342,6 +2380,32 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.4",
+        intro = "Absorb shields as a number, pandemic glows and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Text",
+                    desc = "Show absorb shields as a number." },
+                { title = "Glows",
+                    desc = "Glow in the pandemic window, right on extended DoTs." },
+                { title = "Resource bars",
+                    desc = "Item marks can show the item's icon." },
+                { title = "Conditions",
+                    desc = "Show or fade things while you move." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Aura icons",
+                    desc = "No leftover timer numbers after closing the window." },
+                { title = "Keybinds",
+                    desc = "Items and trinkets in a macro show their key." },
+                { title = "Masque",
+                    desc = "The swipe covers the whole icon on Blizzard Modern." },
+                { title = "Settings",
+                    desc = "Buttons no longer cut off in a small window." },
+            } },
+        },
+    },
     {
         version = "3.5.3",
         intro = "Quicker modules and reminder enchants.",

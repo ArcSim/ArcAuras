@@ -147,7 +147,7 @@ TO.SOURCE_OF = {
     stack = { spell = "spellCharges", aura = "auraStacks", rules = "rules", item = "custom" },
 }
 -- the info texts' sources, in their list's order
-TO.INFO = { "power", "health", "name", "combo", "ammo", "petMood", "range", "clock" }
+TO.INFO = { "power", "health", "absorb", "name", "combo", "ammo", "petMood", "range", "clock" }
 -- a spell's or an aura's own sources: its art on the rail, its auto name
 TO.SHOWS = {
     spell = { "spellCd", "spellCharges", "spellText" },
@@ -264,7 +264,7 @@ end
 
 -- a kind's own first values, so its first draw means something
 function TO.SourceDefaults(d, s)
-    if (s == "health" or s == "name") and not d.unit then d.unit = "player" end
+    if (s == "health" or s == "absorb" or s == "name") and not d.unit then d.unit = "player" end
     if s == "rules" and type(d.rules) ~= "table" then d.rules = {} end
     if s == "proc" then
         d.tracker = d.tracker or TO.FirstTracker()
@@ -638,7 +638,7 @@ function TO.AddDriver(a)
         d.powerType = (pt and pt >= 0) and pt or nil
     end
     if (s == "power" or s == "health") and a.textShow and a.textShow ~= "current" then d.show = a.textShow end
-    if s == "health" or s == "name" then d.unit = a.textUnit end
+    if s == "health" or s == "absorb" or s == "name" then d.unit = a.textUnit end
     if s == "range" and a.textRange and a.textRange ~= 0 then d.rangeFrom = a.textRange end
     TO.SourceDefaults(d, s)
     return d
@@ -749,6 +749,10 @@ function Options.TextAddRows(pg, owner, addState)
         function() return addState.textUnit or "player" end,
         function(v) addState.textUnit = v end,
         TO.UnitItems, InfoIs("health"))
+    AT.RowDropdown(pg, owner, "Shields on",
+        function() return addState.textUnit or "player" end,
+        function(v) addState.textUnit = v end,
+        TO.UnitItems, InfoIs("absorb"))
     AT.RowDropdown(pg, owner, "Name of",
         function() return addState.textUnit or "player" end,
         function(v) addState.textUnit = v end,
@@ -1208,6 +1212,13 @@ function Options.TextTrackRows(pg, ctx, trackVis, owner, kit)
         end,
         function(v) Set("unit", v) end,
         TO.UnitItems, Is("health"))
+    AT.RowDropdown(pg, owner, "Shields on",
+        function()
+            local r = Rec()
+            return (r and r.driver.unit) or "player"
+        end,
+        function(v) Set("unit", v) end,
+        TO.UnitItems, Is("absorb"))
     AT.RowDropdown(pg, owner, "Name of",
         function()
             local r = Rec()

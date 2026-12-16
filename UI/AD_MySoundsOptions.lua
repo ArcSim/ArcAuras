@@ -487,6 +487,8 @@ function MSO.WarnRow(pg, dd, get, visible)
     local t = row:CreateFontString(nil, "OVERLAY")
     t:SetFont(AT.FONT, 11, "")
     t:SetPoint("LEFT", mk, "RIGHT", 6, 0)
+    t:SetJustifyH("LEFT")
+    t:SetWordWrap(true)
     t:SetTextColor(MSO.AMBER[1], MSO.AMBER[2], MSO.AMBER[3])
     local go = AT.MakeGoButton(row, "Add it", 50)
     go:SetHeight(19)
@@ -507,6 +509,15 @@ function MSO.WarnRow(pg, dd, get, visible)
             t:SetText(MSO.MissText(it and (it.file ~= "" and it.file or (it.name .. ".ogg")) or ""))
         end
         go:SetShown(w == "absent")
+        -- a long file name wraps in a narrow column and the row grows to hold it
+        local room = AT.RowRoom(row)
+        local tw = t.GetUnboundedStringWidth and t:GetUnboundedStringWidth() or t:GetStringWidth() or 0
+        local left = room and (room - (row._ctrlX or 10) - (mk:GetWidth() or 0) - 12 - (w == "absent" and 56 or 0))
+        local wrap = left ~= nil and tw > left
+        t:SetWidth(wrap and math.max(60, left) or 0)
+        local h = MSO.MISS_H + 2
+        if wrap then h = math.max(h, math.ceil((t:GetStringHeight() or 12) + 8)) end
+        if row._h ~= h then row._h = h row:SetHeight(h) end
     end
     return row
 end

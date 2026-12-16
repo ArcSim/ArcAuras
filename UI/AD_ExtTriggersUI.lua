@@ -679,7 +679,7 @@ function XU.MakeRow(row, owner, Rec, Relay)
         local charged = not aura and XT.Charged(r, k)
         local cur = aura and XT.AuraState(r, k) or R(r, k, "State")
         local states = aura and XT.AURA_STATES or XT.SPELL_STATES
-        local x = x0
+        local x, line = x0, 0
         for i, st in ipairs(states) do
             local ch = Chip(i)
             ch._state = st
@@ -689,12 +689,15 @@ function XU.MakeRow(row, owner, Rec, Relay)
             local cw = math.ceil(ch.fs:GetStringWidth() or 0) + 24
             ch:SetWidth(cw)
             ch:ClearAllPoints()
-            ch:SetPoint("LEFT", self, "TOPLEFT", x, -H * 1.5)
+            -- a narrow card wraps its chips onto another line
+            if x > x0 and x + cw > pw - 10 then x, line = x0, line + 1 end
+            ch:SetPoint("LEFT", self, "TOPLEFT", x, -H * (1.5 + line))
             PaintChip(ch)
             ch:Show()
             x = x + cw + 6
         end
         for i = #states + 1, #chips do chips[i]:Hide() end
+        self:SetSize(pw, H * (2 + line))
         self:Show()
         -- a trigger just added opens its list once
         if r.id and want[r.id] == c.key then
@@ -705,7 +708,7 @@ function XU.MakeRow(row, owner, Rec, Relay)
                 end)
             end
         end
-        return H * 2
+        return H * (2 + line)
     end
 
     -- A While trigger: WHILE [chips joined by "or"] [+ Or...], and while it sets
@@ -715,8 +718,6 @@ function XU.MakeRow(row, owner, Rec, Relay)
         self._card = c
         local H = XU.LINE_H
         local fadeOn = R(r, k, "AlphaOn") == true
-        local rows = fadeOn and 2 or 1
-        self:SetSize(pw, H * rows)
         fill:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
         if edge then
             edge:Lay()
@@ -732,22 +733,26 @@ function XU.MakeRow(row, owner, Rec, Relay)
         local _, list = XT.Conds(r, k)
         local words = XT.CondWords(r, k)
         local joiner = Tr(R(r, k, "All") == true and "and" or "or")
-        local x = x0
+        local x, line = x0, 0
+        -- a narrow card wraps its chips onto another line
+        local function At(fs, cw)
+            if x > x0 and x + cw > pw - 10 then x, line = x0, line + 1 end
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", self, "TOPLEFT", x, -H * (0.5 + line))
+        end
         for i, key in ipairs(list) do
             local ch = CondChip(i)
             ch._key = key
             ch.fs:SetText(words[i])
             local cw = math.ceil(ch.fs:GetStringWidth() or 0) + 9 + 8 + 14
             ch:SetWidth(cw)
-            ch:ClearAllPoints()
-            ch:SetPoint("LEFT", self, "TOPLEFT", x, -H / 2)
+            At(ch, cw)
             ch:Show()
             x = x + cw + 6
             local j = Join(i)
             if i < #list then
                 j:SetText(joiner)
-                j:ClearAllPoints()
-                j:SetPoint("LEFT", self, "TOPLEFT", x, -H / 2)
+                At(j, math.ceil(j:GetStringWidth() or 0))
                 j:Show()
                 x = x + math.ceil(j:GetStringWidth() or 0) + 6
             else
@@ -758,17 +763,18 @@ function XU.MakeRow(row, owner, Rec, Relay)
         for i = #list + 1, #joins do joins[i]:Hide() end
         addCond.fs:SetText(Tr(#list > 0 and "+ Or..." or "+ Pick a condition"))
         addCond:SetWidth(math.ceil(addCond.fs:GetStringWidth() or 0) + 20)
-        addCond:ClearAllPoints()
-        addCond:SetPoint("LEFT", self, "TOPLEFT", x, -H / 2)
+        At(addCond, addCond:GetWidth() or 0)
         addCond:Show()
+        local rows = 1 + line + (fadeOn and 1 or 0)
+        self:SetSize(pw, H * rows)
         -- the fade line
         for _, p in ipairs(fadeParts) do p:SetShown(fadeOn) end
         if fadeOn then
             local C = NS.Conditions
             capFade:ClearAllPoints()
-            capFade:SetPoint("LEFT", self, "TOPLEFT", 10, -H * 1.5)
+            capFade:SetPoint("LEFT", self, "TOPLEFT", 10, -H * (1.5 + line))
             overL:ClearAllPoints()
-            overL:SetPoint("LEFT", self, "TOPLEFT", x0, -H * 1.5)
+            overL:SetPoint("LEFT", self, "TOPLEFT", x0, -H * (1.5 + line))
             overEB:ClearAllPoints()
             overEB:SetPoint("LEFT", overL, "RIGHT", 6, 0)
             afterL:ClearAllPoints()

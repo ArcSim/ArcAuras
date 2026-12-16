@@ -272,9 +272,33 @@ function Conditions.TargetDead()
     return d
 end
 
+local function Moving()
+    return Plain("moving", IsPlayerMoving and IsPlayerMoving())
+end
+
 -- Forever's Auto Shot and wands only fire while you stand still.
 local function MovingShooting()
-    return Shooting() and Plain("moving", IsPlayerMoving and IsPlayerMoving())
+    return Shooting() and Moving()
+end
+
+-- How far the target is, from the range engine's checks: no spell reaches 8 or
+-- 10 yards. Measured on Forever, plain in combat on a hostile target:
+-- interact 2 is true only inside about 8 yards, item 9621 inside 10.
+Conditions.NEAR = { [8] = { "interact", 2 }, [10] = { "item", 9621 } }
+
+-- true inside, false outside, nil with no answer: no target, a friendly or dead
+-- one, the check not read yet. The engine never stores a secret: a secret read
+-- leaves its last plain answer.
+function Conditions.Near(yd)
+    local DR, chk = NS.DriverRange, Conditions.NEAR[yd]
+    if not (DR and chk) then return nil end
+    if chk[1] == "item" then return DR.Item(chk[2]) end
+    return DR.Interact(chk[2])
+end
+
+-- a row's read; no answer holds neither way, so no target reads false for both
+function Conditions.NearIs(yd, inside)
+    return function() return Conditions.Near(yd) == inside end
 end
 
 -- A warlock's demon by spells only it brings to the pet spellbook, a plain
@@ -438,6 +462,8 @@ end
 -- poll: no event reports it. class: only that class's panel lists it.
 -- avail: the client has the system. negOnly: only the never and fade lists.
 -- toggle: reads the toggle driver, which then keeps its events armed.
+-- near: yards the range engine checks (Conditions.NEAR); its pulse runs a pass
+-- on each change, so the row needs no events of its own.
 
 local CAST_EV = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP",
     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
@@ -515,6 +541,7 @@ local VOCAB = {
         read = function() return Plain("indoors", IsIndoors and IsIndoors()) end },
     { key = "outdoors", cat = "move", text = "Outdoors", poll = true,
         read = function() return Plain("outdoors", IsOutdoors and IsOutdoors()) end },
+    { key = "moving", cat = "move", text = "Moving", ev = MOVE_EV, read = Moving },
     -- retail shoots on the move
     { key = "movingShooting", cat = "move", text = "Moving, shooting", toggle = true, avail = Forever,
         ev = MOVE_EV, read = MovingShooting },
@@ -578,6 +605,15 @@ local VOCAB = {
         end },
     { key = "targetDead", cat = "target", text = "Target is dead", ev = TARGET_DEAD_EV,
         evUnit = { UNIT_HEALTH = "target" }, read = function() return Conditions.TargetDead() end },
+    -- Forever only: retail's item and interact checks are unproven in combat
+    { key = "targetIn8", cat = "target", text = "Target in 8 yd", avail = Forever, near = 8,
+        read = Conditions.NearIs(8, true) },
+    { key = "targetPast8", cat = "target", text = "Target past 8 yd", avail = Forever, near = 8,
+        read = Conditions.NearIs(8, false) },
+    { key = "targetIn10", cat = "target", text = "Target in 10 yd", avail = Forever, near = 10,
+        read = Conditions.NearIs(10, true) },
+    { key = "targetPast10", cat = "target", text = "Target past 10 yd", avail = Forever, near = 10,
+        read = Conditions.NearIs(10, false) },
     { key = "hasFocus", cat = "target", text = "Have a focus", ev = { "PLAYER_FOCUS_CHANGED" },
         read = function() return Plain("hasFocus", UnitExists and UnitExists("focus")) end },
     { key = "solo", cat = "group", text = "Solo", ev = GROUP_EV,
@@ -1176,13 +1212,30 @@ local function Arm()
         pollTicker = nil
         wipe(pollLast)
     end
-    -- The range engine watches the rules' spells by event: no timer.
+    -- The range engine watches the rules' spells by event: no timer. The
+    -- distance rows' checks ride its pulse, which runs only while the target
+    -- is attackable and alive.
     local DR = NS.DriverRange
     if DR then
-        local list = {}
-        for id in pairs(rangeUse) do list[#list + 1] = id end
-        if #list > 0 then
-            DR.Use("adcond", { spells = list }, Conditions.Queue)
+        local need, seen = { spells = {} }, {}
+        for id in pairs(rangeUse) do need.spells[#need.spells + 1] = id end
+        for key in pairs(inUse) do
+            local chk = Conditions.NEAR[BY_KEY[key].near or 0]
+            local field = chk and (chk[1] == "item" and "items" or "interact")
+            if field and not seen[field .. chk[2]] then
+                seen[field .. chk[2]] = true
+                need[field] = need[field] or {}
+                table.insert(need[field], chk[2])
+                need.gate = true
+            end
+        end
+        -- Where UnitCanAttack reads secret (instances), a harmful spell's answer
+        -- tells the engine the target is hostile: the class's own early one.
+        local RB = NS.RangeBars
+        local g = need.gate and RB and RB.GATE_SPELL and RB.GATE_SPELL[Store.ClassTag() or ""]
+        if g then need.spells[#need.spells + 1] = g end
+        if #need.spells > 0 or need.gate then
+            DR.Use("adcond", need, Conditions.Queue)
         else
             DR.Drop("adcond")
         end

@@ -1,5 +1,23 @@
 # Arc Auras
 
+## 3.5.4
+
+Absorb shields as a number, pandemic glows and fixes.
+
+### New Features
+
+- **Text** - Show absorb shields as a number.
+- **Glows** - Glow in the pandemic window, right on extended DoTs.
+- **Resource bars** - Item marks can show the item's icon.
+- **Conditions** - Show or fade things while you move.
+
+### Bug Fixes
+
+- **Aura icons** - No leftover timer numbers after closing the window.
+- **Keybinds** - Items and trinkets in a macro show their key.
+- **Masque** - The swipe covers the whole icon on Blizzard Modern.
+- **Settings** - Buttons no longer cut off in a small window.
+
 ## 3.5.3
 
 Quicker modules and reminder enchants.

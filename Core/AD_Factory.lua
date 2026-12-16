@@ -1356,6 +1356,46 @@ local function SkinPlace(region, e, plan, anchor, art, w, h, on)
 end
 Factory.SkinPlace = SkinPlace
 
+-- A skin's swipe. The game's own action button frame has a thin rim whose
+-- opening sits a little off the middle (its 46 x 45 picture, open from 3 to
+-- 42 both ways), and the swipe draws over it: there the swipe fills the
+-- opening, as on the game's own bars, its edges on the whole pixels outside
+-- it and never past the art. Any other skin's swipe takes its own box.
+function Factory.SkinSwipe(cd, plan, anchor, art, w, h)
+    local nm, ie = plan.normal, plan.icon
+    w, h = w or 36, h or 36
+    local centred = nm and ie and not nm.SetAllPoints and not nm.Anchor and not nm.UseAtlasSize
+        and Factory.SkinCentred(nm) and Factory.SkinCentred(ie)
+        and (ie.OffsetX or 0) == 0 and (ie.OffsetY or 0) == 0
+    if not (centred and nm.Atlas == "UI-HUD-ActionBar-IconFrame" and SkinAtlasOK(nm.Atlas)) then
+        return SkinPlace(cd, plan.cooldown, plan, anchor, art, w, h)
+    end
+    local k = (plan.scale or 1) / 36
+    local px = SkinSnap(anchor, 0, 1)
+    local m = ie.UseMask and type(plan.mask) == "table" and plan.mask or nil
+    local aw, ah = Factory.SkinArtSize(plan, anchor, w, h)
+    -- one side's two ends, from the button's left or top edge
+    local function Span(size, side, off, full, mside, artSize)
+        local b = Factory.SkinSide(anchor, (side or 36) * size * k, size)
+        local from = (size - b) / 2 + off
+        local lo, hi = from + b * 3 / full, from + b * 42 / full
+        if px > 0 then
+            lo, hi = math.floor(lo / px + 0.001) * px, math.ceil(hi / px - 0.001) * px
+        end
+        if m then artSize = math.min(artSize, Factory.SkinSide(anchor, (mside or 36) * size * k, size)) end
+        local edge = (size - artSize) / 2
+        return math.max(lo, edge), math.min(hi, size - edge)
+    end
+    local l, r = Span(w, nm.Width, SkinSnap(anchor, nm.OffsetX or 0, 0), 46, m and m.Width, aw)
+    local t, b = Span(h, nm.Height, -SkinSnap(anchor, nm.OffsetY or 0, 0), 45, m and m.Height, ah)
+    if r <= l or b <= t then
+        return SkinPlace(cd, plan.cooldown, plan, anchor, art, w, h)
+    end
+    cd:ClearAllPoints()
+    cd:SetPoint("TOPLEFT", anchor, "TOPLEFT", l, -t)
+    cd:SetPoint("BOTTOMRIGHT", anchor, "TOPLEFT", r, -b)
+end
+
 -- The picture's box in a skin on a w x h button.
 local function SkinBox(plan, w, h)
     local e = plan.icon
@@ -2860,7 +2900,7 @@ function Factory.ApplyStyle(f, rec)
         f.cooldown:SetPoint("TOPLEFT", f, "TOPLEFT", ix, -iy)
         f.cooldown:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ix, iy)
         -- a skin's swipe box instead of the insets
-        if plan then SkinPlace(f.cooldown, plan.cooldown, plan, f, f.icon, fwS or 36, fhS or 36) end
+        if plan then Factory.SkinSwipe(f.cooldown, plan, f, f.icon, fwS or 36, fhS or 36) end
     end
     -- Pushed only when the recipe changes; nil restores the stock format.
     if f.cooldown.SetCountdownFormatter then
@@ -3198,6 +3238,7 @@ local function StackOwnLevel(b)
     if b._adSwipe then b._adSwipe:SetFrameLevel(base + S.swipe) end
     if b._adEdgeHost then b._adEdgeHost:SetFrameLevel(base + S.edge) end
     if b.TextOverlay then b.TextOverlay:SetFrameLevel(base + S.text) end
+    if b._adCdText then b._adCdText:SetFrameLevel(base + S.text) end
     if b._adTimeGate then b._adTimeGate:SetFrameLevel(base + S.gate) end
 end
 
@@ -3435,6 +3476,7 @@ local function LayStack(b)
     if b._adSwipe then b._adSwipe:SetFrameLevel(base + S.swipe) end
     if b._adEdgeHost then b._adEdgeHost:SetFrameLevel(base + S.edge) end
     if b.TextOverlay then b.TextOverlay:SetFrameLevel(base + S.text) end
+    if b._adCdText then b._adCdText:SetFrameLevel(base + S.text) end
     if b._adTimeGate then b._adTimeGate:SetFrameLevel(base + S.gate) end
     if b._adBeforeCopy then b._adBeforeCopy:SetFrameLevel(base + Factory.BUTTON_STACK_LOW.copy) end
 end
@@ -4131,7 +4173,7 @@ function Factory.StyleAuraButton(b, rec, px, opts)
         ShapeSwipe(sw, mask, plan)
         -- a skin's swipe box; back to the whole button without one
         if plan then
-            SkinPlace(sw, plan.cooldown, plan, b, ic, bw0, bh0)
+            Factory.SkinSwipe(sw, plan, b, ic, bw0, bh0)
             sw._adSkinBox = true
         else
             -- the aura swipe's own insets (positive shrinks), on whole pixels
@@ -4192,7 +4234,9 @@ function Factory.StyleAuraButton(b, rec, px, opts)
             -- the countdown's own font, as on spell icons; read before our first SetFont
             cfs._adOwnFont = cfs._adOwnFont or select(1, cfs:GetFont()) or STANDARD_TEXT_FONT
             StyleCountdownText(cfs, rec, kS, b, cfs._adOwnFont)
-            PaintText(cfs, textA)
+            -- switched off it is not drawn either: a button that showed another
+            -- icon's time keeps that icon's last number
+            PaintText(cfs, hideNum and 0 or textA)
         end
     end
     local st = b._adStacks
@@ -5436,8 +5480,9 @@ Factory.GlowShaped = GlowShaped
 
 -- Glow timing (auraActive.activeGlowWhen), all engine-driven:
 --   always    while the aura is up: the host is the button's child
---   pandemic  the last 30%: Forever keeps no leftover time on a refresh, so
---             the engine never opens a pandemic window
+--   pandemic  retail: the game's own refresh window, right on an aura whose
+--             length was extended too (PandemicFrame). Forever opens no such
+--             window, so there the last 30% through the time gate
 --   time      under a time-left threshold: each texture is masked by the fill
 --             of a hidden engine-driven duration bar (ApplyTimeGate). Seconds
 --             need the aura's length set, as addons can't read its duration.
@@ -5529,6 +5574,30 @@ local function ApplyTimeGate(b, host, frac, W, H, mx, my)
     end
 end
 
+-- The frame the game shows only in the aura's pandemic window: handed over
+-- once per button, and the game's to show or hide from then on. The glows in it
+-- keep hosts of their own. nil on a button without it (the preview's stand-in).
+local function PandemicFrame(b, base)
+    if not b.AddPandemicRegion then return nil end
+    local pf = b._adPandWin
+    if not pf then
+        pf = CreateFrame("Frame", nil, b, b._adOptIn)
+        pf:SetAllPoints(b)
+        pf:EnableMouse(false)
+        if base then pf:SetFrameLevel(base) end
+        b._adPandWin = pf
+        b:AddPandemicRegion(pf)
+    end
+    return pf
+end
+
+local function HostOff(host)
+    if not (host and host._adOn) then return end
+    HideGlowParts(host, nil)
+    host:Hide()
+    host._adOn = false
+end
+
 -- On/off plus the recipe from the Aura Active glow fields. w, h = the plain
 -- button size; alphaMul = Active alpha; slot 2+ = a numbered glow (its own
 -- fields and host); levelTo = an exact level (a Missing glow, which must stay
@@ -5541,13 +5610,9 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local sec, pre = "auraActive", "active"
     if src then sec, pre, suf = src.sec, src.pre, "" end
     local hostKey, sigKey = "_adGlowHost" .. ((src and src.key) or suf), "_adGlowSig" .. ((src and src.key) or suf)
-    local host = b[hostKey]
     if not on then
-        if host and host._adOn then
-            HideGlowParts(host, nil)
-            host:Hide()
-            host._adOn = false
-        end
+        HostOff(b[hostKey])
+        HostOff(b[hostKey .. "P"])
         b[sigKey] = nil
         return
     end
@@ -5579,9 +5644,9 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local my = R(sec, pre .. "GlowMoveY") or 0
     -- frac = the share of time left the glow shows under; nil = no gate.
     local when = R(sec, pre .. "GlowWhen") or "always"
-    local frac
+    local frac, window
     if when == "pandemic" then
-        frac = 0.3
+        if NS.IsForever == true then frac = 0.3 else window = true end
     elseif when == "time" then
         if (R(sec, pre .. "GlowTimeUnit") or "pct") == "sec" then
             local len = R(sec, pre .. "GlowAuraLength") or 0
@@ -5603,11 +5668,17 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local gw, gh = GlowBase(plan, shape, w, h, b._adPxRef or b)
     local sig = table.concat({ gtype, w, h, gw, gh, c[1], c[2], c[3], a, speed, xo, yo,
         lines, th, parts, scale, lvl, strata, base or -1,
-        frac or -1, dash, mx, my, levelTo or -1, native and 1 or 0, backing and 1 or 0 }, ":")
+        frac or -1, dash, mx, my, levelTo or -1, native and 1 or 0, backing and 1 or 0, window and 1 or 0 }, ":")
+    -- a glow in the pandemic window has a host of its own, inside the window's
+    -- frame; its other host goes dark
+    window = window and PandemicFrame(b, base) or nil
+    HostOff(b[window and hostKey or (hostKey .. "P")])
+    if window then hostKey = hostKey .. "P" end
+    local host = b[hostKey]
     if not host then
         -- b._adOptIn: a template b was made with (a Dynamic row's stage), which
         -- every frame anchored to it needs too
-        host = CreateFrame("Frame", nil, b, b._adOptIn)
+        host = CreateFrame("Frame", nil, window or b, b._adOptIn)
         host._adOptIn = b._adOptIn
         -- a Missing glow's host draws in its stage (GlowBlend)
         host._adFlat = b._adFlat

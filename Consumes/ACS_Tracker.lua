@@ -1081,6 +1081,20 @@ T.Plan = function(kind)
     return shown
 end
 
+-- Words in the room they have: at their own size, or as much smaller as it takes, so a count never runs into what is
+-- beside it. The box is sized before anything is looted, so its room never follows the count.
+local MIN_SIZE = 4
+local function SetFitted(X, fs, text, size, room, flags)
+    local s = size
+    local w = Measure(X, text, size)
+    if w > room then s = max(MIN_SIZE, floor(size * room / w * 2) / 2) end
+    if fs._fit ~= s or fs._flags ~= flags then
+        fs._fit, fs._flags = s, flags
+        fs:SetFont(AT.FONT, s, flags)
+    end
+    fs:SetText(text)
+end
+
 -- A row's words, colours, check and fading. fade: a done row fades (else it is off the box). Returns the seconds until
 -- its buff words next change: the 5 minute mark, then each whole minute.
 local function PaintRow(X, b, r, fade)
@@ -1094,14 +1108,23 @@ local function PaintRow(X, b, r, fade)
     b.edge:SetVertexColor(ec[1], ec[2], ec[3], 1)
     if b.buff:IsShown() then
         local t, c
-        if b._mode == "icons" then t, c = IconBuff(st, left) else t, c = BuffText(st, left) end
-        b.buff:SetText(t)
+        if b._mode == "icons" then
+            t, c = IconBuff(st, left)
+            -- the check, when there is one, stands right of the minutes
+            local room = checked and b.buffRoom or b.artRoom
+            b.buff:SetWidth(room)
+            SetFitted(X, b.buff, t, 10, room, "OUTLINE")
+        else
+            t, c = BuffText(st, left)
+            b.buff:SetText(t)
+        end
         b.buff:SetTextColor(c[1], c[2], c[3])
     end
-    b.count:SetText(("%d/%d"):format(have, r.need))
+    local icons = b._mode == "icons"
+    SetFitted(X, b.count, ("%d/%d"):format(have, r.need), icons and 10 or 11, b.countRoom, icons and "OUTLINE" or "")
     local c = unsure and INK.faint or (checked and INK.dim or INK.ink)
     -- over an item's picture (the Icons look) a dressed count wears a light ink
-    if DRESSED and b._mode == "icons" then c = INK.overArt end
+    if DRESSED and icons then c = INK.overArt end
     b.count:SetTextColor(c[1], c[2], c[3])
     b.check:SetShown(checked)
     b:SetAlpha((fade and Fades(X, rowDone, st)) and (INK.done or DIM) or 1)
@@ -1185,9 +1208,9 @@ local function SetMode(b, mode)
     if b._mode == mode then return end
     b._mode = mode
     local icons = mode == "icons"
-    b.count:SetFont(AT.FONT, icons and 10 or 11, icons and "OUTLINE" or "")
     b.count:SetJustifyV(icons and "BOTTOM" or "MIDDLE")
     b.buff:SetFont(AT.FONT, icons and 10 or 11, icons and "OUTLINE" or "")
+    b.buff._fit, b.buff._flags = nil, nil
     b.buff:SetJustifyH(icons and "LEFT" or "RIGHT")
     b.buff:SetJustifyV(icons and "TOP" or "MIDDLE")
     b.name:SetJustifyH(icons and "CENTER" or "LEFT")
@@ -1507,15 +1530,17 @@ function T.Layout(X)
             b.icon:SetSize(art * px, art * px)
             b.icon:Show()
             b.name:Hide()
-            -- the count sits in the bottom-right and may run past the left edge, never cut
+            -- the count sits in the bottom-right and reaches at most to the square's left edge
             b.count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -(B + SI) * px, (B + SI) * px)
-            b.count:SetSize(2 * Sq * px, (art - 2 * SI) * px)
+            b.countRoom = (Sq - B - SI) * px
+            b.count:SetSize(b.countRoom, (art - 2 * SI) * px)
+            b.artRoom, b.buffRoom = (art - 2 * SI) * px, (art - 2 * SI - SK) * px
             b.count:Show()
             b.check:SetPoint("TOPRIGHT", b, "TOPRIGHT", -(B + SI) * px, -(B + SI) * px)
             b.check:SetSize(SK * px, SK * px)
             if X.kind == "night" and IsBuff(r.line) then
                 b.buff:SetPoint("TOPLEFT", b, "TOPLEFT", (B + SI) * px, -(B + SI) * px)
-                b.buff:SetSize((art - 2 * SI - SK) * px, (art - 2 * SI) * px)
+                b.buff:SetSize(b.buffRoom, (art - 2 * SI) * px)
                 b.buff:Show()
             end
             local due = PaintRow(X, b, r, not hide)
@@ -1534,7 +1559,8 @@ function T.Layout(X)
                 b.buff:Show()
             end
             b.count:SetPoint("TOPRIGHT", b, "TOPRIGHT", -(pad + cx + K + gap) * px, 0)
-            b.count:SetSize(cw * px, Rh * px)
+            b.countRoom = cw * px
+            b.count:SetSize(b.countRoom, Rh * px)
             b.count:Show()
             b.check:SetPoint("TOPRIGHT", b, "TOPRIGHT", -(pad + cx) * px, -floor((Rh - K) / 2) * px)
             b.check:SetSize(K * px, K * px)

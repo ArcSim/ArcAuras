@@ -38,8 +38,7 @@ end
 -- One slot's candidate, or nil. A macro resolves the way DriverCooldown's
 -- keybind walk already reads one: GetActionInfo hands back the resolved
 -- spell on the macro slot itself, sub telling you which, so no macro body
--- ever needs opening. GetMacroItem no longer exists on this client, so a
--- macro's item only counts when the slot's own sub says "item".
+-- ever needs opening; an item macro's item comes from Store.MacroItem.
 local function SlotEntry(slot)
     local atype, id, sub = GetActionInfo(slot)
     if issecretvalue and (issecretvalue(atype) or issecretvalue(id)) then return nil end
@@ -52,11 +51,14 @@ local function SlotEntry(slot)
         local plainSub = not (issecretvalue and issecretvalue(sub)) and sub or nil
         if plainSub == "spell" and type(id) == "number" and id > 0 then
             kind, rid = "spell", id
-        elseif plainSub == "item" and type(id) == "number" and id > 0 then
-            kind, rid = "item", id
-        elseif GetMacroSpell then
-            local sid = GetMacroSpell(id)
-            if type(sid) == "number" and sid > 0 then kind, rid = "spell", sid end
+        else
+            local sid = plainSub ~= "item" and GetMacroSpell and GetMacroSpell(id)
+            if type(sid) == "number" and sid > 0 then
+                kind, rid = "spell", sid
+            else
+                rid = NS.Store.MacroItem(slot, id, plainSub)
+                kind = rid and "item"
+            end
         end
     end
     if not kind then return nil end

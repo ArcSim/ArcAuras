@@ -2796,6 +2796,29 @@ end
 -- detector StatusBar with the window (cost - 0.5, cost) is fed the possibly
 -- secret value, and its texture width goes straight into the lit copy's
 -- SetAlpha. A desaturated copy underneath keeps an unaffordable spell visible.
+-- An item mark's icon (Bars\AD_ItemTicks.lua) is the same icon the other way
+-- round: lit up to its mark, dim past it, where the item would go to waste.
+
+-- One icon's lit copy for the power now. A detector's width moves one frame
+-- after its value: again = only read it.
+function Bars.FeedCostIcon(entry, ci, cur, again)
+    if ci.row then
+        if again then return end
+        local a
+        if entry.isPreview then
+            a = ((entry.pvShare or 0) <= ci.row.share) and 1 or 0
+        else
+            -- the client's answer from the power percent: a secret power is never read
+            local CRm = Bars.ResColor
+            a = CRm and CRm.HiddenAlpha(entry, ci.row)
+        end
+        if a ~= nil then ci.lit:SetAlpha(a) else ci.lit:SetAlpha(1) end
+    elseif ci.dims then
+        if not again then ci.det:SetValue(cur) end
+        ci.lit:SetAlpha(ci.detTex:GetWidth() or 1)
+    end
+end
+
 local function EnsureCostIcon(entry, i)
     entry.costIcons = entry.costIcons or {}
     local ci = entry.costIcons[i]
@@ -2827,9 +2850,12 @@ local function LayoutCostIcons(entry)
     local list = entry.costIcons
     local rec, shell = entry.rec, entry.shell
     if Bars.RectHidden(shell.fill) then return end   -- pinned to a nameplate
-    local want = R(rec, "ticks", "ticksShow") == true and R(rec, "ticks", "tickSpellIcons") == true
+    local ticksOn = R(rec, "ticks", "ticksShow") == true
+    local want = ticksOn and R(rec, "ticks", "tickSpellIcons") == true
     local range = Bars.PlainMax(entry)
     local items = want and ResourceCostList and ResourceCostList(entry, range) or nil
+    local IT = Bars.ItemTicks
+    if ticksOn and IT and not entry.pipsOn and not Bars.RingOn(rec) then items = IT.Icons(entry, range, items) end
     local fill = shell.fill
     local W, H = fill:GetWidth() or 0, fill:GetHeight() or 0
     if not items or W <= 1 or H <= 1 then
@@ -2845,45 +2871,62 @@ local function LayoutCostIcons(entry)
     local px = Px(shell)
     local len = vertical and H or W
     local dimOn = R(rec, "ticks", "tickIconDim") == true
-    local n = 0
+    -- whole pixels, placed by a corner: the icon's middle sits on its spot as
+    -- a tick's does (a spare pixel right of it, below on a standing bar)
+    local k = math.max(1, math.floor(size / px + 0.5))
+    size = k * px
+    local lead = (vertical == rev) and math.floor(k / 2) or (k - math.floor(k / 2))
+    local gap = math.max(1, math.floor(2 / px + 0.5)) * px
+    local mid = math.floor((math.floor((vertical and W or H) / px + 0.5) - k) / 2) * px
+    local n, feeds = 0, false
     for _, it in ipairs(items) do
         if n >= 20 then break end
         n = n + 1
         local ci = EnsureCostIcon(entry, n)
-        local tex = (C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(it.eff)) or 134400
+        local tex = it.tex or (C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(it.eff)) or 134400
         ci.dim:SetTexture(tex)
         ci.lit:SetTexture(tex)
         ci.f:SetSize(size, size)
-        -- centred on the tick position, measured from the fill origin
-        local pos = math.floor(len * it.frac / px + 0.5) * px
+        -- on the tick position, measured from the fill origin
+        local pos = (math.floor(len * it.frac / px + 0.5) - lead) * px
         ci.f:ClearAllPoints()
         if vertical then
             local y = rev and -pos or pos
             local edge = rev and "TOP" or "BOTTOM"
             if side == "TOP" then
-                ci.f:SetPoint("LEFT", fill, edge .. "RIGHT", 2, y)     -- beside, to the right
+                ci.f:SetPoint(edge .. "LEFT", fill, edge .. "RIGHT", gap, y)     -- beside, to the right
             elseif side == "BOTTOM" then
-                ci.f:SetPoint("RIGHT", fill, edge .. "LEFT", -2, y)    -- beside, to the left
+                ci.f:SetPoint(edge .. "RIGHT", fill, edge .. "LEFT", -gap, y)    -- beside, to the left
             else
-                ci.f:SetPoint("CENTER", fill, edge, 0, y)
+                ci.f:SetPoint(edge .. "LEFT", fill, edge .. "LEFT", mid, y)
             end
         else
             local x = rev and -pos or pos
             local edge = rev and "RIGHT" or "LEFT"
             if side == "TOP" then
-                ci.f:SetPoint("BOTTOM", fill, "TOP" .. edge, x, 2)
+                ci.f:SetPoint("BOTTOM" .. edge, fill, "TOP" .. edge, x, gap)
             elseif side == "BOTTOM" then
-                ci.f:SetPoint("TOP", fill, "BOTTOM" .. edge, x, -2)
+                ci.f:SetPoint("TOP" .. edge, fill, "BOTTOM" .. edge, x, -gap)
             else
-                ci.f:SetPoint("CENTER", fill, edge, x, 0)
+                ci.f:SetPoint("TOP" .. edge, fill, "TOP" .. edge, x, -mid)
             end
         end
         -- the lit copy is full once the value reaches the cost and gone half a
         -- unit below it; without dimming it simply stays on
-        ci.det:SetMinMaxValues(it.cost - 0.5, it.cost)
-        if dimOn then
+        if it.cost then ci.det:SetMinMaxValues(it.cost - 0.5, it.cost) end
+        ci.dims = it.litTo == nil and dimOn
+        if it.litTo then
+            ci.row = ci.row or { when = "below" }
+            ci.row.share = it.litTo
+        else
+            ci.row = nil
+        end
+        if ci.row or ci.dims then
+            feeds = true
             ci.dim:SetAlpha(0.35)
             ci.dim:Show()
+            -- an item that just came back waits for no power event
+            if ci.row then Bars.FeedCostIcon(entry, ci) end
         else
             ci.dim:Hide()
             ci.lit:SetAlpha(1)
@@ -2891,7 +2934,7 @@ local function LayoutCostIcons(entry)
         ci.f:Show()
     end
     for i = n + 1, #(list or {}) do entry.costIcons[i].f:Hide() end
-    entry.costIconsOn = dimOn and n > 0
+    entry.costIconsOn = feeds
     entry.costIconCount = n
 end
 
@@ -3872,17 +3915,14 @@ local function ResourceRefresh(entry)
     if entry.costIconsOn then
         for i = 1, entry.costIconCount or 0 do
             local ci = entry.costIcons[i]
-            if ci then
-                ci.det:SetValue(cur)
-                ci.lit:SetAlpha(ci.detTex:GetWidth() or 1)
-            end
+            if ci then Bars.FeedCostIcon(entry, ci, cur) end
         end
         if NS.Events and NS.Events.Coalesce then
             NS.Events.Coalesce("adbars_cost_" .. tostring(rec.id), function()
                 if not entry.costIconsOn then return end
                 for i = 1, entry.costIconCount or 0 do
                     local ci = entry.costIcons[i]
-                    if ci then ci.lit:SetAlpha(ci.detTex:GetWidth() or 1) end
+                    if ci then Bars.FeedCostIcon(entry, ci, nil, true) end
                 end
             end)
         end
@@ -7653,10 +7693,11 @@ function PV.PaintResource(e, cur)
     end
     -- as live: second laps, charged marks, and a sample recharge on the next point
     if Bars.ResCells then Bars.ResCells.PreviewPaint(e, cur) end
-    -- a preview's cost icons read as affordable (their detectors stay idle)
+    -- a preview's cost icons read as affordable (their detectors stay idle);
+    -- an item's follows the sample
     for i = 1, e.costIconCount or 0 do
         local ci = e.costIcons and e.costIcons[i]
-        if ci then ci.lit:SetAlpha(1) end
+        if ci and ci.row then Bars.FeedCostIcon(e, ci) elseif ci then ci.lit:SetAlpha(1) end
     end
     -- as live: a row's text colour, else the fill's with "Texts take the bar's color"
     local tinted = R(rec, "rescolors", "resTextFill") == true

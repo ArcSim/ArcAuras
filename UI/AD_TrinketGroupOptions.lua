@@ -24,6 +24,13 @@ NS.AT.Tr("Layout")
 NS.AT.Tr("Display")
 NS.AT.Tr("Equipped")
 NS.AT.Tr("Bags")
+NS.AT.Tr("Swamp")
+NS.AT.Tr("Forest")
+NS.AT.Tr("Wasteland")
+NS.AT.Tr("Snowy")
+NS.AT.Tr("Mountain")
+NS.AT.Tr("Desert")
+NS.AT.Tr("Haunted")
 TGO.LAYOUT = { "dir", "wornShow", "spacing" }
 -- the Display tab: how each slot's sequence shows, by style
 TGO.STYLES = { { "bags", "Slots and bag row" }, { "corner", "Next in the corner" }, { "row", "Sequence row" } }
@@ -590,7 +597,8 @@ local function Words(parent, text, size)
     return fs
 end
 
--- The Goes on choices for an entry: when it may go on (a passive one has no cooldown to wait for).
+-- The Goes on choices for an entry: when it may go on (a passive one has no cooldown to wait for, and only an item
+-- with a biome bonus has a biome).
 function TGO.GoItems(id)
     local Tr = NS.AT.Tr
     local out = {}
@@ -599,6 +607,7 @@ function TGO.GoItems(id)
         out[#out + 1] = { value = "early", text = Tr("Before it is ready") }
     end
     out[#out + 1] = { value = "always", text = Tr("Any time") }
+    if TG().BiomeOf(id) then out[#out + 1] = { value = "biome", text = Tr("In its biome") } end
     out[#out + 1] = { value = "key", text = Tr("On its key") }
     out[#out + 1] = { value = "click", text = Tr("Only on a click") }
     return out
@@ -613,6 +622,7 @@ function TGO.KindWord(k)
     if k == "arena" then return Tr("Arena") end
     if k == "encounter" then return Tr("Boss fight") end
     if k == "place" then return Tr("Location") end
+    if k == "biome" then return Tr("Biome") end
     if k == "mounted" then return Tr("Mounted") end
     if k == "flying" then return Tr("Flying") end
     if k == "swimming" then return Tr("Swimming") end
@@ -649,6 +659,26 @@ function TGO.WhichItems(l)
     end
     for pid, name in pairs(on) do out[#out + 1] = { value = "pid:" .. pid, text = name, raw = true, check = true } end
     return out
+end
+
+-- A Biome line's tick list: Any, then every biome.
+function TGO.BiomeItems(l)
+    local Tr = NS.AT.Tr
+    local set = l.biomes or {}
+    local out = { { value = "any", text = Tr("Any"), check = next(set) == nil } }
+    for _, b in ipairs(TG().BIOMES) do
+        out[#out + 1] = { value = b.key, text = Tr(b.word), raw = true, check = set[b.key] == true }
+    end
+    return out
+end
+
+-- The field's own words: Any, the one biome, or how many.
+function TGO.BiomeWord(l)
+    local Tr = NS.AT.Tr
+    local n = 0
+    for _ in pairs(l.biomes or {}) do n = n + 1 end
+    if n > 1 then return Tr("%d biomes"):format(n) end
+    return TG().BiomeWords(l.biomes) or Tr("Any")
 end
 
 -- A Class line's tick list: Any class, then every class in its own colour (the game's names).
@@ -812,6 +842,18 @@ local function AndLine(card, win, A, i, j, E, Redo)
     end)
     w.class:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
     AT.Tooltip(w.class, "Class", "Any class, or tick the ones it goes on for.")
+    w.biome = AT.MakeDropdown(win, card, TGO.KIND_W, function()
+        local l = L()
+        return l and TGO.BiomeItems(l) or {}
+    end, function()
+        local l = L()
+        return l and TGO.BiomeWord(l) or ""
+    end, function(v)
+        A.tg("AndBiome", i, j, v ~= "any" and v or nil)
+        Redo()
+    end)
+    w.biome:SetPoint("LEFT", w.kind, "RIGHT", 4, 0)
+    AT.Tooltip(w.biome, "Biome", "Tick the biomes it goes on in, as item bonuses name them.")
     w.spec = AT.MakeDropdown(win, card, TGO.KIND_W, function()
         local l = L()
         return l and TGO.SpecItems(l) or {}
@@ -876,7 +918,7 @@ local function AndLine(card, win, A, i, j, E, Redo)
     function w.Place(n, cw)
         local l = L()
         local on = n > 0 and l ~= nil
-        for _, f in ipairs({ w.label, w.kind, w.which, w.class, w.spec, w.talents, w.pbox, w.here, w.drop }) do f:SetShown(on) end
+        for _, f in ipairs({ w.label, w.kind, w.which, w.class, w.biome, w.spec, w.talents, w.pbox, w.here, w.drop }) do f:SetShown(on) end
         if not on then return end
         w.label:ClearAllPoints()
         w.label:SetPoint("TOPLEFT", 10, -(TGO.LINE_Y + n * TGO.LINE_H))
@@ -886,6 +928,7 @@ local function AndLine(card, win, A, i, j, E, Redo)
         local which, place = TG().WHICH[l.k] ~= nil, l.k == "place"
         w.which:SetShown(which)
         w.class:SetShown(l.k == "class")
+        w.biome:SetShown(l.k == "biome")
         w.spec:SetShown(l.k == "spec")
         w.talents:SetShown(l.k == "talents")
         w.pbox:SetShown(place)
@@ -893,11 +936,13 @@ local function AndLine(card, win, A, i, j, E, Redo)
         w.kind.Refresh()
         w.which:SetWidth(fw)
         w.class:SetWidth(fw)
+        w.biome:SetWidth(fw)
         w.spec:SetWidth(fw)
         w.talents:SetWidth(fw)
         w.pbox:SetWidth(fw - 4 - TGO.HERE_W)
         if which then w.which.Refresh() end
         if l.k == "class" then w.class.Refresh() end
+        if l.k == "biome" then w.biome.Refresh() end
         if l.k == "spec" then w.spec.Refresh() end
         if l.k == "talents" then w.talents.fs:SetText(TGO.TalentWord(l)) end
         if place and not w.pbox:HasFocus() then AT.BoxText(w.pbox, l.pname or "") end
@@ -1033,7 +1078,7 @@ local function Card(pg, win, vis, A, i)
     row._parts = { rm = rm, pic = pic, copy = copy, up = up, down = down, role = role, state = state, dd = dd, early = early,
         addAnd = addAnd, key = key, stay = stay }
     for j, w in ipairs(lines) do
-        for _, f in ipairs({ "kind", "which", "class", "spec", "talents", "pbox", "here", "drop" }) do row._parts["and" .. j .. f] = w[f] end
+        for _, f in ipairs({ "kind", "which", "class", "biome", "spec", "talents", "pbox", "here", "drop" }) do row._parts["and" .. j .. f] = w[f] end
     end
     row._lines = lines
     row._sync = function()
@@ -1090,8 +1135,8 @@ local function Card(pg, win, vis, A, i)
                 w.Place(0, cw)
             end
         end
-        -- Stays does nothing on an Any time card: it can always go on
-        local stayLine = use and e.on ~= "always"
+        -- Stays does nothing on an Any time card (it can always go on), nor on one worn for as long as its biome
+        local stayLine = use and e.on ~= "always" and e.on ~= "biome"
         stays:SetShown(stayLine)
         stay:SetShown(stayLine)
         after:SetShown(stayLine)
@@ -1655,7 +1700,7 @@ function Options.TrinketMemberRows(pg, ctx, vis, win, bagVis)
     local add = AT.RowInput(pg, "Item ID", function() return TGO.idText or "" end,
         function(v) TGO.idText = v end, TV, nil, "For one in your bank, too", true)
     local go = AT.MakeGoButton(add, "+ Add", 60)
-    go:SetPoint("LEFT", add._colCtrl, "RIGHT", 8, 0)
+    AT.RowTrail(add, go, 8)
     go:SetScript("OnClick", function()
         local g, sl = G(), Slot()
         if not (g and sl) then return end
@@ -1801,7 +1846,7 @@ function Options.SmartTrinketRows(pg, ctx, vis, win, trackVis)
     local add = AT.RowInput(pg, "Item ID", function() return TGO.smartText or "" end,
         function(v) TGO.smartText = v end, V, nil, "For one in your bank, too", true)
     local go = AT.MakeGoButton(add, "+ Add", 60)
-    go:SetPoint("LEFT", add._colCtrl, "RIGHT", 8, 0)
+    AT.RowTrail(add, go, 8)
     go:SetScript("OnClick", function()
         local r = R()
         if not r then return end

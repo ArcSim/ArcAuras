@@ -79,6 +79,7 @@
 %d bars
 %d bars (%s)
 %d bars in '%s' have their own values for these settings. Reset them so they follow the layout?
+%d biomes
 %d buttons differ from this save.
 %d change.
 %d changed
@@ -1231,6 +1232,7 @@ Between Casts
 Between casts
 Between casts the icon box takes the bar's background instead of staying empty. Seen when Hidden opacity is above 0.
 Beyond
+Biome
 Blank at zero
 Blank uses your spec's kick. Type a spell name or ID to use another, like a pet's. Kept per character.
 Blessing of Kings
@@ -1937,6 +1939,7 @@ Desaturate while recharging
 Desaturate while the aura is down
 Desaturate while toggled on
 Desaturate while unusable
+Desert
 Dialog
 Diamond
 Diamond and hexagon icons draw no edge line.
@@ -2354,6 +2357,8 @@ For
 For a charge spell that also locks for a while after each cast: show its charges and recharge, not that lock.
 For one in your bank, too
 For the other game version: ignored here.
+Forest
+Forest and Grassland
 Forever Item Finder
 Forever Item Finder is installed and shares your finds.
 Forever Item Finder is installed: it shares your finds.
@@ -2622,6 +2627,7 @@ Harvest counter
 Has it: %s
 Has stacks
 Haste
+Haunted
 Have (3)
 Have / total (3/5)
 Have a focus
@@ -2918,6 +2924,7 @@ In combat the game hides buffs, so the count stops; this shows the icon, without
 In combat: ping key changes apply when combat ends.
 In it
 In it, then not in it, then in it again.
+In its biome
 In list order
 In or out
 In or out of combat
@@ -2950,6 +2957,7 @@ In the bags
 In the group's place
 In the instances below, out of combat.
 In the last 30%
+In the pandemic window
 In the slots
 In the stance
 In these instances
@@ -3375,6 +3383,7 @@ Most people want one row of 3 to 6 there.
 Motion
 Motion size
 Mount ID
+Mountain
 Mounted
 Mouse
 Mouse cursor
@@ -3400,6 +3409,7 @@ Moves the layout one pixel. Shift-click moves it ten.
 Moves the selection to the picked place. Positions and settings travel with each item.
 Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.
 Moves with it
+Moving
 Moving mark
 Moving, shooting
 Music
@@ -4865,6 +4875,7 @@ Shield look
 Shield on casts that can't be interrupted
 Shield opacity
 Shield size (0 = automatic)
+Shields on
 Ships with Arc Auras. Copy it to change a weight.
 Short (5.2k)
 Short of rage or mana
@@ -4911,6 +4922,7 @@ Show group names
 Show icon
 Show in combat
 Show item counts
+Show its icon
 Show its totem first
 Show keybind
 Show keybinds on all icons
@@ -5013,6 +5025,7 @@ Smart Gear is off: switch it on in Modules to draw this group.
 Smart gear groups
 Smooth fill
 Snap back
+Snowy
 Soft light
 Sold by
 Solid while on cooldown
@@ -5248,6 +5261,7 @@ Suggested glow strata
 Suggested glow style
 Suggested glow thickness
 Suggested: Sound
+Swamp
 Swap animation
 Swap another gear slot by its own list, like a neck for raids and another for dungeons.
 Swap gear in a click
@@ -5339,12 +5353,14 @@ Target Range
 Target Range Rule
 Target cast bar
 Target frame
+Target in %d yd
 Target in range
 Target is dead
 Target is friendly
 Target is hostile
 Target of target
 Target out of range
+Target past %d yd
 Target point
 Target range band
 Target range rule
@@ -5522,6 +5538,7 @@ The icon's file ID, the base icon when an override swapped the art, and the icon
 The import did not run.
 The internal cooldown as a timer: 45 s, less with Natural Harmony.
 The item
+The item's icon sits at its mark: dim until using it wastes nothing. Its size and side are under Spell costs.
 The item's own stacks, before this rule acts. Empty = no such condition.
 The item, or several: the icon shows the first one you carry and can use.
 The items you have keep their look; only new ones start with these. Leaving the page does the same.
@@ -5560,6 +5577,7 @@ The original bright cyan.
 The other items in it keep loading where they load now; only this one gains the class.
 The pack items you deleted come back with this update. Unticked, they stay deleted.
 The pack's name. Whoever imports the string sees it first.
+The pandemic window is when a recast wastes no time, right on extended DoTs too. Auras without one never glow with it.
 The part of a shield that doesn't fit past full health draws over the end of the health, so a shield on a full-health unit still shows.
 The part of each entry the rows below place.
 The picture again, dimmed, behind it: the empty part of a fill. It hides with the picture.
@@ -5743,6 +5761,7 @@ Tick percents (comma list)
 Tick spark
 Tick spark color
 Tick spark width
+Tick the biomes it goes on in, as item bonuses name them.
 Tick the trackers to bring over. They arrive in the same places with the same looks and switch off in ArcUI ProcTracker.
 Tick thickness
 Tick thickness anchor
@@ -6124,6 +6143,7 @@ Waiting color
 Waiting on you
 Waits a few seconds and opens the picker only if another player posts your marker in group chat.
 Waits for %s
+Waits for its biome
 Waits for this exact rank (the spell ID above), not just any rank of the spell.
 Waits for this exact rank, not any rank of the spell.
 Waits: %s
@@ -6156,6 +6176,7 @@ Warning glow style
 Warning glow thickness
 Warning: Sound
 Warrior by Emity
+Wasteland
 Watched in this order: the first unit that has the aura is the one you see.
 Watches the Main Hand enchant
 Watches the Off Hand enchant
@@ -6805,6 +6826,7 @@ its key
 its own art
 its own colour
 its own swipe
+its pandemic window
 its setup
 its totem is down
 its totem is down or its aura is up

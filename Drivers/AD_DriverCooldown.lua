@@ -290,8 +290,14 @@ local function KBRememberSlot(slot, txt)
     if atype == "macro" and id then
         if not (issecretvalue and issecretvalue(sub)) and sub == "spell" then
             atype = "spell"
-        elseif GetMacroSpell then
-            id, atype = GetMacroSpell(id), "spell"
+        else
+            local said = not (issecretvalue and issecretvalue(sub)) and sub or nil
+            local cast = said ~= "item" and GetMacroSpell and GetMacroSpell(id) or nil
+            if cast then
+                id, atype = cast, "spell"
+            else
+                id, atype = Store.MacroItem(slot, id, said), "item"
+            end
         end
     end
     if atype == "spell" and id
@@ -539,7 +545,12 @@ local function RawKeyFor(rec, live)
         local id = KeyItemOf(rec)
         if not id then return nil end
         if kbDirty then KBRebuild() end
-        return kbCache["item:" .. tostring(id)]
+        local key = kbCache["item:" .. tostring(id)]
+        if key or not (C_Item and C_Item.GetItemSpell) then return key end
+        -- a macro can report its item as the spell the item casts
+        local _, use = C_Item.GetItemSpell(id)
+        if use == nil or (issecretvalue and issecretvalue(use)) then return nil end
+        return kbCache[use]
     end
     local byName = Store.Resolve(rec, "keybind", "keybindByName") == true
     if kind == "totem" then
@@ -2036,6 +2047,16 @@ local function EnsureEvents()
             Events.On(e, "adcd_itemusab", function() Events.Coalesce("adcd_itemusab", FeedItemUsabilitySoon) end)
         end
     end
+    -- The cache must be stale before icons re-resolve; KeybindFor rebuilds it.
+    local function KBAll()
+        for _, a in pairs(attached) do ApplyKeybind(a) end
+        for _, a in pairs(attachedItems) do ApplyKeybind(a) end
+        for _, a in pairs(attachedTotems) do ApplyKeybind(a) end
+    end
+    local function KBRefresh()
+        kbDirty = true
+        Events.Coalesce("adcd_kb_all", KBAll)
+    end
     Events.On("PLAYER_ENTERING_WORLD", "adcd", function()
         -- addon bars build at their own login step: re-discover them and
         -- re-read every key after each loading screen
@@ -2044,9 +2065,13 @@ local function EnsureEvents()
         Events.Coalesce("adcd_feedall", FeedAll)
         Events.Coalesce("adcd_feedammo", FeedAmmoAll)
         -- item, trinket and ammo slots can fill seconds later with no event:
-        -- two more item passes (a pass is a few reads per item icon)
+        -- two more item passes (a pass is a few reads per item icon), and the
+        -- keys with them: a macro names no item until its data is in
         for _, t in ipairs(Driver.ART_PASSES) do
-            C_Timer.After(t, function() Events.Coalesce("adcd_feeditems", FeedAllItems) end)
+            C_Timer.After(t, function()
+                Events.Coalesce("adcd_feeditems", FeedAllItems)
+                KBRefresh()
+            end)
         end
     end)
     local function Relearn()
@@ -2066,27 +2091,15 @@ local function EnsureEvents()
     for _, e in ipairs(Driver.TALENT_EVENTS) do
         if EventValid(e) then Events.On(e, "adcd", Relearn) end
     end
-    -- The cache must be stale before icons re-resolve; KeybindFor rebuilds it.
-    local function KBAll()
-        for _, a in pairs(attached) do ApplyKeybind(a) end
-        for _, a in pairs(attachedItems) do ApplyKeybind(a) end
-        for _, a in pairs(attachedTotems) do ApplyKeybind(a) end
-    end
     Events.On("UPDATE_BINDINGS", "adcd_kb", function()
         kbDirty = true
         KBAll()
     end)
-    Events.On("ACTIONBAR_SLOT_CHANGED", "adcd_kb", function()
-        kbDirty = true
-        Events.Coalesce("adcd_kb_all", KBAll)
-    end)
-    -- Paging and stance swaps change slots without a slot event for each. The
-    -- events are probed, since Forever throws on registering one it lacks.
-    local function KBRefresh()
-        kbDirty = true
-        Events.Coalesce("adcd_kb_all", KBAll)
-    end
-    for _, e in ipairs({ "ACTIONBAR_PAGE_CHANGED", "UPDATE_SHAPESHIFT_FORM" }) do
+    Events.On("ACTIONBAR_SLOT_CHANGED", "adcd_kb", KBRefresh)
+    -- Paging and stance swaps change slots without a slot event for each, an
+    -- edited macro or a swapped trinket changes what a button uses. The events
+    -- are probed, since Forever throws on registering one it lacks.
+    for _, e in ipairs({ "ACTIONBAR_PAGE_CHANGED", "UPDATE_SHAPESHIFT_FORM", "UPDATE_MACROS", "PLAYER_EQUIPMENT_CHANGED" }) do
         if (not (C_EventUtils and C_EventUtils.IsEventValid))
             or C_EventUtils.IsEventValid(e) then
             kbExtraEvents[#kbExtraEvents + 1] = e

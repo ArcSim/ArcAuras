@@ -326,7 +326,7 @@ function Options.ChipPickRow(pg, items, get, set, vis, opts)
         c.fs:SetText(words)
         local w = TextW(c.fs, AT.TextLen(words) * 6) + 18
         c:SetWidth(w)
-        c:SetPoint("LEFT", x, 0)
+        c._chipW = w
         x = x + w + 6
         c._value = it.value
         c:SetScript("OnClick", function(s)
@@ -340,8 +340,29 @@ function Options.ChipPickRow(pg, items, get, set, vis, opts)
         c:SetScript("OnLeave", function() row._sync() end)
         chips[i] = c
     end
-    holder:SetWidth(math.max(1, x - 6))
+    local full = math.max(1, x - 6)
+    holder:SetWidth(full)
+    -- the chips in `room`, on more lines where the column is narrow
+    local function Lay(room)
+        local cx, line = 0, 0
+        for _, c in ipairs(chips) do
+            if cx > 0 and cx + c._chipW > room + 0.5 then cx, line = 0, line + 1 end
+            c:ClearAllPoints()
+            c:SetPoint("TOPLEFT", cx, -line * 24)
+            cx = cx + c._chipW + 6
+        end
+        holder:SetHeight(20 + line * 24)
+        local h = 28 + line * 24
+        if row._h ~= h then row._h = h row:SetHeight(h) end
+    end
+    Lay(full)
     row._sync = function()
+        local room = not opts.column and AT.RowRoom(row)
+        if room then
+            room = math.min(full, math.max(60, room - 10 - (lbl and (TextW(lbl, 0) + 12) or 0)))
+            holder:SetWidth(room)
+            Lay(room)
+        end
         local cur = get()
         for _, c in ipairs(chips) do
             local on = c._value == cur
@@ -357,6 +378,7 @@ function Options.ChipPickRow(pg, items, get, set, vis, opts)
     if opts.column then
         row._colCtrl = holder
         row._colTrail = 0
+        row._colMin, row._colFull, row._colLay = 90, full, Lay
     end
     row._chips = chips
     return row
@@ -477,7 +499,7 @@ function OV.NudgeRow(pg, sel, vis, repaint)
         b.fs:SetFont(AT.FONT, 11, "")
         b.fs:SetPoint("CENTER", 0, 0)
         b.fs:SetText(glyph)
-        b:SetPoint("LEFT", x, 0)
+        b._nx = x
         x = x + 24
         b:SetScript("OnClick", function()
             AT.CloseDropdown()
@@ -499,15 +521,16 @@ function OV.NudgeRow(pg, sel, vis, repaint)
     Arrow("v", 0, -1, "Nudge down")
     Arrow(">", 1, 0, "Nudge right")
     x = x + 6
+    local boxesX, placed = x, {}
     local function Box(word, axis)
         local fs = holder:CreateFontString(nil, "OVERLAY")
         fs:SetFont(AT.FONT, 12, "")
-        fs:SetPoint("LEFT", x, 0)
         fs:SetText(word)
+        placed[#placed + 1] = { f = fs, x = x }
         x = x + TextW(fs, 8) + 4
         local box = CreateFrame("EditBox", nil, holder, "BackdropTemplate")
         box:SetSize(48, 18)
-        box:SetPoint("LEFT", x, 0)
+        placed[#placed + 1] = { f = box, x = x }
         AT.Skin(box, COL.well)
         box:SetFont(AT.FONT, 11, "")
         box:SetJustifyH("CENTER")
@@ -545,8 +568,26 @@ function OV.NudgeRow(pg, sel, vis, repaint)
     end
     local bx = Box("X", "x")
     local by = Box("Y", "y")
-    holder:SetWidth(x - 10)
+    local full = x - 10
+    holder:SetWidth(full)
+    -- in a narrow column the two boxes go under the arrows
+    local function Lay(room)
+        local two = room < full
+        for _, b in ipairs(arrows) do
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", b._nx, two and 12 or 0)
+        end
+        for _, p in ipairs(placed) do
+            p.f:ClearAllPoints()
+            p.f:SetPoint("LEFT", p.x - (two and boxesX or 0), two and -12 or 0)
+        end
+        local h = two and 52 or 28
+        holder:SetHeight(two and 44 or 20)
+        if row._h ~= h then row._h = h row:SetHeight(h) end
+    end
+    Lay(full)
     row._colLabel, row._colCtrl = lbl, holder
+    row._colMin, row._colFull, row._colLay = full - boxesX, full, Lay
     row._sync = function()
         local px, py = OV.Pos(sel())
         if not bx:HasFocus() then AT.BoxText(bx, tostring(px)) end

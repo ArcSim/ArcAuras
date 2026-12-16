@@ -538,6 +538,7 @@ end
 -- A card with a condition And line (a place or a While: never only class or talents) sits at the top, under the
 -- ones already there: it wins while its lines hold.
 function TG.HasCondition(e)
+    if e.on == "biome" then return true end
     for _, l in ipairs(e.ands or {}) do
         if not TG.WHO_LINE[l.k] then return true end
     end
@@ -558,7 +559,7 @@ local function ToTop(L, i)
     end
 end
 
--- Sets when an entry goes on: "ready", "early", "always", "key" or "click". Older callers' "while:<condition>" and
+-- Sets when an entry goes on: "ready", "early", "always", "biome", "key" or "click". Older callers' "while:<condition>" and
 -- "place:here" become Any time with that one condition line (class and talent lines stay).
 function TG.SeqGo(o, slot, i, value)
     local L = TG.Seq(o, slot)
@@ -580,6 +581,7 @@ function TG.SeqGo(o, slot, i, value)
         ToTop(L, i)
     elseif e.on ~= value then
         e.on = value
+        if value == "biome" then ToTop(L, i) end
     else
         return
     end
@@ -593,6 +595,19 @@ TG.AND_KINDS = { "dungeon", "raidInstance", "battleground", "arena", "encounter"
 -- who a line is about, not where or when: a card with only these never rises to the top
 TG.WHO_LINE = { class = true, talents = true, spec = true }
 if not NS.IsForever then TG.AND_KINDS[#TG.AND_KINDS + 1] = "spec" end
+-- biomes are Forever's: next to Location
+if NS.IsForever then table.insert(TG.AND_KINDS, 7, "biome") end
+
+-- A new Biome line starts with the item's own biomes ticked.
+local function NewLine(e, kind)
+    local l = { k = kind }
+    local own = kind == "biome" and e.id and TG.BiomeOf(e.id)
+    if own then
+        l.biomes = {}
+        for b in pairs(own) do l.biomes[b] = true end
+    end
+    return l
+end
 
 local function Line(o, slot, i, j)
     local e = TG.Seq(o, slot)[i]
@@ -606,7 +621,7 @@ function TG.AndAdd(o, slot, i, kind)
     if not e then return false end
     e.ands = e.ands or {}
     if #e.ands >= TG.AND_MAX then return false end
-    e.ands[#e.ands + 1] = { k = kind or "dungeon" }
+    e.ands[#e.ands + 1] = NewLine(e, kind or "dungeon")
     if kind == "place" then TG.AndPlace(o, slot, i, #e.ands, nil) end
     ToTop(L, i)
     SeqChanged(o, slot)
@@ -617,7 +632,7 @@ function TG.AndKind(o, slot, i, j, kind)
     local L = TG.Seq(o, slot)
     local e, l = Line(o, slot, i, j)
     if not (l and kind) or l.k == kind then return end
-    e.ands[j] = { k = kind }
+    e.ands[j] = NewLine(e, kind)
     if kind == "place" then TG.AndPlace(o, slot, i, j, nil) end
     ToTop(L, i)
     SeqChanged(o, slot)
@@ -708,6 +723,20 @@ function TG.AndSpec(o, slot, i, j, specID)
     SeqChanged(o, slot)
 end
 
+-- Biome: ticks one biome on or off for line j (key nil clears: any place).
+function TG.AndBiome(o, slot, i, j, key)
+    local _, l = Line(o, slot, i, j)
+    if not (l and l.k == "biome") then return end
+    if not key then
+        l.biomes = nil
+    else
+        l.biomes = l.biomes or {}
+        l.biomes[key] = (not l.biomes[key]) or nil
+        if not next(l.biomes) then l.biomes = nil end
+    end
+    SeqChanged(o, slot)
+end
+
 -- Talents: what the talent picker edits for line j (the Load Conditions talent shape on the line itself).
 function TG.AndTalents(o, slot, i, j)
     local function L()
@@ -781,6 +810,7 @@ function TG.LineHolds(l)
         local id = H().SpecID()
         return id ~= nil and l.specs[id] == true
     end
+    if k == "biome" then return not l.biomes or TG.InBiome(l.biomes) end
     if TG.WHICH[k] ~= nil and type(l.pids) == "table" and #l.pids > 0 then
         local here = TG.Here()
         for _, pid in ipairs(l.pids) do
@@ -987,6 +1017,7 @@ function TG.CanGo(o, slot, e, cross)
     if on == "ready" then return Ready(l, d, 0) end
     if on == "early" then return Ready(l, d, e.n or TG.EARLY) end
     if on == "always" then return true end
+    if on == "biome" then return TG.InItsBiome(id) end
     if on == "key" then return TG.keyOn[TG.KeyId(slot, id)] == true end
     return id == cur
 end
@@ -1214,6 +1245,130 @@ function TG.InPlace(e)
     return false
 end
 
+-- Forever's biomes: fixed lists of places where some items' bonuses are stronger ("in Snowy areas"). zones: open zones,
+-- by area id; maps: whole instances, by map id; rooms: [area id] = its instance, for one area inside an instance (below
+-- zero: a whole zone of it). A place may be in several.
+-- biome data: written by the generator, never by hand
+TG.BIOMES = {
+    { key = "forest", word = "Forest and Grassland", short = "Forest",
+        zones = { 1, 8, 10, 11, 12, 15, 16, 28, 33, 38, 40, 44, 45, 47, 85, 130, 139, 141, 148, 215, 267, 331, 357,
+            361, 406, 490, 493, 616, 618, 1519, 1657, 16591, 16593, 16603, 16651, 16756, 17065 },
+        maps = { 30, 33, 309, 429, 489, 529, 2974, 2981, 2997, 2998, 3039, 3049 },
+        rooms = { [16667] = -3001, [17183] = 3052, [17185] = 3052, [17188] = 3052 } },
+    { key = "swamp", word = "Swamp",
+        zones = { 8, 11, 15, 148, 357, 490, 16591 },
+        maps = { 43, 109, 349, 2970, 2998 },
+        rooms = { [16667] = -3001, [16805] = 2981, [17183] = 3052, [17185] = 3052, [17187] = 3052, [17188] = 3052 } },
+    { key = "wasteland", word = "Wasteland",
+        zones = { 3, 4, 14, 17, 28, 40, 41, 46, 51, 85, 130, 139, 361, 405, 440, 1377, 1497, 1637, 16651 },
+        maps = { 47, 129, 209, 329, 2999 },
+        rooms = { [17181] = 3052, [17182] = 3052 } },
+    { key = "snowy", word = "Snowy",
+        zones = { 1, 36, 618 },
+        maps = { 30 },
+        rooms = { [16587] = 2981, [17179] = 3052, [17184] = 3052, [17186] = 3052 } },
+    { key = "mountain", word = "Mountain",
+        zones = { 1, 3, 16, 17, 25, 33, 36, 38, 41, 44, 45, 46, 47, 51, 215, 267, 400, 406, 616, 618, 1638, 16593 },
+        maps = { 30, 529, 2974, 2981, 3039, 3049 } },
+    { key = "desert", word = "Desert",
+        zones = { 3, 4, 14, 17, 400, 405, 440, 1377, 1637, 3478 },
+        maps = { 70, 209, 509, 531 },
+        rooms = { [16017] = -2832, [16115] = -2853 } },
+    { key = "haunted", word = "Haunted",
+        zones = { 8, 10, 28, 41, 85, 130, 139, 361, 1497, 16651, 16756, 17065 },
+        maps = { 33, 109, 129, 189, 209, 289, 309, 329, 349, 429, 533, 2921, 2970, 2999, 3065, 3109 },
+        rooms = { [16590] = 2981, [16805] = 2981, [17180] = 3052 } },
+}
+TG.BIOME_ITEMS = {
+    ["forest"] = { 18470, 19120, 21565, 21566, 21567, 21568, 270225, 270226, 270275, 270276, 271903, 271904, 271905,
+        271906, 272059, 272060, 272061, 272062, 277910, 278211, 278480, 279891, 279892, 287043 },
+    ["swamp"] = { 12930, 278250 },
+    ["wasteland"] = { 277950, 278253 },
+    ["wasteland haunted"] = { 11302, 20512 },
+    ["snowy"] = { 249469, 274760, 278223, 278224, 278316, 278611, 278656 },
+    ["mountain"] = { 11819, 227967, 278268, 278915, 278920 },
+    ["desert"] = { 274648, 277844, 286556 },
+    ["haunted"] = { 18472, 278433, 278450 },
+}
+-- end of biome data
+
+local biomeOf = {}
+for keys, ids in pairs(TG.BIOME_ITEMS) do
+    local set = {}
+    for k in keys:gmatch("%S+") do set[k] = true end
+    for _, id in ipairs(ids) do biomeOf[id] = set end
+end
+
+-- The biomes an item has a bonus in ({ snowy = true }), or nil; always nil on retail, which has none.
+function TG.BiomeOf(id)
+    return NS.IsForever and biomeOf[id] or nil
+end
+
+-- An area's name in the client's own language.
+local areaName = {}
+local function AreaName(id)
+    if not areaName[id] then
+        local n = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(id)
+        if type(n) ~= "string" or n == "" then return nil end
+        areaName[id] = n
+    end
+    return areaName[id]
+end
+
+-- The biomes the player stands in, as a set. Asked again only when the instance, zone or area changed.
+local hereKey, hereSet
+function TG.BiomesHere()
+    local map, zone = TG.Here()
+    local sub = GetSubZoneText and GetSubZoneText() or ""
+    local key = map .. "/" .. zone .. "/" .. sub
+    if key == hereKey then return hereSet end
+    local set, unknown = {}, false
+    local function Is(area, text)
+        if text == "" then return false end
+        local n = AreaName(area)
+        if not n then unknown = true end
+        return n == text
+    end
+    for _, b in ipairs(TG.BIOMES) do
+        local on = false
+        if map > 0 then
+            for _, m in ipairs(b.maps) do on = on or m == map end
+            for area, m in pairs(b.rooms or {}) do
+                if m == map then on = on or Is(area, sub) elseif m == -map then on = on or Is(area, zone) end
+            end
+        else
+            for _, area in ipairs(b.zones) do on = on or Is(area, zone) end
+        end
+        if on then set[b.key] = true end
+    end
+    -- nothing kept while the client still lacked a name or the zone's
+    if zone ~= "" and not unknown then hereKey, hereSet = key, set end
+    return set
+end
+
+-- Whether the player stands in any of these biomes. Passed over on retail, never false.
+function TG.InBiome(set)
+    if not NS.IsForever then return true end
+    local here = TG.BiomesHere()
+    for k in pairs(set or {}) do
+        if here[k] then return true end
+    end
+    return false
+end
+
+function TG.InItsBiome(id)
+    return TG.InBiome(biomeOf[id])
+end
+
+-- Biomes in a few words: the first in the list's order, and "+n" for the rest; nil for none.
+function TG.BiomeWords(set)
+    local first, n = nil, 0
+    for _, b in ipairs(TG.BIOMES) do
+        if set and set[b.key] then first, n = first or Tr(b.short or b.word), n + 1 end
+    end
+    return first and (n > 1 and first .. " +" .. (n - 1) or first) or nil
+end
+
 -- The instances an And line names, for words: the first, and "+n" for the rest.
 function TG.WhichWords(e)
     local names = type(e.pnames) == "table" and e.pnames or {}
@@ -1357,6 +1512,7 @@ function TG.LineWord(l)
     if l.k == "talents" then return Tr("Talents") end
     if l.k == "spec" then return Tr("Spec") end
     if l.k == "place" then return Tr("In %s"):format(l.pname or "") end
+    if l.k == "biome" then return TG.BiomeWords(l.biomes) or Tr("Biome") end
     local some = TG.WHICH[l.k] ~= nil and TG.WhichWords(l)
     return some and Tr("In %s"):format(some) or TG.WhenWord(l.k)
 end
@@ -1394,6 +1550,7 @@ function TG.Tag(o, slot, e, short)
             return Tr("Waits for %s"):format(k), "dim"
         end
         if e.on == "click" then return Tr("On a click"), "dim" end
+        if e.on == "biome" and not TG.InItsBiome(id) then return Tr("Waits for its biome"), "dim" end
     end
     local early = (e.on == "early") and (e.n or TG.EARLY) or 0
     local l = TG.IsUse(id) and TG.Left(id) or 0
@@ -1522,8 +1679,8 @@ function TG.WatchWhile()
             for _, l in ipairs(e.ands or {}) do keys[l.k] = true end
         end
     end
-    -- the conditions module watches its own keys; places, classes, specs and talents are read here
-    keys.place, keys.class, keys.talents, keys.spec = nil, nil, nil, nil
+    -- the conditions module watches its own keys; places, biomes, classes, specs and talents are read here
+    keys.place, keys.class, keys.talents, keys.spec, keys.biome = nil, nil, nil, nil, nil
     H().Watch(next(keys) and keys or nil, TG.Kick)
 end
 

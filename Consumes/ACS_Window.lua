@@ -328,7 +328,9 @@ local LOOKS = { { value = "table", text = "Table" }, { value = "progress", text 
 local LIST_ROOM = 18 + 10 * 24 + 14
 local CHIP_H, WARN_H, HEAD_H = 26, 19, 20
 local PROG_H, GROUP_H, GROUP_HEAD_H, COMPACT_H = 34, 24, 22, 19
-local CARD_W, CARD_H, CARD_GAP, CARDS = 110, 126, 10, 6
+local PROG_WHERE = 291  -- where an item is, after its "12 of 12"
+-- six cards end before the scroll bar's grab strip; a card's name takes up to three lines
+local CARD_W, CARD_H, CARD_GAP, CARDS, CARD_NAME_H = 107, 126, 10, 6, 40
 
 
 -- What an item shares, as a small mark after its name: a slot, or a shared cooldown. One nothing proves is faint.
@@ -672,6 +674,13 @@ local function RowTip(owner, r, whole, extra, markShown)
     ItemTip(owner, r.line.item, lines)
 end
 
+-- a text's words when its place cuts them, for the tooltip to give whole
+local function CutWords(fs)
+    local w = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+    local cut = (fs.IsTruncated and fs:IsTruncated()) or w > fs:GetWidth() + 0.01
+    return cut and fs:GetText() or nil
+end
+
 -- Table: a tag's heading, or an item's row: box, icon, name and its mark, the columns, the to-do. lb.entries[i]
 -- is { head = true, label, count, color } or { r = row }.
 local function MakeCheckRow(sub, i, name, lb)
@@ -731,7 +740,7 @@ local function MakeCheckRow(sub, i, name, lb)
         row.bags:SetText(tostring(r.bags))
         if row.bank then row.bank:SetText(r.bank and tostring(r.bank) or "-") end
         if row.onyou then SetOnYou(row.onyou, line) end
-        row.cost:SetText((r.cost or 0) > 0 and C.Gold(r.cost) or "")
+        row.cost:SetText((r.cost or 0) > 0 and C.GoldCell(r.cost) or "")
         local text, c = m.todo(r)
         row.todo:SetText(text)
         Paint(row.todo, c)
@@ -739,11 +748,7 @@ local function MakeCheckRow(sub, i, name, lb)
     row:SetScript("OnEnter", function(self)
         if not self.r then return end
         hl:Show()
-        -- a to-do too long for its cell is cut there and given whole here
-        local fs = self.todo
-        local w = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
-        local cut = (fs.IsTruncated and fs:IsTruncated()) or w > fs:GetWidth()
-        RowTip(self, self.r, cut and fs:GetText() or nil, nil, self.mark:IsShown())
+        RowTip(self, self.r, CutWords(self.todo), nil, self.mark:IsShown())
     end)
     row:SetScript("OnLeave", function()
         hl:Hide()
@@ -1018,7 +1023,7 @@ local function MakeProgRow(sub, i, name, lb)
     row.of = Text(item, 11)
     row.of:SetPoint("TOPLEFT", 222, -17)
     row.where = Text(item, 11, COL.dim)
-    row.where:SetPoint("TOPLEFT", 291, -17)
+    row.where:SetPoint("TOPLEFT", PROG_WHERE, -17)
     row.chip = CreateFrame("Frame", nil, item)
     row.chip:SetHeight(19)
     row.chip:SetPoint("RIGHT", -10, 0)
@@ -1054,18 +1059,27 @@ local function MakeProgRow(sub, i, name, lb)
         row.fill:SetShown(w > 0)
         row.of:SetText(("%d of %d"):format(have, r.need))
         row.where:SetText(Where(r))
+        local at = math.max(PROG_WHERE, 222 + row.of:GetStringWidth() + 8)
+        row.where:SetPoint("TOPLEFT", at, -17)
         local text, tc = m.todo(r)
         row.todo:SetText(text)
         local edge, fill, ink = ChipLook(tc)
         row.chip:SetBackdropColor(fill[1], fill[2], fill[3], 1)
         row.chip:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
         Paint(row.todo, ink)
-        row.chip:SetWidth(Snap(row.chip, row.todo:GetStringWidth() + 18))
+        -- the chip ends before the words on its left; what it has no room for is in the tooltip
+        row.todo:SetWidth(0)
+        local want = math.ceil((row.todo.GetUnboundedStringWidth and row.todo:GetUnboundedStringWidth())
+            or row.todo:GetStringWidth())
+        local room = FULL_ROW - 2 - 4 - AT.ScrollExtra() - 10 - (at + row.where:GetStringWidth() + 8)
+        local w2 = math.min(Snap(row.chip, want + 18), math.floor(room))
+        row.chip:SetWidth(w2)
+        if w2 < want + 18 then row.todo:SetWidth(w2 - 18) end
     end
     row:SetScript("OnEnter", function(self)
         if not self.r then return end
         hl:Show()
-        RowTip(self, self.r, nil, nil, self.mark:IsShown())
+        RowTip(self, self.r, CutWords(self.todo), nil, self.mark:IsShown())
     end)
     row:SetScript("OnLeave", function()
         hl:Hide()
@@ -1187,8 +1201,9 @@ local function MakeGridRow(sub, i, name, lb)
     row.cards = {}
     for k = 1, CARDS do
         local card = CreateFrame("Button", nil, row)
-        card:SetSize(CARD_W, CARD_H)
-        card:SetPoint("TOPLEFT", 3 + (k - 1) * (CARD_W + CARD_GAP), 0)
+        local w = Snap(sub, CARD_W)
+        card:SetSize(w, CARD_H)
+        card:SetPoint("TOPLEFT", 3 + (k - 1) * (w + Snap(sub, CARD_GAP)), 0)
         AT.Skin(card, COL.box, BAD)
         card.icon = MakeIcon(card, 51)
         card.icon:SetPoint("TOP", 0, -10)
@@ -1199,7 +1214,7 @@ local function MakeGridRow(sub, i, name, lb)
         card.name:SetWordWrap(true)
         card.name:SetPoint("TOPLEFT", 5, -72)
         card.name:SetPoint("TOPRIGHT", -5, -72)
-        card.name:SetHeight(29)
+        card.name:SetHeight(CARD_NAME_H)
         card.name:SetJustifyV("TOP")
         card:SetScript("OnEnter", function(self)
             local r = self.r
@@ -1295,6 +1310,16 @@ local function WarnRow(pg, k)
     row.fs = Text(row, 11, WARN_INK)
     row.fs:SetPoint("LEFT", 28, 0)
     row.fs:SetPoint("RIGHT", -10, 0)
+    -- many items in one clash: the line ends in dots and its tooltip gives it whole
+    row:EnableMouse(true)
+    row:SetScript("OnEnter", function(self)
+        local whole = CutWords(self.fs)
+        if not whole then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(whole, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row._sync = function()
         local c = st.clash and st.clash.shown[k]
         if not c then return end
@@ -2354,10 +2379,14 @@ local function BuildLists(pg)
     end
     -- the picked line's tag, under the box where it is lit: three chips, the one it carries lit
     local tagRow = AT.AddRow(pg, 20, function() return SelLine() ~= nil end)
-    AT.RowLabel(tagRow, "Tag")
+    -- The chips are one control on the section's column: the page keeps a column's controls inside the section,
+    -- which chips placed one by one would run out of.
+    local tagSet = CreateFrame("Frame", nil, tagRow)
+    tagSet:SetHeight(18)
+    tagRow._colLabel, tagRow._colCtrl = AT.RowLabel(tagRow, "Tag"), tagSet
     tagRow.chips = {}
     for k, t in ipairs(C.TAGS) do
-        local b = CreateFrame("Button", nil, tagRow)
+        local b = CreateFrame("Button", nil, tagSet)
         b:SetHeight(18)
         AT.Skin(b, COL.well, COL.line2)
         b.fs = Text(b, 11, COL.dim, "CENTER")
@@ -2375,13 +2404,13 @@ local function BuildLists(pg)
     tagRow._sync = function()
         local l = SelLine()
         local cur = l and C.LineTag(l)
-        local x = tagRow._ctrlX or LAY.ctrl
-        for _, b in ipairs(tagRow.chips) do
+        local x, gap = 0, Snap(tagSet, 6)
+        for k, b in ipairs(tagRow.chips) do
             local w = Snap(b, b.fs:GetStringWidth() + 18)
             b:SetWidth(w)
             b:ClearAllPoints()
             b:SetPoint("LEFT", x, 0)
-            x = x + w + 6
+            x = x + w + (k < #tagRow.chips and gap or 0)
             local on = b.key == cur
             local c = TagInk(C.Tag(b.key))
             local fill, ink = ChipOn(c)
@@ -2391,6 +2420,7 @@ local function BuildLists(pg)
             b:SetBackdropBorderColor(e[1], e[2], e[3], 1)
             Paint(b.fs, on and ink or COL.dim)
         end
+        tagSet:SetWidth(x)
     end
     ui.tagRow = tagRow
     -- what the picked line stacks with, for when the game's data is wrong
@@ -3044,6 +3074,8 @@ local function ArrowSync()
     arrow:SetShown(on)
     ahButton.fs:ClearAllPoints()
     ahButton.fs:SetPoint("CENTER", on and -9 or 0, 0)
+    -- a size smaller beside the arrow: at its own the label fills that room to the pixel
+    ahButton.fs:SetFont(AT.FONT, on and 10 or 11, "")
     if not on then rc.menu:Hide() end
 end
 

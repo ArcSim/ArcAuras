@@ -260,7 +260,8 @@ local function NewAndRow(p, c)
 end
 
 -- what an And line's picker reads: its picks, or Any (nil for a line with nothing to pick)
-local ANY = { dungeon = "Any dungeon", raidInstance = "Any raid", class = "Any class", spec = "Any spec" }
+local ANY = { dungeon = "Any dungeon", raidInstance = "Any raid", class = "Any class", spec = "Any spec",
+    biome = "Any biome" }
 function Sheet.WhichWord(l)
     if not ANY[l.k] then return nil end
     local picks = R().LinePicks(l)
@@ -360,6 +361,8 @@ function Sheet:Pane()
                 local id, name = GetSpecializationInfo(n)
                 if id then add(id, name) end
             end
+        elseif l.k == "biome" then
+            for _, b in ipairs(R().Biomes()) do add(b.key, b.word) end
         end
         return out
     end

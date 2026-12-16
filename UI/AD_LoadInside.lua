@@ -275,8 +275,6 @@ function LI.TableRow(pg, ctx, vis)
     row._adChips = {}
     -- header
     local head = CreateFrame("Frame", nil, row, "BackdropTemplate")
-    head:SetPoint("TOPLEFT", 0, -LI.CHIPS_H)
-    head:SetPoint("TOPRIGHT", 0, -LI.CHIPS_H)
     head:SetHeight(LI.HEAD_H)
     AT.Skin(head, COL.head, COL.line)
     local all = AT.MakeCheckbox(head)
@@ -297,9 +295,21 @@ function LI.TableRow(pg, ctx, vis)
     capN:SetPoint("RIGHT", -14, 0)
     -- the list
     local host, content = AT.MakeScroll(row)
-    host:SetPoint("TOPLEFT", 0, -(LI.CHIPS_H + LI.HEAD_H))
-    host:SetPoint("TOPRIGHT", 0, -(LI.CHIPS_H + LI.HEAD_H))
     host:SetHeight(listH)
+    -- the header and the list under the chips, which take `top`
+    local function Place(top)
+        if row._adTop == top then return end
+        row._adTop = top
+        head:ClearAllPoints()
+        head:SetPoint("TOPLEFT", 0, -top)
+        head:SetPoint("TOPRIGHT", 0, -top)
+        host:ClearAllPoints()
+        host:SetPoint("TOPLEFT", 0, -(top + LI.HEAD_H))
+        host:SetPoint("TOPRIGHT", 0, -(top + LI.HEAD_H))
+        row._h = top + LI.HEAD_H + listH + 8 + LI.FOOT_H
+        row:SetHeight(row._h)
+    end
+    Place(LI.CHIPS_H)
     local well = CreateFrame("Frame", nil, row, "BackdropTemplate")
     well:SetAllPoints(host)
     well:SetFrameLevel(math.max(0, host:GetFrameLevel() - 1))
@@ -417,7 +427,8 @@ function LI.TableRow(pg, ctx, vis)
         LI.chip[pg] = chip.key
         -- chips
         for _, c in ipairs(row._adChips) do c:Hide() end
-        local x = 0
+        local x, line = 0, 0
+        local room = AT.RowRoom(row)
         for i, ch in ipairs(chips) do
             local c = row._adChips[i]
             if not c then
@@ -437,10 +448,13 @@ function LI.TableRow(pg, ctx, vis)
             c:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
             c.fs:SetTextColor(ink[1], ink[2], ink[3])
             c:ClearAllPoints()
-            c:SetPoint("TOPLEFT", row, "TOPLEFT", x, -2)
+            -- a narrow window wraps the chips, and what is under them moves down
+            if room and x > 0 and x + c:GetWidth() > room then x, line = 0, line + 1 end
+            c:SetPoint("TOPLEFT", row, "TOPLEFT", x, -2 - line * 26)
             c:Show()
             x = x + c:GetWidth() + 6
         end
+        Place(LI.CHIPS_H + line * 26)
         capName:SetText(Tr("INSIDE"))
         capRule:SetText(Tr("ITS LOAD CONDITIONS"))
         capN:SetText(Tr("ICONS"))

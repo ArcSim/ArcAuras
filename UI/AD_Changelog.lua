@@ -13,6 +13,38 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.5",
+        intro = "Edit on screen rework, a clearer sidebar and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Edit on screen",
+                    desc = "Click anything to edit it right beside it." },
+                { title = "Groups",
+                    desc = "Turn an Icon Group into an Aura Group." },
+                { title = "Custom Icons",
+                    desc = "Deck mode: track procs dealt from a deck." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Sidebar",
+                    desc = "Eye and lock stay in their own columns." },
+                { title = "Sidebar",
+                    desc = "Not loaded items sit below the rest and say why." },
+                { title = "Sidebar",
+                    desc = "Not loaded here lines open with a click." },
+                { title = "Sidebar",
+                    desc = "Never too narrow for its names." },
+                { title = "Resource bars",
+                    desc = "Item marks can always show, grey until ready." },
+                { title = "Resource bars",
+                    desc = "Move item and cost icons with X and Y." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Lock",
+                    desc = "Locked layouts take dragged icons into their groups." },
+            } },
+        },
+    },
+    {
         version = "3.5.4",
         intro = "Absorb shields as a number, biome gear swaps and fixes.",
         sections = {
@@ -2380,6 +2412,40 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.5",
+        intro = "Edit on screen rework, a clearer sidebar and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Edit on screen",
+                    desc = "Click anything to edit it right beside it." },
+                { title = "Groups",
+                    desc = "Turn an Icon Group into an Aura Group." },
+                { title = "Custom Icons",
+                    desc = "Deck mode: track procs dealt from a deck." },
+                { title = "Arc Procs",
+                    desc = "Void Shield for Discipline priests." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Sidebar",
+                    desc = "Eye and lock stay in their own columns." },
+                { title = "Sidebar",
+                    desc = "Not loaded items sit below the rest and say why." },
+                { title = "Sidebar",
+                    desc = "Not loaded here lines open with a click." },
+                { title = "Sidebar",
+                    desc = "Never too narrow for its names." },
+                { title = "Resource bars",
+                    desc = "Item marks can always show, grey until ready." },
+                { title = "Resource bars",
+                    desc = "Move item and cost icons with X and Y." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Lock",
+                    desc = "Locked layouts take dragged icons into their groups." },
+            } },
+        },
+    },
     {
         version = "3.5.4",
         intro = "Absorb shields as a number, pandemic glows and fixes.",

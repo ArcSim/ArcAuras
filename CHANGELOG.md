@@ -1,5 +1,28 @@
 # Arc Auras
 
+## 3.5.5
+
+Edit on screen rework, a clearer sidebar and fixes.
+
+### New Features
+
+- **Edit on screen** - Click anything to edit it right beside it.
+- **Groups** - Turn an Icon Group into an Aura Group.
+- **Custom Icons** - Deck mode: track procs dealt from a deck.
+
+### Improvements
+
+- **Sidebar** - Eye and lock stay in their own columns.
+- **Sidebar** - Not loaded items sit below the rest and say why.
+- **Sidebar** - Not loaded here lines open with a click.
+- **Sidebar** - Never too narrow for its names.
+- **Resource bars** - Item marks can always show, grey until ready.
+- **Resource bars** - Move item and cost icons with X and Y.
+
+### Bug Fixes
+
+- **Lock** - Locked layouts take dragged icons into their groups.
+
 ## 3.5.4
 
 Absorb shields as a number, biome gear swaps and fixes.

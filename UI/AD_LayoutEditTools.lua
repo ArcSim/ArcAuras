@@ -28,13 +28,8 @@ local TARGET_OUT = 5                     -- the target's outline: 4 off it, 1 wi
 local HOVER_T = 2                        -- a target under the cursor: 3 off it, 2 thick
 local TAG_H, TAG_LIFT = 18, 38           -- the snap tag, its top this far over the element
 local READ_X, READ_Y = 8, 6              -- the readout off the element's bottom right
-local GAP, PAD = 12, 12                  -- the strips' items and their padding
-local STRIP_W, STRIP_H, MULTI_H, STRIP_UP = 1120, 52, 44, 20
-local ROW2_H, CHIP_H, CHIP_GAP = 44, 24, 6   -- the single strip's anchoring row and its chips
-local PINS_H, PIN_GAP = 44, 8                -- a pinning group's third row, the gap inside an entry
-local NAMES_W = 420
 local BANNER_W, BANNER_H, BANNER_DROP = 560, 36, 30
-local MULTI_HINT = "Drag any of them to move them together. Arrows nudge them all."
+LT.MULTI_HINT = "Drag any of them to move them together. Arrows nudge them all."
 local FX = { TOPLEFT = 0, TOP = 0.5, TOPRIGHT = 1, LEFT = 0, CENTER = 0.5, RIGHT = 1,
     BOTTOMLEFT = 0, BOTTOM = 0.5, BOTTOMRIGHT = 1 }
 local FY = { TOPLEFT = 1, TOP = 1, TOPRIGHT = 1, LEFT = 0.5, CENTER = 0.5, RIGHT = 0.5,
@@ -61,11 +56,6 @@ local function Num(v)
 end
 
 local function Round(v) return math.floor(v + 0.5) end
-
-local function FullWidth(fs)
-    local w = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
-    return math.ceil(w)
-end
 
 function LT.Busy() return LT.drag ~= nil or LT.pickFor ~= nil end
 
@@ -586,9 +576,12 @@ function LT.Escape()
     return true
 end
 
+-- the picks and whatever the small editor holds let go
 function LT.Unpick()
     LT.CancelPick()
     LOS.SetPicks(nil, {})
+    local QE = LOS.Quick
+    if QE then QE.target = nil end
     LOS.Redraw()
 end
 
@@ -1036,34 +1029,6 @@ function LT.SyncBanner()
     bn:Show()
 end
 
-local function Text(parent, size, col, words)
-    local fs = UIK.Text(parent, size, col)
-    if words then fs:SetText(Tr(words)) end
-    return fs
-end
-
-local function Box(parent)
-    local b = CreateFrame("Frame", nil, parent)
-    AT.Skin(b, COL.well, COL.line2)
-    b.fs = UIK.Text(b, 13, COL.ink)
-    b.fs:SetPoint("CENTER")
-    return b
-end
-
-local function Small(parent, glyph, onClick)
-    local b = AT.MakeSmallButton(parent, glyph, 20)
-    b.fs:SetFont(AT.FONT, 13, "")
-    b.fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-    b:SetScript("OnClick", onClick)
-    return b
-end
-
-local function Rule(parent)
-    local t = parent:CreateTexture(nil, "ARTWORK")
-    t:SetColorTexture(COL.line2[1], COL.line2[2], COL.line2[3], 1)
-    return t
-end
-
 -- A lit chip wears the selected look, kept through the button's own hover;
 -- an unlit one the theme's small button with dim words. on nil repaints.
 function LT.PaintChip(b, on)
@@ -1083,7 +1048,7 @@ function LT.PaintChip(b, on)
     end
 end
 
-local function Chip(parent, words, onClick)
+function LT.Chip(parent, words, onClick)
     local b = AT.MakeSmallButton(parent, words)
     b.fs:SetFont(AT.FONT, 13, "")
     b:SetScript("OnClick", onClick)
@@ -1093,347 +1058,15 @@ local function Chip(parent, words, onClick)
     return b
 end
 
-local function Chrome()
-    local f = CreateFrame("Frame", nil, UIParent)
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
-    f:EnableMouse(true)
-    AT.Skin(f, COL.bg, COL.arc)
-    f:Hide()
-    return f
-end
-
-function LT.BuildStrips()
-    if LT.strip then return end
-    local st = Chrome()
-    LT.strip = st
-    st.swatch = CreateFrame("Frame", nil, st)
-    AT.Skin(st.swatch, COL.dim, { 0, 0, 0 })
-    st.name = Text(st, 15, COL.ink)
-    st.kind = CreateFrame("Frame", nil, st)
-    AT.Skin(st.kind, { 0, 0, 0, 0 }, COL.line2)
-    st.kind.fs = Text(st.kind, 11, COL.dim)
-    st.kind.fs:SetPoint("CENTER")
-    st.rules = { Rule(st), Rule(st), Rule(st) }
-    st.hair = Rule(st)
-    st.from = Text(st, 14, COL.dim)
-    st.xL, st.xBox = Text(st, 14, COL.faint, "X"), Box(st)
-    st.yL, st.yBox = Text(st, 14, COL.faint, "Y"), Box(st)
-    st.icL = Text(st, 14, COL.dim, "Icon size")
-    st.icMinus = Small(st, "-", function() LT.Step("icon", -1) end)
-    st.icBox = Box(st)
-    st.icPlus = Small(st, "+", function() LT.Step("icon", 1) end)
-    st.wL = Text(st, 14, COL.dim, "W")
-    st.wMinus = Small(st, "-", function() LT.Step("w", -1) end)
-    st.wBox = Box(st)
-    st.wPlus = Small(st, "+", function() LT.Step("w", 1) end)
-    st.hL = Text(st, 14, COL.dim, "H")
-    st.hMinus = Small(st, "-", function() LT.Step("h", -1) end)
-    st.hBox = Box(st)
-    st.hPlus = Small(st, "+", function() LT.Step("h", 1) end)
-    -- Delete is quiet and set apart from Edit by a rule: the one that destroys
-    st.del = LT.DeleteButton(st, function() LT.DeleteOne() end)
-    st.delRule = Rule(st)
-    st.edit = UIK.Button(st, "Edit", 28, 14, function() LOS.Edit(LOS.selId) end)
-    st.close = UIK.Square(st, "x", function() LT.Unpick() end)
-    -- row 2: the anchoring in words
-    st.sits = Text(st, 14, COL.dim, "Sits")
-    st.sides = {}
-    for i, side in ipairs(SIDE_ORDER) do
-        st.sides[i] = Chip(st, SIDE_WORD[side], function() LT.Sit(side, nil) end)
-        st.sides[i].side = side
-    end
-    st.target = Text(st, 14, COL.ink)
-    st.custom = Text(st, 14, COL.faint, "by its own points (Position > Anchor)")
-    st.lined = Text(st, 14, COL.dim, "Lined up by")
-    st.lines = {}
-    for i = 1, 3 do
-        st.lines[i] = Chip(st, "", function(self) LT.Sit(nil, self.align) end)
-    end
-    st.other = Text(st, 14, COL.dim)
-    st.freeL = Text(st, 14, COL.faint, "Free in the layout")
-    st.free = (AT.MakeQuietButton or AT.MakeSmallButton)(st, "Free it")
-    st.free.fs:SetFont(AT.FONT, 13, "")
-    st.free:SetScript("OnClick", function() LT.Free() end)
-    st.anchor = UIK.Button(st, "Anchor to...", 28, 14, function() LT.StartPick() end)
-    -- row 3, a group with pinned frames only: each frame, its side, its word
-    st.hair2 = Rule(st)
-    st.movesL = Text(st, 14, COL.dim, "Moves with it")
-    st.pinRows = {}
-    for i = 1, (NS.Pins and NS.Pins.MAX) or 4 do
-        st.pinRows[i] = { name = Text(st, 14, COL.ink), side = Text(st, 14, COL.dim), word = Text(st, 13, COL.faint),
-            rule = Rule(st) }
-    end
-    st.more = Text(st, 14, COL.faint)
-    st.editFrames = (AT.MakeQuietButton or AT.MakeSmallButton)(st, "Edit frames")
-    st.editFrames.fs:SetFont(AT.FONT, 13, "")
-    st.editFrames:SetScript("OnClick", function() LT.EditFrames(LOS.selId) end)
-    st.parts = { st.swatch, st.name, st.kind, st.rules[1], st.rules[2], st.rules[3], st.hair, st.from, st.xL,
-        st.xBox, st.yL, st.yBox, st.icL, st.icMinus, st.icBox, st.icPlus, st.wL, st.wMinus, st.wBox, st.wPlus,
-        st.hL, st.hMinus, st.hBox, st.hPlus, st.edit, st.close, st.sits, st.target, st.custom, st.lined,
-        st.other, st.freeL, st.free, st.anchor, st.hair2, st.movesL, st.more, st.editFrames, st.del, st.delRule }
-    for _, b in ipairs(st.sides) do st.parts[#st.parts + 1] = b end
-    for _, b in ipairs(st.lines) do st.parts[#st.parts + 1] = b end
-    for _, e in ipairs(st.pinRows) do
-        for _, k in ipairs({ "name", "side", "word", "rule" }) do st.parts[#st.parts + 1] = e[k] end
-    end
-
-    local mt = Chrome()
-    LT.multi = mt
-    mt.count = Text(mt, 15, COL.ink)
-    mt.names = Text(mt, 14, COL.dim)
-    if mt.names.SetWordWrap then mt.names:SetWordWrap(false) end
-    mt.rule = Rule(mt)
-    mt.hint = Text(mt, 13, COL.faint, MULTI_HINT)
-    mt.del = LT.DeleteButton(mt, function() LT.DeleteMany() end)
-    mt.close = UIK.Square(mt, "x", function() LT.Unpick() end)
-end
-
--- Lays items left to right from x pixels, centred on a band H tall whose top
--- is top pixels down the strip; each item { region, w, h, text, gapAfter } in
--- pixels, gap apart unless it says its own. A text item sits on the band's
--- middle line; every box lands on a whole pixel.
-local function Flow(parent, items, x, gap, H, P, top)
-    top = top or 0
-    for _, it in ipairs(items) do
-        local rg, w, h = it[1], it[2], it[3]
-        rg:ClearAllPoints()
-        if it[4] then
-            rg:SetPoint("LEFT", parent, "TOPLEFT", x * P, -(top + H / 2) * P)
-        else
-            rg:SetPoint("TOPLEFT", parent, "TOPLEFT", x * P, -(top + math.floor((H - h) / 2)) * P)
-            rg:SetSize(w * P, h * P)
-        end
-        rg:Show()
-        x = x + w + (it[5] or gap)
-    end
-    return x
-end
-
-local function Span(items, gap)
-    local w = 0
-    for i, it in ipairs(items) do
-        w = w + it[2]
-        if i < #items then w = w + (it[5] or gap) end
-    end
-    return w
-end
-
--- Lays a strip at scale s by lay(P) (it returns the width), then fits it on
--- the screen and puts it at the bottom on the pixel grid.
-local function PlaceStrip(f, lay)
-    f:SetScale(LOS.ChromeScale(STRIP_W))
-    local w = lay(AT.Px(f))
-    local s = LOS.ChromeScale(w)
-    if math.abs(s - (f:GetScale() or 1)) > 1e-6 then
-        f:SetScale(s)
-        lay(AT.Px(f))
-    end
-    f:ClearAllPoints()
-    f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, STRIP_UP)
-    AT.SnapWindow(f)
-    f:Show()
-end
-
+-- The picks are edited in the small editor beside them
+-- (UI\AD_LayoutQuickEdit.lua); waiting for an anchor's target it steps aside.
 function LT.SyncStrips()
-    local picks = LOS.Picked()
-    local idle = not LOS.open or LT.pickFor ~= nil
-    if not idle and #picks == 1 then
-        LT.LayStrip(picks[1])
-    elseif LT.strip then
-        LT.strip:Hide()
-    end
-    if not idle and #picks > 1 then
-        LT.LayMulti(picks)
-    elseif LT.multi then
-        LT.multi:Hide()
-    end
+    local QE = LOS.Quick
+    if QE and QE.Sync then QE.Sync() end
 end
 
--- One picked, two rows in every state so it never jumps. Row 1: swatch,
--- name, kind; where X and Y count from and their values; its size; Edit and
--- x on the right. Row 2, under a hairline: its anchoring in words (free, a
--- side and a line-up, its own points, or a frame outside the layout), then
--- Free it and Anchor to... on the right.
-function LT.LayStrip(id)
-    LT.BuildStrips()
-    local st, EO = LT.strip, Ops()
-    local text, color = LT.KindOf(id)
-    st.swatch:SetBackdropColor(color[1], color[2], color[3], 1)
-    st.name:SetText(LT.Name(id))
-    st.kind.fs:SetText(Tr(text))
-    local info = LT.AnchorInfo(id)
-    local u = Store.UI()
-    local from = "From the center point"
-    if info then
-        from = "From its anchor"
-    elseif u and u.posFrom == "screen" then
-        from = "From the middle of your screen"
-    end
-    st.from:SetText(Tr(from))
-    local mx, my = LT.Measure(id)
-    st.xBox.fs:SetText(mx and tostring(Round(mx)) or "")
-    st.yBox.fs:SetText(my and tostring(Round(my)) or "")
-    local size = LT.SizeOf(id)
-    local _, show = LT.Units(id)
-    if not (show and show > 0) then show = 1 end
-    local canAnchor = EO ~= nil and EO.Anchor ~= nil
-    local pins = LT.PinsOf(id)
-    -- row 2's state: free, a side, its own points (custom) or outside
-    local side, align
-    if info and info.to ~= "other" then
-        side, align = LT.SideOf(info.src, info.dst)
-        -- a name as named; the center point in the client's words
-        local word = (info.to == "point") and Tr("the center point") or (info.name or LT.Name(info.to))
-        st.target:SetText(side and word or Tr("on %s"):format(word))
-        for _, b in ipairs(st.sides) do LT.PaintChip(b, b.side == side) end
-        for i, a in ipairs(LT.LineUps(side)) do
-            st.lines[i].align = a
-            st.lines[i].fs:SetText(Tr(LINE_LABEL[a]))
-            LT.PaintChip(st.lines[i], a == align)
-        end
-    elseif info then
-        st.other:SetText(Tr("Anchored to %s"):format(info.name or Tr("another frame")))
-    end
-    PlaceStrip(st, function(P)
-        local function S(v) return math.floor(v / P + 0.5) end
-        local H, H2, gap, cg = S(STRIP_H), S(ROW2_H), S(GAP), S(CHIP_GAP)
-        local ruleH, ruleH2 = H - 2 * S(PAD - 3), H2 - 2 * S(PAD - 3)
-        local items, row2 = {}, {}
-        local function add(rg, w, h) items[#items + 1] = { rg, w, h } end
-        local function words(fs) items[#items + 1] = { fs, S(UIK.Width(fs)), nil, true } end
-        local function box(b, w) add(b, S(w), S(22)) end
-        local function stepper(b) add(b, S(20), S(22)) end
-        local function say(fs) row2[#row2 + 1] = { fs, S(UIK.Width(fs)), nil, true } end
-        local function chip(b, last)
-            row2[#row2 + 1] = { b, S(UIK.Width(b.fs) + 20), S(CHIP_H), nil, (not last) and cg or nil }
-        end
-        for _, p in ipairs(st.parts) do p:Hide() end
-        add(st.swatch, S(12), S(12))
-        words(st.name)
-        add(st.kind, S(UIK.Width(st.kind.fs) + 12), S(15))
-        add(st.rules[1], 1, ruleH)
-        words(st.from)
-        words(st.xL)
-        box(st.xBox, 46)
-        words(st.yL)
-        box(st.yBox, 46)
-        if size and size.icon then
-            st.icBox.fs:SetText(tostring(Round(size.icon / show)))
-            add(st.rules[2], 1, ruleH)
-            words(st.icL)
-            stepper(st.icMinus)
-            box(st.icBox, 34)
-            stepper(st.icPlus)
-        elseif size then
-            st.wBox.fs:SetText(tostring(Round(size.w / show)))
-            st.hBox.fs:SetText(tostring(Round(size.h / show)))
-            add(st.rules[2], 1, ruleH)
-            words(st.wL)
-            stepper(st.wMinus)
-            box(st.wBox, 38)
-            stepper(st.wPlus)
-            words(st.hL)
-            stepper(st.hMinus)
-            box(st.hBox, 34)
-            stepper(st.hPlus)
-        end
-        -- it names what it deletes, as the panel's Delete buttons do
-        st.del.fs:SetText(Tr(Options.DeleteLabel and Options.DeleteLabel(Store.Get(id)) or "Delete"))
-        LT.PaintDelete(st.del, { id })
-        local right = { { st.del, S(UIK.Width(st.del.fs) + 26), S(28) }, { st.delRule, 1, ruleH },
-            { st.edit, S(UIK.Width(st.edit.fs) + 30), S(28) }, { st.close, S(26), S(26) } }
-        if info and info.to ~= "other" then
-            say(st.sits)
-            for i, b in ipairs(st.sides) do chip(b, i == #st.sides) end
-            say(st.target)
-            if not side then
-                say(st.custom)
-            elseif side ~= "ontop" then
-                row2[#row2 + 1] = { st.rules[3], 1, ruleH2 }
-                say(st.lined)
-                for i = 1, 3 do chip(st.lines[i], i == 3) end
-            end
-        elseif info then
-            say(st.other)
-        else
-            say(st.freeL)
-        end
-        local right2 = {}
-        if info then right2[#right2 + 1] = { st.free, S(UIK.Width(st.free.fs) + 26), S(28) } end
-        if canAnchor then right2[#right2 + 1] = { st.anchor, S(UIK.Width(st.anchor.fs) + 30), S(28) } end
-        local pad = S(PAD) + 1
-        local W = math.max(S(STRIP_W), pad + Span(items, gap) + 2 * gap + Span(right, gap) + pad,
-            pad + Span(row2, gap) + 2 * gap + Span(right2, gap) + pad)
-        Flow(st, items, pad, gap, H, P)
-        Flow(st, right, W - pad - Span(right, gap), gap, H, P)
-        -- the hairline between the rows, inside the padding
-        st.hair:ClearAllPoints()
-        st.hair:SetPoint("TOPLEFT", st, "TOPLEFT", pad * P, -H * P)
-        st.hair:SetSize((W - 2 * pad) * P, P)
-        st.hair:Show()
-        Flow(st, row2, pad, gap, H2, P, H + 1)
-        Flow(st, right2, W - pad - Span(right2, gap), gap, H2, P, H + 1)
-        local tall = H + 1 + H2
-        if #pins > 0 then tall = LT.LayPins(st, pins, id, W, tall, P) end
-        st:SetSize(W * P, tall * P)
-        return W * P
-    end)
-end
-
--- Row 3 under a second hairline, from top pixels down: "Moves with it",
--- then frame, side and word per pin, a rule between, as many as the width
--- holds and "+N more" for the rest; Edit frames on the right. The strip never
--- widens for it. Returns the strip's height with it.
-function LT.LayPins(st, pins, gid, W, top, P)
-    local function S(v) return math.floor(v / P + 0.5) end
-    local H3, gap, inner, pad = S(PINS_H), S(GAP), S(PIN_GAP), S(PAD) + 1
-    st.hair2:ClearAllPoints()
-    st.hair2:SetPoint("TOPLEFT", st, "TOPLEFT", pad * P, -top * P)
-    st.hair2:SetSize((W - 2 * pad) * P, P)
-    st.hair2:Show()
-    local function words(fs, after) return { fs, S(UIK.Width(fs)), nil, true, after } end
-    local items = { words(st.movesL) }
-    local right = { { st.editFrames, S(UIK.Width(st.editFrames.fs) + 26), S(28) } }
-    local room = W - 2 * pad - Span(items, gap) - gap - 2 * gap - Span(right, gap)
-    local used, shown = 0, 0
-    for i, e in ipairs(pins) do
-        local row = st.pinRows[i]
-        if not row then break end
-        row.name:SetText(e.pin.frame)
-        row.side:SetText(Tr(LT.PinSide(e.pin)))
-        local w = LT.PinWord(gid, e.i)
-        row.word:SetText(Tr(w and w.text or ""))
-        local c = (w and w.col) or COL.faint
-        row.word:SetTextColor(c[1], c[2], c[3])
-        local ew = S(UIK.Width(row.name)) + inner + S(UIK.Width(row.side))
-        if w then ew = ew + inner + S(UIK.Width(row.word)) end
-        local sep = (i > 1) and (2 * gap + 1) or 0
-        local rest = #pins - i
-        local keep = 0
-        if rest > 0 then
-            st.more:SetText(Tr("+%d more"):format(rest))
-            keep = gap + S(UIK.Width(st.more))
-        end
-        if used + sep + ew + keep > room then break end
-        used, shown = used + sep + ew, i
-    end
-    for i = 1, shown do
-        local row = st.pinRows[i]
-        if i > 1 then items[#items + 1] = { row.rule, 1, H3 - 2 * S(PAD - 3) } end
-        local hasWord = row.word:GetText() ~= ""
-        items[#items + 1] = words(row.name, inner)
-        items[#items + 1] = words(row.side, hasWord and inner or nil)
-        if hasWord then items[#items + 1] = words(row.word) end
-    end
-    if shown < #pins then
-        st.more:SetText(Tr("+%d more"):format(#pins - shown))
-        items[#items + 1] = words(st.more)
-    end
-    local band = top + 1
-    Flow(st, items, pad, gap, H3, P, band)
-    Flow(st, right, W - pad - Span(right, gap), gap, H3, P, band)
-    return band + H3
-end
+-- the sides and line-ups in the panel's words, for the small editor
+LT.SIDE_ORDER, LT.SIDE_WORD, LT.LINE_LABEL = SIDE_ORDER, SIDE_WORD, LINE_LABEL
 
 -- Edit frames: the mode ends and the group opens on Position > Anchor, where
 -- its "Frames that move with it" rows are.
@@ -1444,38 +1077,6 @@ function LT.EditFrames(id)
     local ui = Options.ui
     if ui then ui.grpMode, ui.grpTab, ui.grpPosSec = "grp", "Position", "Anchor" end
     Options.Select("group", rec.id)
-end
-
--- Several picked: how many, their names (cut at the board's width), the
--- hint, then Delete N and x.
-function LT.LayMulti(picks)
-    LT.BuildStrips()
-    local mt = LT.multi
-    local names = {}
-    for _, id in ipairs(picks) do names[#names + 1] = LT.Name(id) end
-    mt.count:SetText(Tr("%d picked"):format(#picks))
-    mt.names:SetText(table.concat(names, ", "))
-    mt.del.fs:SetText(Tr("Delete %d"):format(#picks))
-    LT.PaintDelete(mt.del, picks)
-    PlaceStrip(mt, function(P)
-        local function S(v) return math.floor(v / P + 0.5) end
-        local H, gap = S(MULTI_H), S(GAP)
-        local nw = math.min(S(FullWidth(mt.names)), S(NAMES_W))
-        mt.names:SetWidth(nw * P)
-        local items = {
-            { mt.count, S(UIK.Width(mt.count)), nil, true },
-            { mt.names, nw, nil, true },
-            { mt.rule, 1, H - 2 * S(PAD - 3) },
-            { mt.hint, S(UIK.Width(mt.hint)), nil, true },
-        }
-        local right = { { mt.del, S(UIK.Width(mt.del.fs) + 26), S(28) }, { mt.close, S(26), S(26) } }
-        local pad = S(PAD) + 1
-        local W = math.max(S(STRIP_W), pad + Span(items, gap) + 2 * gap + Span(right, gap) + pad)
-        Flow(mt, items, pad, gap, H, P)
-        Flow(mt, right, W - pad - Span(right, gap), gap, H, P)
-        mt:SetSize(W * P, H * P)
-        return W * P
-    end)
 end
 
 -- Deleting. Never undoable: after any delete the history goes, so no step
@@ -1523,9 +1124,11 @@ end
 
 -- One picked: the panel's own question. Its Yes deletes and re-selects the
 -- record's layout, the one being edited, so the mode stays; the mode's own
--- follow-up rides after it.
-function LT.DeleteOne()
-    local id = LOS.selId
+-- follow-up rides after it. DeleteId takes what the small editor holds:
+-- the pick, one icon of a picked group, or one not drawn here.
+function LT.DeleteOne() return LT.DeleteId(LOS.selId) end
+
+function LT.DeleteId(id)
     if id == nil or #LOS.more > 0 or not Options.ConfirmDelete or not LT.CanDelete({ id }) then return end
     LT.Cancel()
     LT.CancelPick()
@@ -1628,6 +1231,4 @@ function LT.Teardown()
     for _, t in ipairs(LT.links) do t:Hide() end
     for _, f in ipairs(LT.overlays) do f:Hide() end
     if LT.banner then LT.banner:Hide() end
-    if LT.strip then LT.strip:Hide() end
-    if LT.multi then LT.multi:Hide() end
 end

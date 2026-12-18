@@ -877,11 +877,17 @@ local function Same(a, b)
     return true
 end
 
--- the layout's own place and every member record, copied
+-- the layout's own place and every member record, a group's own members
+-- too (the small editor writes an icon inside a group), copied
 local function Snapshot(lay)
     local s = { [lay.id] = {} }
     for _, k in ipairs(LAYOUT_KEYS) do s[lay.id][k] = Copy(lay[k]) end
-    for _, rec in ipairs(Store.MembersOf(lay)) do s[rec.id] = Copy(rec) end
+    for _, rec in ipairs(Store.MembersOf(lay)) do
+        s[rec.id] = Copy(rec)
+        if rec.type == "group" and Store.GroupMembers then
+            for _, m in ipairs(Store.GroupMembers(rec)) do s[m.id] = Copy(m) end
+        end
+    end
     return s
 end
 

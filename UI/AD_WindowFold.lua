@@ -93,7 +93,11 @@ function Fold.ToggleEdit()
         LOS.Close()
     else
         local lay, pick = Fold.EditTarget()
-        if lay and LOS.Open(lay.id) then
+        local QE = LOS.Quick
+        if lay and LOS.Open(lay.id) and QE and QE.Resume then
+            -- the small editor opens on the window's record, one in a group too
+            QE.Resume(pick or (QE.BackShown(lay.id) and lay.id) or nil)
+        elseif lay and LOS.IsOpen() then
             local EO = NS.EditOps
             if pick and EO and EO.Kind and EO.Kind(pick) and LOS.SetPicks then
                 LOS.SetPicks(pick, {})
@@ -109,7 +113,11 @@ function Fold.SyncEdit()
     if not eb then return end
     local LOS = OnScreen()
     local open = LOS ~= nil and LOS.IsOpen() == true
-    eb.fs:SetText(AT.Tr(open and "Done editing" or "Edit on screen"))
+    -- after the small editor's All options, still on that record: the way back
+    local QE = LOS and LOS.Quick
+    local rec = not open and QE and QE.BackShown and SelectedRecord() or nil
+    local back = rec ~= nil and QE.BackShown(rec.id)
+    eb.fs:SetText(AT.Tr((open and "Done editing") or (back and "Back to Edit on screen") or "Edit on screen"))
     eb:SetWidth(math.ceil(eb.fs:GetStringWidth()) + 18)
     local can = open or Fold.EditTarget() ~= nil
     local edge = (eb._hot and can) and COL.arc or COL.line2

@@ -1,4 +1,4 @@
--- AD_CustomOptions: the Custom Icon and Custom Bar editors (the timer kind): the Tracking rows (art, Show while, seconds, stacks), the Triggers tab's rule editor and the Add window's rows.
+-- AD_CustomOptions: the Custom Icon and Custom Bar editors (the timer kind): the Tracking rows (art, Show while, seconds, stacks, a Custom Icon's deck), the Triggers tab's rule editor and the Add window's rows.
 -- AD_Options calls in behind nil checks (Options.CustomIconRows / CustomBarRows / CustomAddRows / CustomCreate / CustomBarDriver / CustomWhat); every write goes through NS.DriverCustom.
 local ADDON, NS = ...
 local Options = NS.Options
@@ -80,6 +80,53 @@ local function Items(values, labels)
         local out = {}
         for _, v in ipairs(values) do out[#out + 1] = { value = v, text = labels[v] or tostring(v) } end
         return out
+    end
+end
+
+-- A Custom Icon in deck mode, or a value that only one has.
+function CO.DeckOn(r)
+    local CU = NS.DriverCustom
+    return r ~= nil and CU ~= nil and CU.DeckOn ~= nil and CU.DeckOn(r) == true
+end
+
+-- A rule's Do list: the deck's two actions join while its icon keeps a deck.
+function CO.ActItems(Rec, Rule, i)
+    local S = NS.Schema
+    local base = Items(S.CUSTOM_ACTIONS, S.CUSTOM_ACTION_LABELS)
+    return function()
+        local out = base()
+        local r = Rule(i)
+        local cur = r and r.act
+        local deck = CO.DeckOn(Rec())
+        for _, a in ipairs(S.CUSTOM_DECK_ACTIONS or {}) do
+            if deck or cur == a then out[#out + 1] = { value = a, text = S.CUSTOM_ACTION_LABELS[a] or a } end
+        end
+        return out
+    end
+end
+
+-- Active while: "Its deck has a proc left" before Always, while the icon keeps a deck.
+function CO.WithDeck(Rec, itemsFn)
+    local S = NS.Schema
+    return function()
+        local out = itemsFn()
+        local r = Rec()
+        local w = S.CUSTOM_DECK_SHOW_WHILE
+        if not (CO.DeckOn(r) or (r and r.driver.showWhile == w)) then return out end
+        local at = #out + 1
+        for j, it in ipairs(out) do
+            if it.value == "always" then at = j end
+        end
+        table.insert(out, at, { value = w, text = S.CUSTOM_ACTIVE_WHILE_LABELS[w] or w })
+        return out
+    end
+end
+
+-- Effects' Active state named for a deck (ET.ActiveWords)
+do
+    local ET = Options.EditorTabs
+    if ET and ET.SHOW_WHILE_WORDS then
+        ET.SHOW_WHILE_WORDS.deck = { "Proc left", "while its deck has a proc left" }
     end
 end
 
@@ -1332,9 +1379,9 @@ function CO.RuleRows(pg, Rec, vis, owner, isBar, opts)
     Stamp(add, "ruleAdd", "+ Add rule")
 end
 
--- A Custom Icon's Tracking tab in four sub-tabs (the icon editor's panes):
+-- A Custom Icon's Tracking tab in five sub-tabs (the icon editor's panes):
 -- Rules, each rule one sentence that opens as When / Only if / Then; Timer
--- and active; Icon; On the icon. Custom Bars keep TrackRows and RuleRows.
+-- and active; Icon; On the icon; Deck. Custom Bars keep TrackRows and RuleRows.
 
 -- Each trigger as the start of a sentence; %s: its spells, item or condition.
 CO.WHEN_WORDS = {
@@ -1453,6 +1500,8 @@ function CO.ThenWords(r, rec)
     if act == "speak" then
         return Tr("speak"), (r.text and r.text ~= "") and ("\"" .. r.text .. "\"") or ""
     end
+    if act == "draw" then return Tr("draw a card"), "" end
+    if act == "proc" then return Tr("count a proc"), "" end
     return Tr(NS.Schema.CUSTOM_ACTION_LABELS[act] or act), ""
 end
 
@@ -2001,7 +2050,7 @@ function CO.RuleSentences(pg, Rec, vis, owner)
 
         -- THEN
         local tb = Block("Then")
-        Mini(tb, "Do", 64, Always, DD(Items(S.CUSTOM_ACTIONS, S.CUSTOM_ACTION_LABELS),
+        Mini(tb, "Do", 64, Always, DD(CO.ActItems(Rec, Rule, i),
             function() local r = Rule(i) return (r and r.act) or "start" end, function(v) Set("act", v) end))
         local function Timed(r)
             local rec = Rec()
@@ -2163,7 +2212,7 @@ function CO.TimerPane(pg, Rec, vis, owner)
             return (r and r.driver.showWhile) or "timer"
         end,
         function(v) Set("showWhile", (v ~= "timer") and v or nil) end,
-        Items(S.CUSTOM_SHOW_WHILE, S.CUSTOM_ACTIVE_WHILE_LABELS or S.CUSTOM_SHOW_WHILE_LABELS), vis)
+        CO.WithDeck(Rec, Items(S.CUSTOM_SHOW_WHILE, S.CUSTOM_ACTIVE_WHILE_LABELS or S.CUSTOM_SHOW_WHILE_LABELS)), vis)
     CO.activeRow = swRow
     AT.Tooltip(swRow, "Active while", "What makes the icon active. Effects sets a look for each state this makes.")
     -- one line: the states Effects lists, as the setting makes them
@@ -2315,8 +2364,139 @@ function CO.IconPane(pg, Rec, vis)
         "Waits for this exact rank (the spell ID above), not just any rank of the spell.")
 end
 
--- The icon editor's hook: panes = the Tracking tab's four sub-tab gates
--- (rules, timer, icon, onIcon) for the open icon.
+-- Where the deck stands, in one line.
+function CO.DeckReadout(r)
+    local CU = NS.DriverCustom
+    if not (r and CU and CU.DeckRead) then return "" end
+    if r.driver.deck ~= true then return Tr("Off: rules that draw a card or count a proc do nothing.") end
+    if not CU.DeckOn(r) then return Tr("Type how many cards a deck holds.") end
+    local rd = CU.DeckRead(CU.Get(r.id) or { rec = r })
+    local DM = NS.DeckMath
+    local chance = (DM and rd.chance) and DM.FormatChance(rd.chance, true) or "?"
+    return Tr("Cards drawn: %d of %d. Procs left: %d of %d. Next card: %s."):format(rd.drawn, rd.size,
+        rd.procsLeft, rd.max, chance)
+end
+
+-- the deck's place in the custom texts when it has none: the cards in the
+-- middle, the chance on top
+CO.DECK_FILL = { { "", "{drawn}/{size}" }, { "2", "{chance}" } }
+function CO.FillDeckTexts(r)
+    local Store = NS.Store
+    local put = false
+    for _, p in ipairs(CO.DECK_FILL) do
+        local t = Store.Resolve(r, "label", "labelText" .. p[1])
+        if t == nil or t == "" then
+            Store.SetOverride(r, "label", "labelText" .. p[1], p[2])
+            put = true
+        end
+    end
+    if put then Store.Dirty("style", r.id) end
+    return put
+end
+
+-- Deck: deck mode, the cards and procs a deck holds, what deals a new one and
+-- where it stands. Every row shows with the switch off too, so the page never
+-- jumps and the search finds each one.
+function CO.DeckPane(pg, Rec, vis)
+    local AT, S = NS.AT, NS.Schema
+    local function Set(field, value)
+        local r, E = Rec(), NS.DriverCustom
+        if r and E then E.SetDriver(r, field, value) end
+        if Options.RefreshAll then Options.RefreshAll() else AT.LayoutPage(pg) end
+    end
+    local function Get(field)
+        return function()
+            local r = Rec()
+            local n = r and tonumber(r.driver[field])
+            return n and tostring(n) or ""
+        end
+    end
+    local function Put(field, hi)
+        return function(v)
+            local n = tonumber(v)
+            if v == "" then Set(field, nil) return end
+            if n and n >= 1 then Set(field, math.floor(math.min(hi(), n))) end
+        end
+    end
+    local function MaxCards() return S.CUSTOM_DECK_MAX_CARDS or 1000 end
+    local function MaxProcs()
+        local r = Rec()
+        return (r and tonumber(r.driver.deckSize)) or MaxCards()
+    end
+    AT.Section(pg, "Deck", { visibleFn = vis, side = "L" })
+    AT.RowToggle(pg, "Deck mode",
+        function() local r = Rec() return r ~= nil and r.driver.deck == true end,
+        function(v) Set("deck", v or nil) end,
+        vis, "Its rules can draw a card and count a proc: it keeps the deck the game deals those procs from.")
+    AT.RowInput(pg, "Cards in a deck", Get("deckSize"), Put("deckSize", MaxCards), vis,
+        "How many cards one deck holds: a proc that comes once in every 4 casts is a deck of 4. Enter applies it.", "Not set")
+    AT.RowInput(pg, "Procs per deck", Get("deckProcs"), Put("deckProcs", MaxProcs), vis,
+        "How many of its cards hold a proc. Enter applies it.", "1")
+    -- one line: where the deck stands, live while it shows
+    local note = AT.AddRow(pg, 22, vis)
+    local nfs = note:CreateFontString(nil, "OVERLAY")
+    nfs:SetFont(AT.FONT, 11, "")
+    nfs:SetPoint("TOPLEFT", 10, -3)
+    nfs:SetJustifyH("LEFT")
+    nfs:SetJustifyV("TOP")
+    nfs:SetWordWrap(true)
+    nfs:SetTextColor(AT.COL.title[1], AT.COL.title[2], AT.COL.title[3])
+    note._adText = nfs
+    note._sync = function()
+        nfs:SetText(CO.DeckReadout(Rec()))
+        local w = note:GetWidth() or 0
+        if w < 60 then
+            w = ((pg:GetWidth() or 0) / 2) - 12
+            if w < 60 then pg._sizeUnresolved = true return end
+        end
+        nfs:SetWidth(w - 20)
+        local want = math.max(22, math.floor((nfs:GetStringHeight() or 12) + 8))
+        if note._h ~= want then note._h = want note:SetHeight(want) end
+    end
+    CO.deckNote = note
+    local function Live(st)
+        local r = Rec()
+        if r and st and st.id == r.id and note:IsVisible() then nfs:SetText(CO.DeckReadout(r)) end
+    end
+    note:HookScript("OnShow", function() local E = NS.DriverCustom if E then E.Watch("codeck", Live) end end)
+    note:HookScript("OnHide", function() local E = NS.DriverCustom if E then E.Unwatch("codeck") end end)
+    AT.RowActions(pg, {
+        { label = "Start a new deck", w = 150, onClick = function()
+            local r, E = Rec(), NS.DriverCustom
+            local st = r and E and E.Get(r.id)
+            if st then
+                E.NewDeck(st)
+                E.Paint(st)
+                E.Save(st)
+            end
+            AT.LayoutPage(pg)
+        end },
+        { label = "Fill its texts", w = 130, onClick = function()
+            local r = Rec()
+            if r then CO.FillDeckTexts(r) end
+            if Options.RefreshAll then Options.RefreshAll() end
+        end },
+    }, "left", vis)
+    local tok = AT.RowDesc(pg, "Its custom texts can show {drawn} {size} {left} {procs} {procsLeft} {max} {chance}.", 20, vis)
+    CO.deckTokens = tok
+
+    AT.Section(pg, "New deck on", { visibleFn = vis, side = "R" })
+    AT.RowToggle(pg, "A raid pull",
+        function() local r = Rec() return r ~= nil and r.driver.deckRaid == true end,
+        function(v) Set("deckRaid", v or nil) end,
+        vis, "A boss pull in a raid deals a new deck. A boss in a key does not.")
+    -- keys and the Arc Procs' reset chain are retail's
+    if NS.IsForever ~= true then
+        AT.RowToggle(pg, "A key's start",
+            function() local r = Rec() return r ~= nil and r.driver.deckKey == true end,
+            function(v) Set("deckKey", v or nil) end,
+            vis, "A Mythic+ key deals a new deck at its start and again as its gate drops.")
+    end
+    AT.RowDesc(pg, "A fresh login always deals a new deck; a /reload keeps it.", 20, vis)
+end
+
+-- The icon editor's hook: panes = the Tracking tab's sub-tab gates (rules,
+-- timer, icon, onIcon, deck) for the open icon.
 function Options.CustomIconRows(pg, ctx, panes, owner)
     local function Rec()
         local r = ctx()
@@ -2330,6 +2510,10 @@ function Options.CustomIconRows(pg, ctx, panes, owner)
     CO.IconPane(pg, Rec, G(panes.icon))
     if Options.BuildYield then Options.BuildYield() end
     CO.SourceRows(pg, Rec, G(panes.onIcon), owner, true)
+    if panes.deck then
+        if Options.BuildYield then Options.BuildYield() end
+        CO.DeckPane(pg, Rec, G(panes.deck))
+    end
     NS.AT.Section(pg, nil)
 end
 

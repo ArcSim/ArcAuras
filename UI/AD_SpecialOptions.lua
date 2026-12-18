@@ -21,6 +21,7 @@ SO.NOTES = {
     soulburst = "The chance climbs per qualifying harvest; needs the 2-piece set.",
     pi = "Power Infusion received: an aura icon of the buff on you.",
     ng = "The internal cooldown as a timer: 45 s, less with Natural Harmony.",
+    voidshield = "A deck of 4 Penance casts holding 1 Void Shield.",
 }
 -- a tracker's own note (a rule that changes with the game version) wins over the list
 function SO.NoteOf(def, id) return (def and def.note) or SO.NOTES[id] or "" end
@@ -595,7 +596,7 @@ SO.TEXT_ON = {
     labelText4 = function(r) local s = TextOf(r) return s == "deck" or s == "counter" end,
     labelText5 = function(r)
         local s, d = TextOf(r)
-        return s == "deck" and (d == nil or d.chanceSpend == true or d.chanceForecast == true)
+        return s == "deck" and (d == nil or d.chanceSpend == true or d.chanceForecast == true or d.chanceText == true)
     end,
     labelText6 = function(r)
         local s, d = TextOf(r)
@@ -774,7 +775,7 @@ function Options.SpecialTextTabs(api)
     -- the chance: a deck's slot 5, a counter's stack text
     local ch = Block("Text", "Proc Chance", "Proc chance text", "label", {}, Opts(function(r)
         local d = Def(r)
-        return deck(r) and (d == nil or d.chanceSpend == true or d.chanceForecast == true)
+        return deck(r) and (d == nil or d.chanceSpend == true or d.chanceForecast == true or d.chanceText == true)
     end))
     local chOn = function() return ch.vis() and On("5") end
     SO.ShowsRows(pg, win, ctx, ch.vis, "label", "labelText5", SO.SHOWS.chance, true)

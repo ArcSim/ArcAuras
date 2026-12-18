@@ -261,7 +261,13 @@ Schema.CUSTOM_SHOW_WHILE_LABELS = { timer = "The timer runs", stacks = "Stacks a
     either = "The timer runs or stacks are above 0", always = "Always" }
 -- a Custom Icon's Active while (Tracking > Timer and active)
 Schema.CUSTOM_ACTIVE_WHILE_LABELS = { timer = "The timer runs", stacks = "It has stacks",
-    either = "The timer runs or it has stacks", always = "Always" }
+    either = "The timer runs or it has stacks", deck = "Its deck has a proc left", always = "Always" }
+-- Deck mode (a Custom Icon's Tracking > Deck): a deck of cards holding some
+-- procs, as the game deals some procs; its rules draw a card and count a proc,
+-- and its Active while may follow the procs left (CUSTOM_DECK_SHOW_WHILE).
+Schema.CUSTOM_DECK_ACTIONS = { "draw", "proc" }
+Schema.CUSTOM_DECK_SHOW_WHILE = "deck"
+Schema.CUSTOM_DECK_MAX_CARDS = 1000
 -- Trigger groups, in the dropdown's order; each trigger lists in one group.
 Schema.CUSTOM_TRIGGER_GROUPS = {
     { key = "spell", label = "Spells",
@@ -309,7 +315,7 @@ Schema.CUSTOM_TRIGGER_LABELS = {
 Schema.CUSTOM_ACTIONS = { "start", "stop", "add", "remove", "set", "reset", "sound", "speak" }
 Schema.CUSTOM_ACTION_LABELS = { start = "Start the timer", stop = "Stop the timer", add = "Add stacks",
     remove = "Remove stacks", set = "Set stacks", reset = "Reset the timer and stacks",
-    sound = "Play a sound", speak = "Speak text" }
+    sound = "Play a sound", speak = "Speak text", draw = "Draw a card", proc = "Count a proc" }
 Schema.CUSTOM_START_MODES = { "restart", "extend", "idle" }
 Schema.CUSTOM_START_MODE_LABELS = { restart = "Restart it", extend = "Extend it by the seconds",
     idle = "Only if it is not running" }
@@ -4867,6 +4873,11 @@ Schema.bar = {
             dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
         tickIconSide = { d = "TOP", t = "enum", values = { "TOP", "BOTTOM", "CENTER" }, kinds = BK_RES, label = "Cost icon side",
             dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
+        -- A nudge off the spot, snapped to whole pixels: +X right, +Y up whichever way the bar runs.
+        tickIconX = { d = 0, t = "int", min = -50, max = 50, kinds = BK_RES, label = "Cost icon X offset",
+            dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
+        tickIconY = { d = 0, t = "int", min = -50, max = 50, kinds = BK_RES, label = "Cost icon Y offset",
+            dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
         tickIconDim = { d = false, t = "bool", kinds = BK_RES, label = "Dim icons you cannot afford",
             dep = { { field = "ticksShow" }, { field = "tickSpellIcons" } } },
         tickChannelOnly = { inherit = false, d = false, t = "bool", kinds = BK_CAST, label = "Tick marks on channels only",
@@ -4919,6 +4930,11 @@ Schema.bar = {
             showIf = function(r) return Schema.ItemMarkShown(r, 1) end,
             label = "Show its icon", dep = { field = "ticksShow" },
             desc = "The item's icon sits at its mark: dim until using it wastes nothing. Its size and side are under Spell costs." },
+        -- Lit means use it now, grey means not now: the mark stays put either way.
+        itemMarkAlways = { inherit = false, noDefault = true, d = false, t = "bool", kinds = BK_RES,
+            showIf = function(r) return Schema.ItemMarkShown(r, 1) end,
+            label = "Always show", dep = { field = "ticksShow" },
+            desc = "Shows with none in your bags or on cooldown too; its icon stays grey until it is ready." },
         itemMarkCount = { inherit = false, noDefault = true, d = 0, t = "int", min = 0, max = 4, kinds = BK_RES,
             adds = "item mark", label = "Number of item marks", dep = { field = "ticksShow" } },
     } },
@@ -5738,7 +5754,7 @@ Schema.NumberCastSpells()
 -- Item marks 2 to 4: mark 1's fields again, numbered, shown once the resource
 -- bar has that many (itemMarkCount, the "+ Add item mark" row).
 Schema.ITEM_MARK_SLOTS = 4
-Schema.ITEM_MARK_FIELDS = { "itemMarkItems", "itemMarkAmount", "itemMarkIcon" }
+Schema.ITEM_MARK_FIELDS = { "itemMarkItems", "itemMarkAmount", "itemMarkIcon", "itemMarkAlways" }
 function Schema.ItemMarkShown(rec, k)
     local Store = NS.Store
     if not (rec and Store and rec.barKind == "resource") then return false end

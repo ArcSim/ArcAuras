@@ -428,8 +428,9 @@ end
 
 -- Build and sync
 
--- parts = { rail, foot, home, cat, viewDD, viewWord, railHost, paint, chrome }:
--- the rail AD_Options built; paint and chrome are its rail row painters.
+-- parts = { rail, foot, home, cat, viewDD, viewWord, railHost, colHead, paint, chrome }:
+-- the rail AD_Options built (colHead: the eye and lock columns' header); paint and
+-- chrome are its rail row painters.
 function NAV.Build(parts)
     NAV.parts = parts
     local rail = parts.rail
@@ -465,7 +466,7 @@ function NAV.Sync()
     local ui = Options.ui or {}
     if mode == "layouts" then NAV.last = { ui.selType, ui.selId } end
     local lay = mode == "layouts"
-    for _, k in ipairs({ "home", "cat", "viewDD", "viewWord", "railHost" }) do
+    for _, k in ipairs({ "home", "cat", "viewDD", "viewWord", "railHost", "colHead" }) do
         if p[k] then p[k]:SetShown(lay) end
     end
     NAV.host:SetShown(not lay)

@@ -1,8 +1,9 @@
 -- AD_LayoutOnScreen: Edit on screen. The options fold to their title bar;
 -- the layout gets a dashed outline with corners that scale it from its center
 -- point, each element an outline and a name tag, the point a cross that asks
--- before it moves it, and a toolbar with Undo and Redo. Element editing
--- (drags, handles, anchors, the strips) is AD_LayoutEditTools. Every exit
+-- before it moves it, and a band across the top with Undo and Redo. Element
+-- editing (drags, handles, anchors) is AD_LayoutEditTools; the band's chips
+-- and the small editor beside the pick are AD_LayoutQuickEdit. Every exit
 -- (Done, Escape, the window closing or unfolding, combat, a delete, another
 -- pick, a logout, Edit) tears down, twice safe.
 local ADDON, NS = ...
@@ -18,12 +19,13 @@ local LOS = { open = false, pool = {}, more = {}, ate = {} }
 Options.LayoutOnScreen = LOS
 
 -- Sizes are the board's px as UI units: the outlines and tags in the
--- screen's units, the toolbar at the options window's scale.
+-- screen's units, the band across the top at the options window's scale.
 local PAD, PAD_TOP = 22, 10   -- the layout outline round its elements, plus room for their tags
 local OUT, OUT_ON = 3, 4      -- an element's outline: 2 off it at rest, 3 picked, 1 wide
 local DASH = 3                -- a dash and the gap after it
 local TAG_H = 14
-local BAR_W, ROW_H = 980, 28
+local HEAD_H, CHIPS_H = 36, 50   -- the band's header row, then its row of chips
+local BTN_H, GAP = 24, 8         -- the header's buttons and the gap between its parts
 local SCALE_MIN, SCALE_MAX = 0.5, 2
 local IDLE, IDLE_A = { 0.498, 0.659, 0.784 }, 0.55   -- an element's outline at rest
 local DONE_EDGE = { 0.122, 0.431, 0.541 }
@@ -33,10 +35,7 @@ local CORNER_GRAB = 3           -- a corner's grab reaches this far past its squ
 local CORNER_MIN = 4            -- a press this close to the point gives no ratio to scale by
 local FIT_ROOM = 32             -- chrome keeps this much of the screen's width free
 local KEY = "adlayoutscreen"
-local HINT = "Drag an element to move it, its handles to size it; the outline moves all, corners scale, the cross sets the center. Alt drags free."
-local HINT_PICK = "Click the element to anchor to, or the cross for the center point."
 local ASK = "Use this as the layout's center?"
-local HINT_LOCKED = "Locked in place: no dragging. Arrows nudge by one pixel, Shift by ten."
 local ARROWS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
 local UNDO_DIM = 0.4
 
@@ -388,7 +387,11 @@ LOS.UI = { Dashes = Dashes, Text = Text, Width = Width, Button = Button, Primary
     Square = Square, ResizeCursor = ResizeCursor }
 
 -- A press on an element goes to the element tools; without them it picks.
+-- The small editor hears it first: a press on one icon of a group edits
+-- that icon while the group stays the one that drags.
 function LOS.Press(f, button)
+    local QE = LOS.Quick
+    if QE and QE.NotePress then QE.NotePress(f, button) end
     local LT = LOS.Tools
     if LT and LT.Press then return LT.Press(f, button) end
     if button == "LeftButton" then LOS.Pick(f.recId) end
@@ -516,9 +519,15 @@ function LOS.BuildHUD()
     rd:Hide()
     LOS.readout = rd
 
+    -- the layout's name tag: a click edits the layout in the small editor
     local lt = CreateFrame("Frame", nil, root)
     AT.Skin(lt, COL.sel, COL.arc)
     lt.fs = Text(lt, 12, COL.ink)
+    lt:EnableMouse(true)
+    lt:SetScript("OnMouseUp", function(_, button)
+        local QE = LOS.Quick
+        if button == "LeftButton" and QE and QE.PickLayout then QE.PickLayout() end
+    end)
     lt.fs:SetPoint("LEFT", 9, 0)
     LOS.layoutTag = lt
 
@@ -582,132 +591,82 @@ function LOS.BuildHUD()
     LOS.prompt = pr
 end
 
+-- The band across the top of the screen: a header row (the name, the
+-- layout being edited and its count, then Undo, Redo, names, Done and the
+-- fold) over a row of chips, one per group, free icon and the bars
+-- (UI\AD_LayoutQuickEdit.lua). Folded, only the header stays.
 function LOS.BuildToolbar()
     if LOS.toolbar then return end
     local tb = CreateFrame("Frame", nil, UIParent)
     tb:SetFrameStrata("FULLSCREEN_DIALOG")
-    tb:SetSize(BAR_W, 84)
+    tb:SetSize(980, HEAD_H + CHIPS_H)
     tb:EnableMouse(true)
-    AT.Skin(tb, COL.bg, COL.arc)
+    AT.Skin(tb, COL.bg, COL.line2)
     tb:Hide()
     LOS.toolbar = tb
-    local r1, r2 = -25, -59   -- each row's middle: 1 edge + 10 padding + 28 rows 6 apart
+    local head = CreateFrame("Frame", nil, tb)
+    AT.Skin(head, COL.panel, COL.line)
+    head:SetPoint("TOPLEFT", 0, 0)
+    head:SetPoint("TOPRIGHT", 0, 0)
+    head:SetHeight(HEAD_H)
+    tb.head = head
+    local mid = -HEAD_H / 2
 
-    -- row 1: the mode's label, the name and count on the left, Scale on the right
-    tb.mode = Text(tb, 12, COL.arc)
+    tb.brand = Text(head, 14, COL.ink)
+    tb.brand:SetText(AT.Brand("Arc", " Auras"))
+    tb.brand:SetPoint("LEFT", head, "TOPLEFT", 14, mid)
+    tb.mode = Text(head, 12, COL.faint)
     -- capitals only for plain Latin words
     local mode = Tr("Edit on screen")
     tb.mode:SetText(mode:find("[\128-\255]") and mode or mode:upper())
-    tb.mode:SetPoint("LEFT", tb, "TOPLEFT", 15, r1)
+    tb.mode:SetPoint("LEFT", tb.brand, "RIGHT", GAP, 0)
     -- the layout being edited, a pick of every layout drawn here; its pullout
-    -- hangs off the toolbar, so it draws over it at its strata
+    -- hangs off the band, so it draws over it at its strata
     if AT.MakeDropdown then
-        tb.pick = AT.MakeDropdown(tb, tb, nil, LOS.LayoutItems, function() return LOS.layoutId end,
+        tb.pick = AT.MakeDropdown(tb, head, nil, LOS.LayoutItems, function() return LOS.layoutId end,
             function(v) LOS.Switch(v) end)
-        tb.pick:SetHeight(26)
-        tb.pick:SetPoint("LEFT", tb.mode, "RIGHT", 10, 0)
+        tb.pick:SetHeight(BTN_H)
+        tb.pick:SetPoint("LEFT", tb.mode, "RIGHT", GAP, 0)
     else
-        tb.name = Text(tb, 16, COL.ink)
-        tb.name:SetPoint("LEFT", tb.mode, "RIGHT", 10, 0)
+        tb.name = Text(head, 14, COL.ink)
+        tb.name:SetPoint("LEFT", tb.mode, "RIGHT", GAP, 0)
     end
-    local pill = CreateFrame("Frame", nil, tb)
+    local pill = CreateFrame("Frame", nil, head)
     AT.Skin(pill, { 0, 0, 0, 0 }, COL.line2)
     pill:SetHeight(16)
-    pill:SetPoint("LEFT", tb.pick or tb.name, "RIGHT", 10, 0)
+    pill:SetPoint("LEFT", tb.pick or tb.name, "RIGHT", GAP, 0)
     pill.fs = Text(pill, 12, COL.dim)
     pill.fs:SetPoint("CENTER")
     tb.count = pill
+    -- folded, the header says what the small editor holds
+    tb.editing = Text(head, 13, COL.dim)
+    tb.editing:SetPoint("LEFT", pill, "RIGHT", GAP, 0)
+    tb.editing:Hide()
 
-    -- the layout's X and Y at the row's right end, then 100% and the scale
-    tb.yBox = LOS.NumBox(tb, "y")
-    tb.yBox:SetPoint("RIGHT", tb, "TOPRIGHT", -15, r1)
-    tb.yLbl = Text(tb, 14, COL.dim)
-    tb.yLbl:SetText("Y")
-    tb.yLbl:SetPoint("RIGHT", tb.yBox, "LEFT", -8, 0)
-    tb.xBox = LOS.NumBox(tb, "x")
-    tb.xBox:SetPoint("RIGHT", tb.yLbl, "LEFT", -10, 0)
-    tb.xLbl = Text(tb, 14, COL.dim)
-    tb.xLbl:SetText("X")
-    tb.xLbl:SetPoint("RIGHT", tb.xBox, "LEFT", -8, 0)
-    tb.reset = Button(tb, "100%", 26, 13, function() LOS.Change(LOS.SetScale, 1) end)
-    tb.reset:SetPoint("RIGHT", tb.xLbl, "LEFT", -10, 0)
-    tb.plus = Square(tb, "+", function()
-        local layout = LOS.Layout()
-        if layout then LOS.Change(LOS.SetScale, LOS.GetScale(layout) + 0.05) end
-    end)
-    tb.plus:SetPoint("RIGHT", tb.reset, "LEFT", -10, 0)
-    local val = CreateFrame("Frame", nil, tb)
-    AT.Skin(val, COL.well, COL.line2)
-    val:SetSize(54, 26)
-    val:SetPoint("RIGHT", tb.plus, "LEFT", -10, 0)
-    tb.scaleText = Text(val, 14, COL.ink)
-    tb.scaleText:SetPoint("CENTER")
-    tb.minus = Square(tb, "-", function()
-        local layout = LOS.Layout()
-        if layout then LOS.Change(LOS.SetScale, LOS.GetScale(layout) - 0.05) end
-    end)
-    tb.minus:SetPoint("RIGHT", val, "LEFT", -10, 0)
-
-    -- the board's track: a fill from the left, no knob
-    local s = CreateFrame("Slider", nil, tb)
-    AT.Skin(s, COL.well, COL.line2)
-    s:SetOrientation("HORIZONTAL")
-    s:SetSize(140, 8)
-    s:SetPoint("RIGHT", tb.minus, "LEFT", -10, 0)
-    s:SetThumbTexture(WHITE)
-    local th = s:GetThumbTexture()
-    th:SetSize(8, 8)
-    th:SetVertexColor(0, 0, 0, 0)
-    s.fill = s:CreateTexture(nil, "ARTWORK")
-    s.fill:SetTexture(WHITE)
-    s.fill:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
-    s.fill:SetPoint("TOPLEFT", 1, -1)
-    s.fill:SetHeight(6)
-    s:SetMinMaxValues(SCALE_MIN, SCALE_MAX)
-    s:SetValueStep(0.05)
-    s:SetObeyStepOnDrag(true)
-    -- the layout rescales at most every AT.SLIDER_DRAG_EVERY while dragged
-    local write = AT.SliderDrag(s, function(v) LOS.Change(LOS.SetScale, v) end)
-    s:SetScript("OnValueChanged", function(_, v)
-        LOS.Fill(v)
-        if tb.settingUp then return end
-        write(v)
-    end)
-    -- a slide is one undo step from press to release; hooked after the drag's
-    -- own, so its last write lands inside the step
-    s:HookScript("OnMouseDown", function() LOS.Begin("track") end)
-    s:HookScript("OnMouseUp", function() LOS.End("track") end)
-    tb.slider = s
-    tb.scaleLbl = Text(tb, 14, COL.dim)
-    tb.scaleLbl:SetText(Tr("Scale"))
-    tb.scaleLbl:SetPoint("RIGHT", s, "LEFT", -10, 0)
-
-    -- row 2: the hint on the left; Undo, Redo, a rule, Center, names, Done
-    tb.hint = Text(tb, 13, COL.faint)
-    tb.hint:SetPoint("LEFT", tb, "TOPLEFT", 15, r2)
-    tb.done = Button(tb, "Done", ROW_H, 14, function() LOS.Close() end)
-    tb.done:SetPoint("RIGHT", tb, "TOPRIGHT", -15, r2)
+    -- right to left: the fold, Done, names, Redo, Undo
+    tb.fold = AT.MakeSmallButton(head, "", BTN_H)
+    tb.fold:SetSize(BTN_H, BTN_H)
+    tb.fold:SetBackdropColor(COL.box[1], COL.box[2], COL.box[3], 1)
+    tb.fold:SetScript("OnClick", function() LOS.ToggleBand() end)
+    tb.fold.chev = AT.MakeChevron(tb.fold)
+    tb.fold.chev:SetPoint("CENTER")
+    tb.fold:SetPoint("RIGHT", head, "TOPRIGHT", -10, mid)
+    if AT.Tooltip then AT.Tooltip(tb.fold, "Fold the bar") end
+    tb.done = Button(head, "Done", BTN_H, 13, function() LOS.Close() end)
+    tb.done:SetPoint("RIGHT", tb.fold, "LEFT", -GAP, 0)
     Primary(tb.done)
-    tb.names = Button(tb, "Hide names", ROW_H, 14, function() LOS.ToggleNames() end)
-    tb.names:SetPoint("RIGHT", tb.done, "LEFT", -8, 0)
-    tb.center = Button(tb, "Center", ROW_H, 14, function() LOS.Center() end)
-    tb.center:SetPoint("RIGHT", tb.names, "LEFT", -8, 0)
-    tb.free = Button(tb, "Clear anchors", ROW_H, 14, function() LOS.FreeAll() end)
-    tb.free:SetPoint("RIGHT", tb.center, "LEFT", -8, 0)
-    if AT.Tooltip then
-        AT.Tooltip(tb.free, "Clear anchors", "Every group, bar and icon in this layout lets go of its anchor and stays where it is. Undo brings them back.")
-    end
-    tb.rule = tb:CreateTexture(nil, "ARTWORK")
-    tb.rule:SetColorTexture(COL.line2[1], COL.line2[2], COL.line2[3], 1)
-    tb.rule:SetPoint("RIGHT", tb.free, "LEFT", -8, 0)
-    tb.redo = Button(tb, "Redo", ROW_H, 14, function() LOS.Redo() end)
-    tb.redo:SetPoint("RIGHT", tb.rule, "LEFT", -8, 0)
-    tb.undo = Button(tb, "Undo", ROW_H, 14, function() LOS.Undo() end)
-    tb.undo:SetPoint("RIGHT", tb.redo, "LEFT", -8, 0)
+    tb.names = Button(head, "Hide names", BTN_H, 13, function() LOS.ToggleNames() end)
+    tb.names:SetPoint("RIGHT", tb.done, "LEFT", -GAP, 0)
+    tb.redo = Button(head, "Redo", BTN_H, 13, function() LOS.Redo() end)
+    tb.redo:SetPoint("RIGHT", tb.names, "LEFT", -GAP, 0)
+    tb.undo = Button(head, "Undo", BTN_H, 13, function() LOS.Undo() end)
+    tb.undo:SetPoint("RIGHT", tb.redo, "LEFT", -GAP, 0)
     if AT.Tooltip then
         AT.Tooltip(tb.undo, "Undo", "Ctrl+Z")
         AT.Tooltip(tb.redo, "Redo", "Ctrl+Y")
     end
+    local QE = LOS.Quick
+    if QE and QE.BuildChips then QE.BuildChips(tb) end
 
     -- The mode's keys are kept from the game; every other key goes on to it.
     -- The switch is restricted in combat, which ends the mode anyway.
@@ -722,6 +681,19 @@ function LOS.BuildToolbar()
         LOS.ate[key] = nil
         self:SetPropagateKeyboardInput(not (ARROWS[key] or key == "ESCAPE" or ate))
     end)
+end
+
+-- the band folded to its header row: kept for the account, off until folded
+function LOS.BandShut()
+    local u = Store.UI()
+    return u ~= nil and u.losBandShut == true
+end
+
+function LOS.ToggleBand()
+    local u = Store.UI()
+    if u then u.losBandShut = (not LOS.BandShut()) or nil end
+    AT.CloseDropdown()
+    LOS.Redraw()
 end
 
 -- One key: true when the mode used it. Ctrl+Z undoes, Ctrl+Y or
@@ -749,12 +721,16 @@ function LOS.Key(key)
     return false
 end
 
--- A waiting cross goes back, then a drag, an anchor pick or the picks let
--- go; with none of them Escape ends the mode.
+-- A waiting cross goes back, then a chip's drop-down, a drag, an anchor
+-- pick, the picks or the small editor let go; with none of them Escape ends
+-- the mode.
 function LOS.Escape()
     if LOS.pending then return LOS.PutBack() end
+    local QE = LOS.Quick
+    if QE and QE.CloseList and QE.CloseList() then return LOS.Redraw() end
     local LT = LOS.Tools
     if LT and LT.Escape and LT.Escape() then return end
+    if QE and QE.Escape and QE.Escape() then return end
     LOS.Close()
 end
 
@@ -842,26 +818,8 @@ end
 
 -- a box being typed in lets go and keeps what was saved
 function LOS.DropBoxes()
-    local tb = LOS.toolbar
-    if not tb then return end
-    for _, box in ipairs({ tb.xBox, tb.yBox }) do
-        if box:HasFocus() then
-            box._revert = true
-            box:ClearFocus()
-        end
-    end
-end
-
-function LOS.Fill(v)
-    local s = LOS.toolbar and LOS.toolbar.slider
-    if not s then return end
-    local w = math.floor(((tonumber(v) or 1) - SCALE_MIN) / (SCALE_MAX - SCALE_MIN) * 138 + 0.5)
-    if w < 1 then
-        s.fill:Hide()
-    else
-        s.fill:SetWidth(math.min(w, 138))
-        s.fill:Show()
-    end
+    local QE = LOS.Quick
+    if QE and QE.DropBoxes then QE.DropBoxes() end
 end
 
 -- The widest of fs's words, its own words put back.
@@ -875,38 +833,33 @@ local function Widest(fs, words)
     return w
 end
 
--- Widths follow the words; the bar keeps the board's 980 unless the game font
--- needs more, and sits on the pixel grid at the top. The hint's row is as
--- wide as its longest words, so the bar never changes width with them.
+-- The band spans the screen's width at the window's scale (smaller only when
+-- the header's words need it), on the pixel grid at the top. Widths follow
+-- the words; names takes its wider word, so nothing beside it shifts.
 function LOS.LayoutToolbar()
     local tb = LOS.toolbar
     tb.count:SetWidth(Width(tb.count.fs) + 14)
-    tb.reset:SetWidth(Width(tb.reset.fs) + 22)
-    tb.center:SetWidth(Width(tb.center.fs) + 30)
-    tb.free:SetWidth(Width(tb.free.fs) + 30)
+    for _, b in ipairs({ tb.undo, tb.redo, tb.done }) do b:SetWidth(Width(b.fs) + 20) end
     tb.done:SetWidth(Width(tb.done.fs) + 30)
-    tb.undo:SetWidth(Width(tb.undo.fs) + 30)
-    tb.redo:SetWidth(Width(tb.redo.fs) + 30)
-    -- one width for both words, so the buttons beside it never shift
-    local nw = Widest(tb.names.fs, { "Hide names", "Show names" }) + 30
+    local nw = Widest(tb.names.fs, { "Hide names", "Show names" }) + 20
     tb.names:SetWidth(nw)
-    local hw = Widest(tb.hint, { HINT, HINT_PICK, HINT_LOCKED })
     local nameW = tb.pick and tb.pick:GetWidth() or Width(tb.name)
-    local row1 = 15 + Width(tb.mode) + 10 + nameW + 10 + tb.count:GetWidth() + 20 + Width(tb.scaleLbl)
-        + 10 + 140 + 10 + 26 + 10 + 54 + 10 + 26 + 10 + tb.reset:GetWidth()
-        + 10 + Width(tb.xLbl) + 8 + 54 + 10 + Width(tb.yLbl) + 8 + 54 + 15
-    local row2 = 15 + hw + 16 + tb.undo:GetWidth() + 8 + tb.redo:GetWidth() + 8 + 1 + 8
-        + tb.free:GetWidth() + 8 + tb.center:GetWidth() + 8 + nw + 8 + tb.done:GetWidth() + 15
-    local w = math.max(BAR_W, row1, row2)
-    local s = LOS.ChromeScale(w)
-    if tb._w == w and tb._s == s then return end
-    tb._w, tb._s = w, s
+    local left = 14 + Width(tb.brand) + GAP + Width(tb.mode) + GAP + nameW + GAP + tb.count:GetWidth()
+    if tb.editing:IsShown() then left = left + GAP + Width(tb.editing) end
+    local right = tb.undo:GetWidth() + GAP + tb.redo:GetWidth() + GAP + nw + GAP + tb.done:GetWidth()
+        + GAP + BTN_H + 10
+    local need = left + 2 * GAP + right
+    local s = LOS.ChromeScale(need)
+    local room = UIParent:GetWidth() or 0
+    local w = math.max(need, room > 0 and room / s or need)
+    local shut = LOS.BandShut()
+    local h = HEAD_H + (shut and 0 or CHIPS_H)
+    if tb._w == w and tb._s == s and tb._h == h then return end
+    tb._w, tb._s, tb._h = w, s, h
     tb:SetScale(s)
-    -- a hairline at the bar's own scale, so it never falls between pixels
-    tb.rule:SetSize((AT.Hairline or AT.Px)(tb), 20)
-    tb:SetSize(w, 84)
+    tb:SetSize(w, h)
     tb:ClearAllPoints()
-    tb:SetPoint("TOP", UIParent, "TOP", 0, -16)
+    tb:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     AT.SnapWindow(tb)
 end
 
@@ -914,28 +867,17 @@ function LOS.SyncToolbar(layout)
     local tb = LOS.toolbar
     if tb.pick then tb.pick.Refresh() else tb.name:SetText(layout.name or "") end
     tb.count.fs:SetText(Tr("%s elements"):format(LOS.Count(layout)))
-    local v = LOS.GetScale(layout)
-    tb.scaleText:SetText(Pct(v))
-    tb.settingUp = true
-    tb.slider:SetValue(v)
-    tb.settingUp = false
-    LOS.Fill(v)
-    local x, y = LOS.GetPos(layout)
-    if not tb.xBox:HasFocus() then tb.xBox:SetText(tostring(math.floor(x + 0.5))) end
-    if not tb.yBox:HasFocus() then tb.yBox:SetText(tostring(math.floor(y + 0.5))) end
     tb.names.fs:SetText(Tr(LOS.NamesOn() and "Hide names" or "Show names"))
-    local LT = LOS.Tools
-    local hint = HINT
-    if LT and LT.pickFor ~= nil then
-        hint = HINT_PICK
-    elseif Store.Locked(layout) then
-        hint = HINT_LOCKED
-    end
-    tb.hint:SetText(Tr(hint))
     tb.undo:SetAlpha(LOS.CanStep("CanUndo") and 1 or UNDO_DIM)
     tb.redo:SetAlpha(LOS.CanStep("CanRedo") and 1 or UNDO_DIM)
-    tb.free:SetAlpha((#LOS.Anchored(layout) > 0 and not Store.Locked(layout)) and 1 or UNDO_DIM)
+    local shut = LOS.BandShut()
+    tb.fold.chev:SetDir(shut and "down" or "up")
+    local QE = LOS.Quick
+    local name = shut and QE and QE.EditingName and QE.EditingName() or nil
+    tb.editing:SetText(name and Tr("Editing: %s"):format(name) or "")
+    tb.editing:SetShown(name ~= nil)
     LOS.LayoutToolbar()
+    if QE and QE.SyncChips then QE.SyncChips(layout, not shut) end
 end
 
 -- The cross round the point (mx, my) in root units: whole pixels, t thick,
@@ -1398,6 +1340,8 @@ function LOS.CornerTick()
     cd.last = v
     LOS.SetScale(v)
     LOS.SyncToolbar(layout)
+    local QE = LOS.Quick
+    if QE and QE.SyncScale then QE.SyncScale(layout) end
     LOS.PlaceReadout(AT.Px(LOS.root))
 end
 
@@ -1468,6 +1412,8 @@ function LOS.Open(layoutId)
         LOS.CornerEnd()
         LOS.DropBoxes()
         if LT and LT.Teardown then LT.Teardown() end
+        local QE = LOS.Quick
+        if QE and QE.Teardown then QE.Teardown() end
         LOS.End()
         LOS.layoutId = layout.id
         LOS.SetPicks(nil, {})
@@ -1492,7 +1438,7 @@ function LOS.Open(layoutId)
     end
     local tb = LOS.toolbar
     -- the toolbar is panel chrome: the window's size, re-placed at it
-    tb._w, tb._s = nil, nil
+    tb._w, tb._s, tb._h = nil, nil, nil
     LOS.root:Show()
     tb:Show()
     tb:EnableKeyboard(true)
@@ -1504,9 +1450,12 @@ end
 function LOS.Teardown()
     local was = LOS.open
     LOS.open = false
-    -- an element drag ends unsaved; the tools' overlays and strips go
+    -- an element drag ends unsaved; the tools' overlays, the band's
+    -- drop-down and the small editor go
     local LT = LOS.Tools
     if LT and LT.Teardown then LT.Teardown() end
+    local QE = LOS.Quick
+    if QE and QE.Teardown then QE.Teardown() end
     local box = LOS.dragging
     if box then
         LOS.dragging, LOS.dragX, LOS.dragY = nil, nil, nil

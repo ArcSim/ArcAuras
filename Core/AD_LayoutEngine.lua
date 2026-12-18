@@ -1323,9 +1323,8 @@ local function FindDropGroup(cx, cy, iconId)
     local rec = Store.Get(iconId)
     for gid, gf in pairs(groupFrames) do
         local grec = Store.Get(gid)
-        -- a locked layout's group takes no icon from the screen; a group's own
-        -- lock holds only its spot
-        if grec and gf:IsShown() and not Store.LayoutLocked(grec)
+        -- a lock, the group's or its layout's, holds only the group's spot
+        if grec and gf:IsShown()
             and not (rec and not Store.GroupTakes(grec, rec.kind)) then
             local l, r, t, b = gf:GetLeft(), gf:GetRight(), gf:GetTop(), gf:GetBottom()
             local gx, gy = InGroupUnits(gf, cx, cy, iconId)

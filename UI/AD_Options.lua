@@ -3886,6 +3886,7 @@ end
 Options._makeThumb = MakeThumb   -- offline harness access
 
 local RAIL_W = 232
+Options.RAIL_W = RAIL_W
 local ADDLINE = { 0.18, 0.34, 0.24 }
 
 -- The side-icon override, then the driver spell, as the bar's own side icon
@@ -4417,14 +4418,24 @@ function Options.MakeEye(parent)
     return b
 end
 
--- Settings > Panel: + and the eye on every sidebar row, not only under the mouse.
-function Options.RailAllButtons()
-    return Store.GetSetting("railAllButtons") == true
+-- The sidebar's two columns (board A, "fixed columns"): each 22 wide, the lock's right edge 4 in
+-- from the row's, the eye's 2 left of the lock's column, the words ending 5 before the eye's.
+Options.RAIL_COL = { w = 22, h = 18, lock = 4, eye = 28, text = 55, gap = 5 }
+
+-- An eye or lock's colour: bright under the mouse, the accent while working; a sidebar column's
+-- takes the row's word colour while its row is under the mouse and sits faint at rest (steel a
+-- third of the way to faint, on every palette). A tile's stays faint.
+function Options.ColInk(b, working)
+    if b._hot then return COL.ink end
+    if working then return COL.arc end
+    if not b._col then return COL.faint end
+    if b._host and b._host:IsMouseOver() then return COL.dim end
+    local s, f = COL.steel, COL.faint
+    return { s[1] + (f[1] - s[1]) / 3, s[2] + (f[2] - s[2]) / 3, s[3] + (f[3] - s[3]) / 3 }
 end
 
--- Shown for every record; a sidebar row's eye only while its row is under the
--- mouse or it is working, so the name keeps that room. Cyan marks an eye in
--- its working state: an unloaded record drawn, a loaded one hidden.
+-- Shown for every record. Cyan marks an eye in its working state: an unloaded
+-- record drawn, a loaded one hidden.
 function Options.PaintEye(b, rec)
     b._rec = rec
     if not rec then
@@ -4440,13 +4451,8 @@ function Options.PaintEye(b, rec)
         worked = Store.UnloadedDrawn(rec)
         open = worked
     end
-    if b._hoverOnly and not (worked or b._hot or Options.RailAllButtons()
-        or (b._host and b._host:IsMouseOver())) then
-        b:Hide()
-        return
-    end
     b:Show()
-    local c = (b._hot and COL.ink) or (worked and COL.arc) or COL.faint
+    local c = Options.ColInk(b, worked)
     local show, hide = b.tex, b.texOn
     if open then show, hide = b.texOn, b.tex end
     hide:Hide()
@@ -4456,8 +4462,9 @@ end
 
 -- The lock beside a layout's or group's eye: a locked layout holds everything
 -- in it on screen while this window is open, a locked group holds itself and
--- its icons still move, and the panel still edits both (Store.Locked). It shows while its row is under the mouse or while
--- it locks itself, so the rail stays clean; Position's "Lock in place" is the
+-- its icons still move, and the panel still edits both (Store.Locked). In the
+-- sidebar it always sits in its column; on a tile it shows while the tile is
+-- under the mouse or while it locks itself. Position's "Lock in place" is the
 -- same switch. Drawn like the eye: one tinted texture per state.
 Options.LOCK_TEX = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\AD_Lock"
 Options.LOCK_OPEN_TEX = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\AD_LockOpen"
@@ -4511,10 +4518,10 @@ function Options.MakeLock(parent)
     return b
 end
 
--- Shown while its row or tile is under the mouse (IsMouseOver counts the lock
--- itself, so moving onto it keeps it) or while it locks itself. Shut while
--- locked, cyan when locked here (its working state, like the eye's), grey
--- when its layout locks it.
+-- A sidebar column's lock always shows; a tile's while the tile is under the
+-- mouse (IsMouseOver counts the lock itself, so moving onto it keeps it) or
+-- while it locks itself. Shut while locked, cyan when locked here (its working
+-- state, like the eye's), uncoloured when its layout locks it.
 function Options.PaintLock(b, rec)
     b._rec = rec
     if not rec then
@@ -4524,8 +4531,8 @@ function Options.PaintLock(b, rec)
     local own, any = Store.LockedSelf(rec), Store.Locked(rec)
     local host = b._host
     local over = b._hot == true or (host ~= nil and host:IsMouseOver() == true)
-    b:SetShown(own or over)
-    local c = (b._hot and COL.ink) or (own and COL.arc) or COL.faint
+    b:SetShown(b._col or own or over)
+    local c = Options.ColInk(b, own)
     local show, hide = b.shut, b.open
     if not any then show, hide = b.open, b.shut end
     hide:Hide()
@@ -4550,39 +4557,40 @@ function Options.LockRow(pg, ctx, vis)
     end)
 end
 
--- A row's right side, right to left ({ frame, gap to its right neighbour }):
--- a hidden piece gives up its room and the name takes it.
+-- A record row's right side: the eye and the lock in their columns at the row's
+-- right edge, placed the same whether shown or not, so a row never moves when
+-- one changes; then right to left the not-loaded reason, the update tag and the
+-- Off tag, the name ending at the leftmost. Whole pixels, so every row's columns
+-- line up with the header's.
 function Options.RailChain(row)
-    local chain = row._chain
-    if not chain then return end
-    local prev
-    for _, c in ipairs(chain) do
-        local f = c[1]
-        if f:IsShown() then
+    if not row._cols then return end
+    local K = Options.RAIL_COL
+    local w, h = AT.PixelSize(row, K.w), AT.PixelSize(row, K.h)
+    row.lock:ClearAllPoints()
+    row.lock:SetSize(w, h)
+    row.lock:SetPoint("RIGHT", row, "RIGHT", -AT.PixelSize(row, K.lock), 0)
+    row.eye:ClearAllPoints()
+    row.eye:SetSize(w, h)
+    row.eye:SetPoint("RIGHT", row, "RIGHT", -AT.PixelSize(row, K.eye), 0)
+    local gap, prev = AT.PixelSize(row, K.gap), nil
+    for _, f in ipairs({ row.why, row.upd or false, row.off }) do
+        if f and f:IsShown() then
             f:ClearAllPoints()
             if prev then
-                f:SetPoint("RIGHT", prev, "LEFT", -c[2], 0)
+                f:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
             else
-                f:SetPoint("RIGHT", row, "RIGHT", -c[2], 0)
+                f:SetPoint("RIGHT", row, "RIGHT", -AT.PixelSize(row, K.text), 0)
             end
             prev = f
         end
     end
-    -- the Off tag sits next to the name, left of everything else
-    if row.off and row.off:IsShown() then
-        row.off:ClearAllPoints()
-        if prev then
-            row.off:SetPoint("RIGHT", prev, "LEFT", -4, 0)
-        else
-            row.off:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-        end
-        prev = row.off
-    end
     if prev then
-        row.name:SetPoint("RIGHT", prev, "LEFT", -(row._chainGap or 4), 0)
+        row.name:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     else
-        row.name:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        row.name:SetPoint("RIGHT", row, "RIGHT", -AT.PixelSize(row, K.text), 0)
     end
+    -- a name too long for one line takes more (RefreshRail gave the row their height); never cut
+    row.name:SetWordWrap(row._tall == true)
     Options.PaintStrike(row)
 end
 
@@ -4609,15 +4617,11 @@ function Options.PaintStrike(row)
     st:Show()
 end
 
--- Shows or hides a row's hover pieces for where the mouse is now.
+-- The row under the mouse lights its eye and lock; nothing shows, hides or moves.
 function Options.RailHover(row)
-    if not row._chain then return end
-    if row._item and row._item.kind == "layout" then
-        row.add:SetShown(row:IsMouseOver() or Options.RailAllButtons())
-    end
+    if not row._cols then return end
     Options.PaintEye(row.eye, row.eye._rec)
     Options.PaintLock(row.lock, row.lock._rec)
-    Options.RailChain(row)
 end
 
 -- The rail's not-loaded tooltip, one whole sentence per record type (keys:
@@ -4666,37 +4670,25 @@ local function RailRow(i)
     row.name:SetFont(AT.FONT, 12, "")
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
-    row.pill = KindPill(row)
+    -- why a record does not load here ("Elemental", "Talent"), left of the eye's column
+    row.why = KindPill(row)
+    row.why:Hide()
     -- Never load: an Off tag by the name and a line through it (Options.RailChain)
     row.off = KindPill(row)
     row.off:Hide()
     row.strike = row:CreateTexture(nil, "OVERLAY")
     row.strike:SetColorTexture(COL.faint[1], COL.faint[2], COL.faint[3], 1)
     row.strike:Hide()
-    -- Anchored per row kind in RefreshRail; the lock only on layouts and groups.
+    -- In their columns on every record row (Options.RailChain); the lock only on layouts and groups.
     row.eye = Options.MakeEye(row)
     row.lock = Options.MakeLock(row)
-    row.badge = row:CreateFontString(nil, "OVERLAY")
-    row.badge:SetFont(AT.FONT, 8, "")
-    row.badge:SetPoint("RIGHT", -6, 0)
-    row.badge:SetJustifyH("RIGHT")
-    row.badge:SetWordWrap(false)
-    if row.badge.SetMaxLines then row.badge:SetMaxLines(1) end
+    row.eye._col, row.lock._col = true, true
     row.thumb = MakeThumb(row, 18, 20)
     -- the class mark on the picture's corner (the View, RefreshRail)
     row.cmark = row.thumb:CreateTexture(nil, "OVERLAY", nil, 7)
     row.cmark:SetSize(11, 11)
     row.cmark:SetPoint("CENTER", row.thumb, "BOTTOMRIGHT", 0, 1)
     row.cmark:Hide()
-    row.edit = AT.MakeSmallButton(row, "Edit", 38)
-    row.edit:SetPoint("RIGHT", -4, 0)
-    row.edit:SetHeight(16)
-    row.edit.fs:SetFont(AT.FONT, 9, "")
-    row.add = AT.MakeSmallButton(row, "+", 20)
-    row.add:SetPoint("RIGHT", row.edit, "LEFT", -3, 0)
-    row.add:SetHeight(16)
-    row.add.fs:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3])
-    AT.Tooltip(row.add, "Add", "Add an icon, bar or group to this layout.")
     RailChrome(row)
     -- a row's item may carry a tooltip (rows are pooled: read it on hover)
     AT.Tooltip(row, function() return row._item and row._item.tipTitle end,
@@ -4706,21 +4698,21 @@ local function RailRow(i)
         local item = row._item
         local rec = item and item.rec
         if not (rec and not Store.IsLoaded(rec)) then return nil end
-        -- a layout row says it in its badge, when the badge had room
-        if rec.type == "layout" and (item.kind ~= "layout" or row.badge:IsShown()) then return nil end
+        -- a fold or add row carries its layout, but it is not that layout's row
+        if rec.type == "layout" and item.kind ~= "layout" then return nil end
         local why = AT.Tr((Store.BadgeText(rec)))
         local whole = Options.NOT_LOADED_TIPS[Options.WordType(rec)]
         if whole then return AT.Tr(whole):format(why) end
         return AT.Tr("This %s fails its load conditions on this character (%s). You can still edit it. Click its eye to show it on screen.")
             :format(tostring(rec.type), why)
     end)
-    -- +, the eye and the lock show while the row is under the mouse; leaving
+    -- the eye and the lock light while the row is under the mouse; leaving
     -- through one of them repaints too, as the row's own leave fired earlier
-    row.eye._host, row.eye._hoverOnly = row, true
+    row.eye._host = row
     local function Hover() Options.RailHover(row) end
     row:HookScript("OnEnter", Hover)
     row:HookScript("OnLeave", Hover)
-    for _, b in ipairs({ row.eye, row.lock, row.add, row.edit }) do b:HookScript("OnLeave", Hover) end
+    for _, b in ipairs({ row.eye, row.lock }) do b:HookScript("OnLeave", Hover) end
     railRows[i] = row
     return row
 end
@@ -4767,6 +4759,12 @@ local function RailView()
 end
 Options.RailView = RailView
 
+-- a View's "+N ..." line opened to what it leaves out (a panel preference, shut until clicked)
+function Options.HidOpen(key)
+    local s = Store.UI().hidOpen
+    return s ~= nil and s[key] == true
+end
+
 -- the View's choices: the three ways, then each class your layouts name
 function Options.RailViewItems()
     local items = {
@@ -4812,14 +4810,88 @@ local function PaintClassMark(t, tag)
     t:Show()
 end
 
-local function BuildRailList()
+-- A sidebar label row's words, where they start and their size. RefreshRail
+-- draws them and the floor width measures them (UI\AD_RailCols.lua), so the
+-- two never disagree.
+function Options.RailLabel(item)
+    local k, n = item.kind, item.count or 0
+    if k == "nlhdr" then return AT.Tr("NOT LOADED HERE  (%d)"):format(n), 8, 12 end
+    if k == "clhdr" or k == "clsub" then
+        return "|c" .. RailClassHex(item.tag) .. Options.Upper(RailClassName(item.tag)) .. "  (" .. n .. ")|r",
+            (k == "clsub") and 36 or 8, 12
+    end
+    if k == "gsub" then
+        return (item.others and AT.Tr("OTHER CLASSES  (%d)") or AT.Tr("NOT LOADED HERE  (%d)")):format(n), 52, 12
+    end
+    if k == "nlsub" then return AT.Tr("NOT LOADED HERE  (%d)"):format(n), 36, 12 end
+    if k == "freesub" then return AT.Tr("FREE ICONS  (%d)"):format(n), 36, 12 end
+    if k == "barsub" then return AT.Tr("BARS  (%d)"):format(n), 36, 12 end
+    -- a quiet line, smaller than the rows around it
+    if k == "nlhere" then return AT.Tr("NOT LOADED HERE  %d"):format(n), 36, 10 end
+    if k == "addrem" then return AT.Tr("+ Add Reminder"), 36, 12 end
+    -- short on purpose: a layout name would push this narrow row into an ellipsis
+    if k == "addchild" then return AT.Tr("+ Add New"), 20, 12 end
+    if k == "newlayout" then return AT.Tr("+ New Layout"), 8, 12 end
+    if k == "hidden" then
+        local depth = item.depth or 0
+        local x = (depth == 2 and 36) or (depth == 1 and 20) or 8
+        -- an opening line's caret takes the first 16
+        if item.key then x = x + 16 end
+        local here = (RailView() == "char")
+        local key
+        if not item.layouts then
+            key = here and "+%d not loaded here" or "+%d for other classes"
+        elseif n == 1 then
+            key = here and "+%d layout not loaded here" or "+%d layout for other classes"
+        else
+            key = here and "+%d layouts not loaded here" or "+%d layouts for other classes"
+        end
+        -- a guest's own heading in a group (a Smart Gear Group's "Not in a list")
+        return item.text and AT.Tr(item.text) or AT.Tr(key):format(n), x, 12
+    end
+    return nil
+end
+
+-- Where a record row's name starts: its picture's 22 slot at the row's indent, then 6. nil: no record row.
+function Options.RailNameX(item)
+    local k = item.kind
+    if k == "layout" then return 22 end
+    if k == "groupicon" then return (item.indent or 36) + 28 end
+    if k == "reminder" or k == "groupbar" then return 36 + 28 end
+    if k == "group" or k == "bar" or k == "freeicon" then return 20 + 28 end
+    return nil
+end
+
+-- What sits right of a record row's name: the Off tag's words, the layout pack
+-- entry whose update it offers, and why it does not load here. RefreshRail draws
+-- them and the floor width measures them.
+function Options.RailPieces(item, packUpd)
+    local rec = item.rec
+    local off
+    if Options.IsOff(rec) then
+        off = "Off"
+    elseif item.kind == "layout" then
+        -- how many inside never load
+        local n = Options.OffCount(rec)
+        if n > 0 then off = AT.Tr("%d off"):format(n) end
+    end
+    local pe = item.kind == "layout" and packUpd and packUpd[rec.id] or nil
+    local RC = Options.RailCols
+    local why = RC and not Store.IsLoaded(rec) and RC.Why(rec) or nil
+    return off, pe, why
+end
+
+-- allOpen: every fold and "+N ..." line open and no search, so the list holds
+-- everything the View can list (the sidebar's floor width reads it).
+local function BuildRailList(allOpen)
     local list = {}
     local expanded = ExpandedSet()
+    if allOpen then expanded = setmetatable({}, { __index = function() return true end }) end
     -- While searching, every layout is matched, open or shut. A layout lists when
     -- its name or a member matches (a group when one of its icons does), opened to
     -- the matching members, without the add rows.
     local S = Options.Search
-    local q = S.Norm(ui.search)
+    local q = allOpen and "" or S.Norm(ui.search)
     local filter = q ~= "" and { q = q, words = S.Words(q),
         num = q:match("^%d+$") and tonumber(q) or nil } or nil
     -- the View holds while nothing is searched; a search lists every match
@@ -4837,7 +4909,10 @@ local function BuildRailList()
     -- in a one-class view: what holds to no class, or holds to that one
     local function ForOnly(rec) return HoldsTo(rec, only) end
     -- what a filtering view keeps; a count stands where the rest were
+    -- inside an opened "+N ..." line everything is listed, as a View would leave it out
+    local reveal = 0
     local function Keeps(rec)
+        if reveal > 0 then return true end
         if view == "char" then return Store.IsLoaded(rec) end
         if only then return ForOnly(rec) end
         return true
@@ -4928,22 +5003,36 @@ local function BuildRailList()
                                 indent = o and o.indent, label = o and o.label }
                         end
                         -- In a group that loads here, its members that do not
-                        -- follow the add row in a fold of their own. A one-class
-                        -- view keeps that class's own in place (they fail here by
-                        -- their class), so only a member whose class check passes
-                        -- on this character folds there.
+                        -- come after the ones that do: under Everything listed
+                        -- plain, dimmed; in the other Views in a fold of their own.
+                        -- A one-class view keeps that class's own in place (they
+                        -- fail here by their class), so only a member whose class
+                        -- check passes on this character folds there.
                         local ctx = not notLoaded and Store.IsLoaded(m)
-                        local rest, gone = {}, 0
+                        local rest, gone = {}, {}
                         for k, ic in ipairs(icons) do
                             if not Keeps(ic) then
-                                gone = gone + 1
+                                gone[#gone + 1] = ic
                             elseif ctx and not Store.IsLoaded(ic) and (not only or HoldsTo(ic, me)) then
                                 rest[#rest + 1] = ic
                             else
                                 Row(ic, k)
                             end
                         end
-                        if gone > 0 then list[#list + 1] = { kind = "hidden", count = gone, depth = 2 } end
+                        if #rest > 0 and view == nil then
+                            -- under a quiet "NOT LOADED HERE n" line; each row says why on its right
+                            list[#list + 1] = { kind = "nlhere", count = #rest, rec = m }
+                            for _, ic in ipairs(rest) do Row(ic) end
+                            rest = {}
+                        end
+                        if #gone > 0 then
+                            local key = "g" .. m.id
+                            local open = allOpen or Options.HidOpen(key)
+                            list[#list + 1] = { kind = "hidden", count = #gone, depth = 2, key = key, open = open }
+                            if open then
+                                for _, ic in ipairs(gone) do Row(ic) end
+                            end
+                        end
                         if rem and not filter then list[#list + 1] = { kind = "addrem", rec = m } end
                         if #rest > 0 then
                             -- shut until opened (per group, Store.UI().nlOpen); nil
@@ -4952,7 +5041,7 @@ local function BuildRailList()
                             local st = Store.UI().nlOpen
                             local o = st and st[m.id]
                             local shut = false
-                            if not filter and o ~= true then
+                            if not filter and not allOpen and o ~= true then
                                 local sid = ui.selType == "group" and ui.selId == m.id
                                     and ((ui.grpMode == "ico" and ui.selIconId)
                                     or (ui.grpMode == "rem" and ui.selRemId)) or nil
@@ -4976,7 +5065,7 @@ local function BuildRailList()
                     list[#list + 1] = { kind = "bar", rec = m }
                 end
             end
-            local gone, byClass, bars, free = 0, {}, {}, {}
+            local gone, byClass, bars, free = {}, {}, {}, {}
             -- the layout's own bars and free icons gather under a fold each, after its
             -- groups, unless the Settings switch lists them in place
             local flat = Store.GetSetting("railFlat") == true
@@ -4990,7 +5079,7 @@ local function BuildRailList()
             for _, m in ipairs(members) do
                 if view == "char" or only then
                     -- a one-class view keeps that class's items in place, loaded here or not
-                    if Keeps(m) then Main(m) else gone = gone + 1 end
+                    if Keeps(m) then Main(m) else gone[#gone + 1] = m end
                 elseif notLoaded or Store.IsLoaded(m) then
                     Main(m)
                 else
@@ -5007,7 +5096,7 @@ local function BuildRailList()
             local function KindFold(kind, recs, shutKey)
                 if #recs == 0 then return end
                 local st = Store.UI()[shutKey]
-                local shut = (not filter) and st ~= nil and st[layout.id] == true
+                local shut = (not filter) and (not allOpen) and st ~= nil and st[layout.id] == true
                 list[#list + 1] = { kind = kind, count = #recs, rec = layout, shut = shut }
                 if not shut then
                     for _, m in ipairs(recs) do Add(m) end
@@ -5015,12 +5104,21 @@ local function BuildRailList()
             end
             KindFold("barsub", bars, "barShut")
             KindFold("freesub", free, "freeShut")
-            if gone > 0 then list[#list + 1] = { kind = "hidden", count = gone, depth = 1 } end
+            if #gone > 0 then
+                local key = "l" .. layout.id
+                local open = allOpen or Options.HidOpen(key)
+                list[#list + 1] = { kind = "hidden", count = #gone, depth = 1, key = key, open = open }
+                if open then
+                    reveal = reveal + 1
+                    for _, m in ipairs(gone) do Add(m) end
+                    reveal = reveal - 1
+                end
+            end
             local shutSet = Store.UI().nlShut
             -- by class: a section per class, each folding on its own
             for _, tag in ipairs(ByName(byClass)) do
                 local key = layout.id .. ":" .. tag
-                local shut = shutSet ~= nil and shutSet[key] == true
+                local shut = (not allOpen) and shutSet ~= nil and shutSet[key] == true
                 list[#list + 1] = { kind = "clsub", tag = tag, count = #byClass[tag], rec = layout,
                     key = key, shut = shut }
                 if not shut then
@@ -5030,7 +5128,7 @@ local function BuildRailList()
             if #later > 0 then
                 -- the section folds per layout (a panel preference); a search
                 -- always shows its matches
-                local shut = (not filter) and shutSet ~= nil and shutSet[layout.id] == true
+                local shut = (not filter) and (not allOpen) and shutSet ~= nil and shutSet[layout.id] == true
                 list[#list + 1] = { kind = "nlsub", count = #later, rec = layout, shut = shut }
                 if not shut then
                     for _, m in ipairs(later) do Add(m) end
@@ -5041,14 +5139,14 @@ local function BuildRailList()
     -- Layouts that fail their load conditions here still list, dimmed, under their
     -- own header.
     local loadedL, notLoadedL = {}, {}
-    local goneL = 0
+    local goneL = {}
     for _, layout in ipairs(Store.Layouts()) do
         if only and not ForOnly(layout) then
-            goneL = goneL + 1
+            goneL[#goneL + 1] = layout
         elseif Store.IsLoaded(layout) then
             loadedL[#loadedL + 1] = layout
         elseif view == "char" then
-            goneL = goneL + 1
+            goneL[#goneL + 1] = layout
         else
             notLoadedL[#notLoadedL + 1] = layout
         end
@@ -5082,13 +5180,22 @@ local function BuildRailList()
         end
         if n > 0 then table.insert(list, at, { kind = "nlhdr", count = n }) end
     end
-    if goneL > 0 then list[#list + 1] = { kind = "hidden", count = goneL, depth = 0, layouts = true } end
+    if #goneL > 0 then
+        local open = allOpen or Options.HidOpen("L")
+        list[#list + 1] = { kind = "hidden", count = #goneL, depth = 0, layouts = true, key = "L", open = open }
+        if open then
+            reveal = reveal + 1
+            for _, l in ipairs(goneL) do AddLayout(l, true) end
+            reveal = reveal - 1
+        end
+    end
     if not filter then
         list[#list + 1] = { kind = "newlayout" }
     end
     return list
 end
 Options._buildRailList = BuildRailList   -- used by the offline tests
+Options.BuildRailList = BuildRailList   -- the floor width lists everything (UI\AD_RailCols.lua)
 
 local function RefreshRail()
     local list = BuildRailList()
@@ -5097,45 +5204,71 @@ local function RefreshRail()
     if Options.railView then Options.railView.Refresh() end
     -- layout id -> the layout pack whose newer version its copy lacks
     local packUpd = Options.Home and Options.Home.UpdateByLayout() or nil
-    -- inside the scrolling list, which starts under the LAYOUTS caption
+    -- the sidebar never narrower than its widest row (UI\AD_RailCols.lua); a
+    -- name longer than that width allows takes more lines
+    local RC = Options.RailCols
+    local rowW = RC and RC.Fit(packUpd)
+    -- inside the scrolling list, which starts under the column header
     local y = -6
     -- Every thumbnail mode is centered in one 22px slot so the names line up. Call
     -- after the thumb's mode is set: the centering reads its width.
-    local function Child(row, rec, indent)
+    local function Child(row, rec, item)
+        local indent = Options.RailNameX(item) - 28
         -- dimmed: not drawn here, by its load conditions or by its eye
         row._dim = (not Store.IsLoaded(rec) or Store.EditHidden(rec)) or nil
-        -- its own Never load: Off by the name, struck through
-        if Options.IsOff(rec) then
-            row._struck = true
-            row.off:Set("Off", COL.danger)
-            row.off:Show()
-        end
-        -- the eye sits just left of the kind pill (PillRight places both)
         Options.PaintEye(row.eye, rec)
         row.guide:Show()
         row.thumb:Show()
+        -- a record that does not load here shows its picture at half strength
+        row.thumb:SetAlpha(Store.IsLoaded(rec) and 1 or 0.5)
         row.thumb:ClearAllPoints()
         row.thumb:SetPoint("LEFT", indent + (22 - row.thumb:GetWidth()) / 2, 0)
         if marks then PaintClassMark(row.cmark, OneClass(rec)) end
         row.name:ClearAllPoints()
         row.name:SetPoint("LEFT", indent + 28, 0)
-        row.name:SetPoint("RIGHT", -8, 0)
-        row.name:SetText(rec.name)
+        row.name:SetText(item.label or rec.name)
     end
-    local function PillRight(row)
-        row.pill:Show()
-        row._chain, row._chainGap = { { row.pill, 5 }, { row.eye, 2 } }, 3
+    -- A record row's right side: the Off tag (its own Never load strikes the
+    -- name), the update tag, why it does not load here, the eye and, on layouts
+    -- and groups, the lock; Options.RailChain places them.
+    local function Cols(row, item, lockable)
+        local rec = item.rec
+        local off, pe, why = Options.RailPieces(item, packUpd)
+        if off then
+            row.off:Set(off, COL.danger)
+            row.off:Show()
+            row._struck = Options.IsOff(rec) or nil
+        end
+        -- a newer version of the layout pack it came from: a tag whose click
+        -- offers it (UI\AD_Home.lua)
+        if pe then
+            if not row.upd then row.upd = Options.Home.MakeRailTag(row) end
+            Options.Home.PaintRailTag(row.upd, pe)
+            row.upd:Show()
+        end
+        if why then
+            row.why:Set(why, RC.AMBER)
+            row.why:Show()
+        end
+        Options.PaintLock(row.lock, lockable and rec or nil)
+        row._cols = true
         Options.RailChain(row)
     end
     for i, item in ipairs(list) do
         local row = RailRow(i)
-        -- Air above every header but the first.
+        -- Air above every header but the first; a group's quiet NOT LOADED HERE line takes 4.
         if i > 1 and (item.kind == "layout" or item.kind == "nlhdr" or item.kind == "clhdr"
             or item.kind == "nlsub" or item.kind == "clsub" or item.kind == "gsub"
             or item.kind == "freesub" or item.kind == "barsub" or item.kind == "newlayout") then
             y = y - 5
+        elseif item.kind == "nlhere" then
+            y = y - 4
         end
         local h = (item.kind == "layout") and 26 or 24
+        -- a name longer than one line allows: a line more each, the row stays put under the mouse
+        local more = (RC and rowW) and RC.Extra(item, rowW, packUpd) or 0
+        row._tall = (more > 0) or nil
+        h = h + more
         row:SetHeight(h)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 6, y)
@@ -5150,21 +5283,23 @@ local function RefreshRail()
         row.strike:Hide()
         row.chev:Hide()
         row.guide:Hide()
-        row.pill:Hide()
+        row.why:Hide()
         row.eye:Hide()
-        row.eye._rec, row._chain = nil, nil
-        -- a pooled row forgets its lock, so hovering an icon row shows none
+        row.eye._rec, row._cols = nil, nil
+        -- a pooled row forgets its lock, so an icon row shows none
         Options.PaintLock(row.lock, nil)
         row.cmark:Hide()
-        row.badge:Hide()
         if row.upd then row.upd:Hide() end
         row.thumb:Hide()
-        row.edit:Hide()
-        row.add:Hide()
         row.name:ClearAllPoints()
         row.name:SetPoint("LEFT", 8, 0)
         row.name:SetPoint("RIGHT", -8, 0)
         row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        if row._small then
+            row.name:SetFont(AT.FONT, 12, "")
+            row._small = nil
+        end
         row:SetScript("OnClick", nil)
         -- Read by the drag-and-drop hit test.
         row._item = item
@@ -5181,61 +5316,15 @@ local function RefreshRail()
             -- A search opens a layout to its matches.
             row.chev:SetDown(item.open and true or false)
             row.name:ClearAllPoints()
-            row.name:SetPoint("LEFT", 22, 0)
+            row.name:SetPoint("LEFT", Options.RailNameX(item), 0)
             row.name:SetText(rec.name)
             local selected = ui.selType == "layout" and ui.selId == rec.id
-            -- The conditions badge says why a dimmed layout is not loaded here.
             row._dim = (item.notLoaded or Store.EditHidden(rec)) or nil
             PaintRailRow(row, selected, "layout")
-            -- Edit always shows; +, the eye and the lock while the row is under
-            -- the mouse (Options.RailHover), so the name keeps their room. The
-            -- conditions badge sits left of them only when the name leaves it
-            -- room (for an unloaded layout the row's tooltip says it otherwise).
-            row.edit:Show()
-            row.add:SetShown(row:IsMouseOver() or Options.RailAllButtons())
+            -- no Edit or + on the row: a click opens it and edits it, + Add New
+            -- heads its rows; the eye and the lock sit in their columns
             Options.PaintEye(row.eye, rec)
-            Options.PaintLock(row.lock, rec)
-            row.badge:SetText(AT.Tr(Store.BadgeText(rec)))
-            row.badge:SetTextColor(SHR[1], SHR[2], SHR[3])
-            -- Off when the layout itself never loads, else how many inside never load
-            local offN = Options.OffCount(rec)
-            if Options.IsOff(rec) then
-                row._struck = true
-                row.off:Set("Off", COL.danger)
-                row.off:Show()
-            elseif offN > 0 then
-                row.off:Set(AT.Tr("%d off"):format(offN), COL.danger)
-                row.off:Show()
-            end
-            local nw = (row.name.GetUnboundedStringWidth and row.name:GetUnboundedStringWidth()) or 0
-            local bw = (row.badge.GetUnboundedStringWidth and row.badge:GetUnboundedStringWidth()) or 0
-            -- 17: the list's and the row's insets; 46: Edit, its inset and the
-            -- badge's gap; then +, the eye and the lock, each while shown
-            local rest = 46 + (row.add:IsShown() and 23 or 0) + (row.eye:IsShown() and 24 or 0)
-                + (row.lock:IsShown() and 22 or 0) + (row.off:IsShown() and (row.off:GetWidth() + 4) or 0)
-            local want = math.min(92, bw + 2)
-            local fit = math.min(want, (rail:GetWidth() or 0) - 17 - 22 - nw - 8 - rest)
-            -- a newer version of the layout pack it came from takes the badge's
-            -- place: a "v2" tag whose click offers it (UI\AD_Home.lua)
-            local pe = packUpd and packUpd[rec.id]
-            local tag
-            if pe then
-                if not row.upd then row.upd = Options.Home.MakeRailTag(row) end
-                Options.Home.PaintRailTag(row.upd, pe)
-                row.upd:Show()
-                tag = row.upd
-            -- a word shows whole or not at all; only a list longer than the
-            -- cap is cut, at 30 or more
-            elseif bw > 0 and (fit == want or (bw + 2 > 92 and fit >= 30)) then
-                row.badge:SetWidth(fit)
-                row.badge:Show()
-                tag = row.badge
-            end
-            row._chain, row._chainGap = { { row.edit, 4 }, { row.add, 3 }, { row.eye, 4 }, { row.lock, 2 } }, 4
-            if tag then row._chain[5] = { tag, 4 } end
-            Options.RailChain(row)
-            row.edit:SetScript("OnClick", function() Options.Select("layout", rec.id) end)
-            row.add:SetScript("OnClick", function() Options.OpenAdd(rec.id) end)
+            Cols(row, item, true)
             row:SetScript("OnClick", function()
                 ExpandedSet()[rec.id] = not ExpandedSet()[rec.id] or nil
                 Options.Select("layout", rec.id)
@@ -5244,12 +5333,11 @@ local function RefreshRail()
             RailDD.Make(row)
         elseif item.kind == "nlhdr" then
             -- Everything below this divider fails its load conditions on this character.
-            row.name:SetText(AT.Tr("NOT LOADED  (%d)"):format(item.count or 0))
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
         elseif item.kind == "clhdr" then
             -- By class: the layouts below hold to this class, which is not this character's
-            row.name:SetText("|c" .. RailClassHex(item.tag) .. Options.Upper(RailClassName(item.tag))
-                .. "  (" .. (item.count or 0) .. ")|r")
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
         elseif item.kind == "clsub" then
             -- By class, inside a layout: one class's items, folding like NOT LOADED
@@ -5261,8 +5349,7 @@ local function RefreshRail()
             row.name:ClearAllPoints()
             row.name:SetPoint("LEFT", 36, 0)
             row.name:SetPoint("RIGHT", -8, 0)
-            row.name:SetText("|c" .. RailClassHex(item.tag) .. Options.Upper(RailClassName(item.tag))
-                .. "  (" .. (item.count or 0) .. ")|r")
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
             local key = item.key
             row:SetScript("OnClick", function()
@@ -5283,7 +5370,7 @@ local function RefreshRail()
             row.name:ClearAllPoints()
             row.name:SetPoint("LEFT", 52, 0)
             row.name:SetPoint("RIGHT", -8, 0)
-            row.name:SetText(AT.Tr(item.others and "OTHER CLASSES  (%d)" or "NOT LOADED  (%d)"):format(item.count or 0))
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
             local gid = item.rec.id
             row:SetScript("OnClick", function()
@@ -5296,20 +5383,26 @@ local function RefreshRail()
             -- where a View left rows out, how many
             local depth = item.depth or 0
             if depth > 0 then row.guide:Show() end
-            row.name:ClearAllPoints()
-            row.name:SetPoint("LEFT", (depth == 2 and 36) or (depth == 1 and 20) or 8, 0)
-            row.name:SetPoint("RIGHT", -8, 0)
-            local here = (RailView() == "char")
-            local key
-            if not item.layouts then
-                key = here and "+%d not loaded here" or "+%d for other classes"
-            elseif item.count == 1 then
-                key = here and "+%d layout not loaded here" or "+%d layout for other classes"
-            else
-                key = here and "+%d layouts not loaded here" or "+%d layouts for other classes"
+            local x = (depth == 2 and 36) or (depth == 1 and 20) or 8
+            -- a click opens it to what the View leaves out, listed as usual
+            if item.key then
+                row.chev:Show()
+                row.chev:ClearAllPoints()
+                row.chev:SetPoint("LEFT", x, 0)
+                row.chev:SetDown(item.open == true)
+                x = x + 16
+                local hk = item.key
+                row:SetScript("OnClick", function()
+                    local u = Store.UI()
+                    u.hidOpen = u.hidOpen or {}
+                    u.hidOpen[hk] = (not item.open) or nil
+                    RefreshAll()
+                end)
             end
-            -- a guest's own heading in a group (a Smart Gear Group's "Not in a list")
-            row.name:SetText(item.text and AT.Tr(item.text) or AT.Tr(key):format(item.count or 0))
+            row.name:ClearAllPoints()
+            row.name:SetPoint("LEFT", x, 0)
+            row.name:SetPoint("RIGHT", -8, 0)
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
         elseif item.kind == "nlsub" then
             -- the same divider inside a layout, at the children's indent; a
@@ -5322,7 +5415,7 @@ local function RefreshRail()
             row.name:ClearAllPoints()
             row.name:SetPoint("LEFT", 36, 0)
             row.name:SetPoint("RIGHT", -8, 0)
-            row.name:SetText(AT.Tr("NOT LOADED  (%d)"):format(item.count or 0))
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
             local lid = item.rec.id
             row:SetScript("OnClick", function()
@@ -5343,7 +5436,7 @@ local function RefreshRail()
             row.name:ClearAllPoints()
             row.name:SetPoint("LEFT", 36, 0)
             row.name:SetPoint("RIGHT", -8, 0)
-            row.name:SetText((bars and AT.Tr("BARS  (%d)") or AT.Tr("FREE ICONS  (%d)")):format(item.count or 0))
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "label")
             local lid, key = item.rec.id, bars and "barShut" or "freeShut"
             row:SetScript("OnClick", function()
@@ -5352,15 +5445,23 @@ local function RefreshRail()
                 u[key][lid] = (not item.shut) or nil
                 RefreshAll()
             end)
+        elseif item.kind == "nlhere" then
+            -- Everything: a group's members that do not load here follow this
+            -- line, each saying why on its right; it takes no click
+            local text, x, size = Options.RailLabel(item)
+            row.guide:Show()
+            row.name:ClearAllPoints()
+            row.name:SetPoint("LEFT", x, 0)
+            row.name:SetPoint("RIGHT", -8, 0)
+            row.name:SetFont(AT.FONT, size, "")
+            row._small = true
+            row.name:SetText(text)
+            PaintRailRow(row, false, "label")
         elseif item.kind == "group" then
             local rec = item.rec
             row.thumb:SetGroup(Options.GROUP_COLORS[rec.groupKind] or YELLOW)
-            Child(row, rec, 20)
-            GroupPill(row.pill, rec.groupKind)
-            Options.PaintLock(row.lock, rec)
-            PillRight(row)
-            row._chain[3] = { row.lock, 2 }
-            Options.RailChain(row)
+            Child(row, rec, item)
+            Cols(row, item, true)
             -- an open group with one of its icons (or reminders) in the editor
             -- lights that row instead
             local si = (ui.grpMode == "ico" and ui.selIconId and Store.Get(ui.selIconId))
@@ -5385,10 +5486,8 @@ local function RefreshRail()
         elseif item.kind == "groupicon" then
             local rec, g = item.rec, item.group
             row.thumb:SetIcon(Factory.GetTexture(rec))
-            Child(row, rec, item.indent or 36)
-            if item.label then row.name:SetText(item.label) end
-            row.pill:Set(Options.IconPillText(rec.kind, rec))
-            PillRight(row)
+            Child(row, rec, item)
+            Cols(row, item, false)
             PaintRailRow(row, ui.selType == "group" and ui.selId == g.id and ui.grpMode == "ico"
                 and ui.selIconId == rec.id, "child")
             row:SetScript("OnClick", function() Options.SelectIconHome(rec) end)
@@ -5398,10 +5497,9 @@ local function RefreshRail()
             -- and no drag (a reminder never leaves its group)
             local rec, g = item.rec, item.group
             row.thumb:SetIcon(Factory.GetTexture(rec))
-            Child(row, rec, 36)
+            Child(row, rec, item)
             Options.PaintEye(row.eye, nil)
-            row.pill:Set("Reminder", Options.GROUP_COLORS.reminder)
-            PillRight(row)
+            Cols(row, item, false)
             PaintRailRow(row, ui.selType == "group" and ui.selId == g.id and ui.grpMode == "rem"
                 and ui.selRemId == rec.id, "child")
             row:SetScript("OnClick", function() Options.SelectIconHome(rec) end)
@@ -5410,25 +5508,23 @@ local function RefreshRail()
             row.name:ClearAllPoints()
             row.name:SetPoint("LEFT", 36, 0)
             row.name:SetPoint("RIGHT", -8, 0)
-            row.name:SetText(AT.Tr("+ Add Reminder"))
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "add")
             local g = item.rec
             row:SetScript("OnClick", function() Options.OpenAdd(g.layoutId, g.id) end)
         elseif item.kind == "bar" or item.kind == "groupbar" then
             local rec = item.rec
             row.thumb:SetBar(rec, 22, BarTexture(rec))
-            Child(row, rec, item.kind == "groupbar" and 36 or 20)
-            BarPill(row.pill, rec.barKind, rec.barMode)
-            PillRight(row)
+            Child(row, rec, item)
+            Cols(row, item, false)
             PaintRailRow(row, ui.selType == "bar" and ui.selId == rec.id, "child")
             row:SetScript("OnClick", function() Options.Select("bar", rec.id) end)
             RailDD.Make(row)
         elseif item.kind == "freeicon" then
             local rec = item.rec
             row.thumb:SetIcon(Factory.GetTexture(rec))
-            Child(row, rec, 20)
-            row.pill:Set(Options.IconPillText(rec.kind, rec))
-            PillRight(row)
+            Child(row, rec, item)
+            Cols(row, item, false)
             local selected = ui.selType == "free" and ui.selId == item.layout.id
                 and ui.selIconId == rec.id
             PaintRailRow(row, selected, "child")
@@ -5442,14 +5538,13 @@ local function RefreshRail()
             row.name:ClearAllPoints()
             row.name:SetPoint("LEFT", 20, 0)
             row.name:SetPoint("RIGHT", -8, 0)
-            -- Short on purpose: a layout name would push this narrow row into an ellipsis.
-            row.name:SetText(AT.Tr("+ Add New"))
+            row.name:SetText((Options.RailLabel(item)))
             PaintRailRow(row, false, "add")
             local rec = item.rec
             row:SetScript("OnClick", function() Options.OpenAdd(rec.id) end)
         elseif item.kind == "newlayout" then
             row.name:SetJustifyH("CENTER")
-            row.name:SetText(AT.Tr("+ New Layout"))
+            row.name:SetText((Options.RailLabel(item)))
             -- lit while its chooser shows
             PaintRailRow(row, ui.selType == "newlayout", "addbtn")
             row:SetScript("OnClick", function() Options.Select("newlayout") end)
@@ -10058,7 +10153,7 @@ local function BuildIconEditor(parent)
     local NOT_AURA = { spell = true, item = true, trinket = true, timer = true, totem = true, ammo = true,
         enchant = true }
 
-    -- A Custom Icon's Tracking: four sub-tabs (UI\AD_CustomOptions.lua)
+    -- A Custom Icon's Tracking: five sub-tabs (UI\AD_CustomOptions.lua)
     if Options.CustomIconRows then
         local function IsCustom(r) return r.type == "icon" and r.kind == "timer" end
         Options.BuildYield()
@@ -10067,6 +10162,7 @@ local function BuildIconEditor(parent)
             timer = Pane("Tracking", "Timer and active", IsCustom),
             icon = Pane("Tracking", "Icon", IsCustom),
             onIcon = Pane("Tracking", "On the icon", IsCustom),
+            deck = Pane("Tracking", "Deck", IsCustom),
         }, win)
     end
 
@@ -10956,20 +11052,40 @@ function Options.FlowStrip(strip, list, add)
     local cell, step, pad = Options.STRIP_CELL, Options.STRIP_STEP, Options.STRIP_PAD
     -- a guest kind's tags under the squares: wider steps and room under each line
     local stepX, tagH = strip._adStep or step, strip._adTagH or 0
-    local n = #list + ((add and add:IsShown()) and 1 or 0)
     local w = strip:GetWidth() or 0
-    local per = math.max(n, 1)
-    if w > 0 then per = math.max(1, math.floor((w - 16 + stepX - cell) / stepX)) end
+    -- a square fits a line while its right edge stays 16 short of the strip's
+    local right = w > 0 and (w - 16) or math.huge
     -- room for captions over the squares (a guest kind's strip marks)
     local top = pad + (strip._adCapH or 0)
     local offX = math.floor((stepX - step) / 2)
-    local function Put(f, k)
-        f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", 8 + offX + (k % per) * stepX, -top - math.floor(k / per) * (step + tagH))
+    local items = {}
+    for _, b in ipairs(list) do items[#items + 1] = b end
+    if add and add:IsShown() then items[#items + 1] = add end
+    -- a stack's count tab (UI\AD_StackPage.lua) has its own width and a gap
+    -- before it, and keeps its squares on its line
+    local function Span(i)
+        local last = math.min(#items, i + (items[i]._adKeep or 1) - 1)
+        local s = 0
+        for j = i, last do
+            local f = items[j]
+            if j > i then s = s + (f._adFlowPre or 0) end
+            s = s + (j < last and (f._adFlowW or stepX) or (f._adFlowDrawW or cell))
+        end
+        return s
     end
-    for i, b in ipairs(list) do Put(b, i - 1) end
-    if add then Put(add, #list) end
-    local rows = math.max(1, math.ceil(n / per))
+    local x, row = 0, 0
+    for i, f in ipairs(items) do
+        local pre = x > 0 and (f._adFlowPre or 0) or 0
+        if x > 0 and x + pre + Span(i) > right then x, row, pre = 0, row + 1, 0 end
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", 8 + offX + x + pre, -top - row * (step + tagH))
+        x = x + pre + (f._adFlowW or stepX)
+    end
+    if add and not add:IsShown() then
+        add:ClearAllPoints()
+        add:SetPoint("TOPLEFT", 8 + offX + x, -top - row * (step + tagH))
+    end
+    local rows = row + 1
     strip:SetHeight(top + pad + rows * (cell + tagH) + (rows - 1) * (step - cell))
     strip._adFlow = { list = list, add = add }
     return rows
@@ -11001,12 +11117,17 @@ local function RefreshGroupStrip()
     groupStrip._adCapH = nil
     groupStrip._adStep = marks and marks.step or nil
     groupStrip._adTagH = marks and marks.tagH or nil
+    if SPg then SPg.BeginStrip(groupStrip) end
     for i, rec in ipairs(icons) do
         local b = stripPool[i]
         if not b then
             b = IconButton(groupStrip, 32)
             stripPool[i] = b
         end
+        b._adFlowW = nil
+        local pile = piles and piles[rec.id]
+        -- a stack: its count tab before its top square, all its squares in one frame
+        if pile and piles.head[rec.id] then shown[#shown + 1] = SPg.Tab(groupStrip, pile) end
         local mk = marks and marks[rec.id]
         if mk and mk.gap then
             if not groupStrip.gap then
@@ -11034,12 +11155,12 @@ local function RefreshGroupStrip()
         shown[#shown + 1] = b
         b:SetMark(mk and mk.badge, mk and mk.dim, mk and mk.tag, mk and mk.tagKey)
         b.tex:SetTexture(Factory.GetTexture(rec))
-        local pile = piles and piles[rec.id]
-        if SPg then SPg.Mark(b, pile) end
-        b:SetSelected(ui.grpMode == "ico" and (ui.selIconId == rec.id or (pile ~= nil and SPg.Holding(pile, ui.selIconId))))
+        if pile then SPg.Hold(groupStrip, b) end
+        -- in a stack, lit while that icon's own editor is open, not the stack page
+        b:SetSelected(ui.grpMode == "ico" and ui.selIconId == rec.id and not (pile and ui.stackSel == rec.id))
         b:SetScript("OnClick", function(self)
             if pile then
-                SPg.Open(pile)
+                SPg.Edit(rec.id)
                 return
             end
             -- a guest kind's square may open something else (a Smart Gear slot's folder, a menu)
@@ -11055,8 +11176,9 @@ local function RefreshGroupStrip()
     end
     for i = #icons + 1, #stripPool do
         stripPool[i]:Hide()
-        if SPg then SPg.Mark(stripPool[i], nil) end
+        stripPool[i]._adFlowW = nil
     end
+    if SPg then SPg.EndStrip(groupStrip) end
     -- a group showing every aura on a unit takes no icons; its strip holds
     -- the debuff type picks instead (UI\AD_UnitAuraOptions.lua)
     groupStrip.add:SetShown(not Store.ShowsAll(group) and group.groupKind ~= "trinket")
@@ -11096,6 +11218,11 @@ local function RefreshGroupPane()
     groupHeader.fillBtn:SetShown(Store.GroupTakes(group, "spell") == true)
     Options.FitHeader(groupHeader)
     if rem then
+        -- the reminder strip shares this one: no stack frames left on it
+        if Options.StackPage then
+            Options.StackPage.BeginStrip(groupStrip)
+            Options.StackPage.EndStrip(groupStrip)
+        end
         Options.RefreshReminderPane(group)
         return
     end
@@ -11415,6 +11542,44 @@ local function BuildGroupPane()
     local gridVis = GrpSec("Grid")
     Options.BuildYield()
     AT.Section(pg, "Grid", { visibleFn = gridVis })
+    -- An Icon Group turns into an Aura Group or back. Icons an Aura Group cannot hold
+    -- ask first, then move to a new Icon Group beside it (Store.SetGroupKind).
+    Options.BuildYield()
+    AT.RowDropdown(pg, win, "Group type",
+        function()
+            local g = SelGroup()
+            return g and g.groupKind or "cooldown"
+        end,
+        function(v)
+            local g = SelGroup()
+            if not g or g.groupKind == v then return end
+            local out = (v == "aura") and #Store.NotAuraIcons(g) or 0
+            if out == 0 then
+                Store.SetGroupKind(g.id, v)
+                RefreshAll()
+                return
+            end
+            StaticPopupDialogs["ARCUIV2_GROUP_TYPE"] = StaticPopupDialogs["ARCUIV2_GROUP_TYPE"] or {
+                button1 = AT.Tr("Make it an Aura Group"), button2 = CANCEL, timeout = 0, whileDead = true,
+                hideOnEscape = true, preferredIndex = 3,
+            }
+            local d = StaticPopupDialogs["ARCUIV2_GROUP_TYPE"]
+            d.text = AT.Tr("Make %s an Aura Group?\n\n%d icons that are not buffs or debuffs move to a new Icon Group, %s.")
+                :format(tostring(g.name), out, Store.CutText(tostring(g.name) .. " 2", 60))
+            local gid = g.id
+            d.OnAccept = function()
+                Store.SetGroupKind(gid, "aura")
+                RefreshAll()
+            end
+            StaticPopup_Show("ARCUIV2_GROUP_TYPE")
+        end,
+        function()
+            return { { value = "cooldown", text = AT.Tr("Icon Group") }, { value = "aura", text = AT.Tr("Aura Group") } }
+        end,
+        function()
+            local g = SelGroup()
+            return gridVis() and g ~= nil and (g.groupKind == "cooldown" or g.groupKind == "aura")
+        end)
     -- a group showing every aura on a unit: its own Rows, beside Columns
     Options.BuildYield()
     SectionRows(pg, "iconGroup", "unitAuras", SelGroup, gridVis, { "rows" })
@@ -13745,12 +13910,14 @@ local function BuildBarPane()
         return tickVis() and r ~= nil and r.barKind == "resource"
     end)
     BarSub(tickVis, "Spell costs", "ticks", {
-        "tickSpellIcons", "tickIconSize", "tickIconSide", "tickIconDim",
+        "tickSpellIcons", "tickIconSize", "tickIconSide", "tickIconX", "tickIconY", "tickIconDim",
     })
     -- a potion's or rune's mark, while one is in the bags and ready (Bars\AD_ItemTicks.lua)
     BarSub(tickVis, "Item marks", "ticks", {
-        "itemMarkItems", "itemMarkAmount", "itemMarkIcon", "itemMarkItems2", "itemMarkAmount2", "itemMarkIcon2",
-        "itemMarkItems3", "itemMarkAmount3", "itemMarkIcon3", "itemMarkItems4", "itemMarkAmount4", "itemMarkIcon4",
+        "itemMarkItems", "itemMarkAmount", "itemMarkIcon", "itemMarkAlways",
+        "itemMarkItems2", "itemMarkAmount2", "itemMarkIcon2", "itemMarkAlways2",
+        "itemMarkItems3", "itemMarkAmount3", "itemMarkIcon3", "itemMarkAlways3",
+        "itemMarkItems4", "itemMarkAmount4", "itemMarkIcon4", "itemMarkAlways4",
         "itemMarkCount",
     }, function(r)
         return r ~= nil and r.barKind == "resource" and Store.Resolve(r, "ticks", "ticksShow") == true
@@ -15698,14 +15865,6 @@ local function BuildSettingsPane()
             RefreshAll()
         end,
         nil, "Opens every More options fold in the editors, so the fine-tuning rows show without a click. Off: they wait behind their fold.")
-    Options.BuildYield()
-    AT.RowToggle(pg, "Always show sidebar buttons",
-        function() return Options.RailAllButtons() end,
-        function(v)
-            Store.SetSetting("railAllButtons", v and true or nil)
-            RefreshAll()
-        end,
-        nil, "Keeps + and the eye on every sidebar row. Off: they show when the row is under the mouse, so names get more room.")
     Options.BuildYield()
     AT.RowToggle(pg, "Fold bars and free icons",
         function() return Store.GetSetting("railFlat") ~= true end,
@@ -21102,11 +21261,14 @@ Options.BuildYield()
     viewWord:SetText(AT.Tr("View"))
     Options.railView = viewDD
 
-    -- The layouts tree scrolls from under the caption down to the ADDON foot's
-    -- hairline (the foot is 130 tall, more with pins); RefreshRail fills it,
-    -- Options.RailFit sizes it.
+    -- the eye and lock columns' header, under the caption (UI\AD_RailCols.lua)
+    if Options.RailCols then Options.railHead = Options.RailCols.MakeHead(rail) end
+
+    -- The layouts tree scrolls from under the column header down to the ADDON
+    -- foot's hairline (the foot is 130 tall, more with pins); RefreshRail fills
+    -- it, Options.RailFit sizes it.
     local railHost, railList = AT.MakeScroll(rail)
-    railHost:SetPoint("TOPLEFT", 0, -124)
+    railHost:SetPoint("TOPLEFT", 0, -143)
     railHost:SetPoint("BOTTOMRIGHT", -6, 131)
     railHost:HookScript("OnSizeChanged", function(_, w)
         if w and w > 0 then railList:SetWidth(w - AT.ScrollExtra()) end
@@ -21122,16 +21284,23 @@ Options.BuildYield()
     -- a hairline and a three-dot grip.
     local railGrip
     railGrip = AT.MakeSplitter(win, "x", {
-        onStart = function() railGrip._w0 = rail:GetWidth() or RAIL_W end,
+        onStart = function()
+            railGrip._w0 = rail:GetWidth() or RAIL_W
+            -- never narrower than the widest row the View can list (UI\AD_RailCols.lua)
+            railGrip._floor = Options.RailCols and Options.RailCols.Floor() or 200
+            -- a refresh mid-drag keeps the width the drag set
+            Options.railDragging = true
+        end,
         onDrag = function(d)
             local w = math.floor((railGrip._w0 or RAIL_W) + d + 0.5)
-            w = math.max(200, math.min(w, math.floor((win:GetWidth() or 1020) * 0.5)))
+            w = math.max(railGrip._floor or 200, math.min(w, math.floor((win:GetWidth() or 1020) * 0.5)))
             if w ~= railGrip._w then
                 railGrip._w = w
                 rail:SetWidth(w)
             end
         end,
         onStop = function()
+            Options.railDragging = nil
             if railGrip._w then Store.SetSetting("railW", railGrip._w) end
             RefreshAll()
         end,
@@ -21237,7 +21406,7 @@ Options.BuildYield()
     -- the Layouts / Modules switch, the module list and the pins
     if Options.Modules and Options.Modules.Nav then
         Options.Modules.Nav.Build({ rail = rail, foot = foot, home = home, cat = cat,
-            viewDD = viewDD, viewWord = viewWord, railHost = railHost,
+            viewDD = viewDD, viewWord = viewWord, railHost = railHost, colHead = Options.railHead,
             paint = PaintRailRow, chrome = RailChrome })
     end
 

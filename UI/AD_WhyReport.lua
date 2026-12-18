@@ -136,6 +136,63 @@ function WR.QueueLines(q, out)
         #wait > 0 and (" (" .. table.concat(shown, ", ") .. ")") or "", q.held or 0)
 end
 
+-- A resource bar's item marks (Bars\AD_ItemTicks.lua): the bar's state they
+-- need, then per mark what each item read and whether the mark is up.
+function WR.ItemMarkLines(rec, out)
+    local Bars, S = NS.Bars, NS.Schema
+    local IT = Bars and Bars.ItemTicks
+    if not (IT and rec.barKind == "resource") then return end
+    local n = math.min(tonumber(Store.Resolve(rec, "ticks", "itemMarkCount")) or 0, S and S.ITEM_MARK_SLOTS or 4)
+    if n <= 0 then return end
+    local e = Bars.EntryOf and Bars.EntryOf(rec.id)
+    local max = e and Bars.PlainMax and Bars.PlainMax(e)
+    local icons = 0
+    for _, ci in ipairs(e and e.costIcons or {}) do
+        if ci.f and ci.f:IsShown() then icons = icons + 1 end
+    end
+    out[#out + 1] = ("Item marks: %d, Ticks on %s, bar made %s, its max %s, pips %s, ring %s, events on %s"):format(n,
+        YN(Store.Resolve(rec, "ticks", "ticksShow") == true), YN(e ~= nil), P(max), YN(e and e.pipsOn),
+        YN(Bars.RingOn and Bars.RingOn(rec)), YN(IT.armed))
+    out[#out + 1] = ('  on the bar now: %s ticks, %d item icons; marks up at the last pass "%s"'):format(
+        P(e and e.tickCount or 0), icons, tostring(e and e.itemSig or ""))
+    local now = GetTime()
+    for k = 1, n do
+        local suf = (k == 1) and "" or tostring(k)
+        local items = IT.ParseItems(Store.Resolve(rec, "ticks", "itemMarkItems" .. suf))
+        local amount = tonumber(Store.Resolve(rec, "ticks", "itemMarkAmount" .. suf)) or 0
+        local icon = Store.Resolve(rec, "ticks", "itemMarkIcon" .. suf) == true
+        local always = Store.Resolve(rec, "ticks", "itemMarkAlways" .. suf) == true
+        local head = ("  Mark %d: items %s, gain %s, icon %s, always show %s"):format(k,
+            #items > 0 and table.concat(items, ",") or "none", P(amount), icon and "on" or "off", always and "on" or "off")
+        if #items == 0 or amount <= 0 then
+            out[#out + 1] = head .. "; not drawn (needs an item and a gain)"
+        else
+            local ok, soon, id = IT.MarkReady({ items = items, amount = amount }, now)
+            local fits = type(max) == "number" and amount < max
+            local line = head .. ("; ready %s%s, fits under the max %s"):format(YN(ok),
+                ok and (" (item " .. tostring(id) .. ")") or (soon and (", back in %.1f s"):format(soon - now) or ""),
+                YN(fits))
+            -- Always show draws a mark that is not ready: its tick, and its icon grey
+            if always and not ok and fits then
+                line = line .. (icon and ("; not ready, shown grey (item %s)"):format(tostring(IT.ShownItem({ items = items })))
+                    or "; not ready, tick shown")
+            end
+            out[#out + 1] = line
+            for _, iid in ipairs(items) do
+                local c = C_Item and C_Item.GetItemCount and C_Item.GetItemCount(iid, false, true)
+                local s, d, en
+                if C_Container and C_Container.GetItemCooldown then
+                    s, d, en = C_Container.GetItemCooldown(iid)
+                elseif GetItemCooldown then
+                    s, d, en = GetItemCooldown(iid)
+                end
+                out[#out + 1] = ("    item %d: in bags %s, cooldown start %s, duration %s, enable %s"):format(iid,
+                    P(c), P(s), P(d), P(en))
+            end
+        end
+    end
+end
+
 -- One record's lines.
 function WR.Lines(rec)
     local E, C = NS.LayoutEngine, NS.Conditions
@@ -172,8 +229,16 @@ function WR.Lines(rec)
         end
     elseif rec.type == "bar" then
         out[#out + 1] = FrameLine("Bar frame", E and E.GetBarFrame and E.GetBarFrame(rec.id))
+        WR.ItemMarkLines(rec, out)
     elseif rec.type == "layout" then
         out[#out + 1] = FrameLine("Layout frame", E and E.GetLayoutFrame and E.GetLayoutFrame(rec.id))
+    end
+    -- an Arc Proc's own findings (its signals), on the icon and the deck bar alike
+    local SP, d = NS.Special, rec.driver
+    local def = (rec.kind == "special" or rec.barKind == "special") and SP and type(d) == "table"
+        and SP.Get(d.tracker or d.special)
+    if def and def.Diag then
+        for _, s in ipairs(def.Diag()) do out[#out + 1] = s end
     end
     return out
 end

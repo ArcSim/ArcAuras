@@ -3084,6 +3084,8 @@ function Factory.ApplyStyle(f, rec)
     if NS.DriverAssist then NS.DriverAssist.Sync(f, rec) end
     -- a special icon's texts are its templates expanded, so it paints again
     if rec.kind == "special" and NS.SpecialIcon then NS.SpecialIcon.Restyle(f, rec) end
+    -- so are a Custom Icon's in deck mode
+    if rec.kind == "timer" and NS.DriverCustom and NS.DriverCustom.Restyle then NS.DriverCustom.Restyle(f, rec) end
 end
 
 -- Show only when little time is left (DriverAura): the share of the aura's

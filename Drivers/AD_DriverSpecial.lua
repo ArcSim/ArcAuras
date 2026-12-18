@@ -1,9 +1,64 @@
 -- AD_DriverSpecial: the Arc Procs engine (internally "Special"), ProcTracker's trackers as one Arc Auras driver: the registry, the shared event surface, the resets, the reload persistence, the deck bars' proc marks and the attach front door.
--- Tracker files register at load (SP.Register); a record attaches through SP.Attach with a sink that receives every Read() on change; nothing here draws.
+-- Tracker files register at load (SP.Register); a record attaches through SP.Attach with a sink that receives every Read() on change; nothing here draws. The deck chance maths at the top load in both games (NS.DeckMath), for Custom Icons' deck mode too.
 -- Every value a tracker compares stays plain in combat: your own casts, SPELL_UPDATE_COOLDOWN spell IDs, by-spell-ID aura presence and hook firings; a secret payload is dropped before any compare.
 local ADDON, NS = ...
 local C_Timer = NS.Perf and NS.Perf.Timers("DriverSpecial") or C_Timer   -- /arcperf times what they run
 local CreateFrame = NS.Perf and NS.Perf.Frames("DriverSpecial") or function(...) return CreateFrame(...) end   -- /arcperf counts each file's frames and its sweep skips those on the game's aura buttons
+
+-- Deck chance maths, both games: the Arc Procs below and Custom Icons' deck mode
+-- read the same functions (NS.DeckMath).
+local DM = {}
+NS.DeckMath = DM
+
+-- The odds that k cards drawn from n holding p procs hold none of them, in
+-- the p-term form (a handful of factors, exact in floating point).
+local function MissChance(n, p, k)
+    if p <= 0 then return 1 end
+    if k <= 0 then return 1 end
+    if n - k < p then return 0 end
+    local miss = 1
+    for j = 0, p - 1 do
+        miss = miss * (n - k - j) / (n - j)
+    end
+    return miss
+end
+DM.MissChance = MissChance
+
+-- A spend that runs off the end of a deck keeps drawing into the next,
+-- freshly stocked one. Returns a percentage.
+function DM.DeckChance(size, maxProcs, pos, procsHit, spend)
+    size = size or 1
+    maxProcs = maxProcs or 0
+    local K = tonumber(spend) or 0
+    if K < 1 then K = 1 end
+    local N = size - (pos % size)
+    local P = maxProcs - (procsHit or 0)
+    if P < 0 then P = 0 end
+    if K < N then
+        return (1 - MissChance(N, P, K)) * 100
+    end
+    local miss = (P > 0) and 0 or 1
+    local over = K - N
+    if over > 0 then
+        miss = miss * MissChance(size, maxProcs, over)
+    end
+    return (1 - miss) * 100
+end
+
+-- A decimal matters at the low end: a full Doom Winds deck sits at 4.9%.
+function DM.FormatChance(pct, decimals)
+    if pct >= 99.95 then return "100%" end
+    if decimals ~= false and pct < 10 then return string.format("%.1f%%", pct) end
+    return string.format("%.0f%%", pct)
+end
+
+-- the default colour for "N procs left": green full, red spent, gold between
+function DM.ProcCountTint(left, maxProcs)
+    if left <= 0 then return 1, 0, 0 end
+    if left >= (maxProcs or 1) then return 0, 1, 0 end
+    return 1, 0.82, 0
+end
+
 if NS.IsForever == true then return end
 
 local SP = {}
@@ -70,56 +125,12 @@ function SP.SpecID()
     return Store and Store.CurSpecID and Store.CurSpecID() or nil
 end
 
--- Deck chance maths
+-- Deck chance maths: the shared home above (NS.DeckMath), under the hub's names
 
--- The odds that k cards drawn from n holding p procs hold none of them, in
--- the p-term form (a handful of factors, exact in floating point).
-local function MissChance(n, p, k)
-    if p <= 0 then return 1 end
-    if k <= 0 then return 1 end
-    if n - k < p then return 0 end
-    local miss = 1
-    for j = 0, p - 1 do
-        miss = miss * (n - k - j) / (n - j)
-    end
-    return miss
-end
-SP.MissChance = MissChance
-
--- A spend that runs off the end of a deck keeps drawing into the next,
--- freshly stocked one. Returns a percentage.
-function SP.DeckChance(size, maxProcs, pos, procsHit, spend)
-    size = size or 1
-    maxProcs = maxProcs or 0
-    local K = tonumber(spend) or 0
-    if K < 1 then K = 1 end
-    local N = size - (pos % size)
-    local P = maxProcs - (procsHit or 0)
-    if P < 0 then P = 0 end
-    if K < N then
-        return (1 - MissChance(N, P, K)) * 100
-    end
-    local miss = (P > 0) and 0 or 1
-    local over = K - N
-    if over > 0 then
-        miss = miss * MissChance(size, maxProcs, over)
-    end
-    return (1 - miss) * 100
-end
-
--- A decimal matters at the low end: a full Doom Winds deck sits at 4.9%.
-function SP.FormatChance(pct, decimals)
-    if pct >= 99.95 then return "100%" end
-    if decimals ~= false and pct < 10 then return string.format("%.1f%%", pct) end
-    return string.format("%.0f%%", pct)
-end
-
--- the default colour for "N procs left": green full, red spent, gold between
-function SP.ProcCountTint(left, maxProcs)
-    if left <= 0 then return 1, 0, 0 end
-    if left >= (maxProcs or 1) then return 0, 1, 0 end
-    return 1, 0.82, 0
-end
+SP.MissChance = DM.MissChance
+SP.DeckChance = DM.DeckChance
+SP.FormatChance = DM.FormatChance
+SP.ProcCountTint = DM.ProcCountTint
 
 -- The event surface: one frame, ordered listeners per event
 
@@ -596,6 +607,10 @@ function SP.Diag()
         if r.viol then line = line .. ", violations " .. tostring(r.viol) end
         if r.active ~= nil then line = line .. (r.active and ", cooling down" or ", ready") end
         out[#out + 1] = line
+        -- a tracker's own findings, only once it has run
+        if def.Diag and SP.started[id] then
+            for _, s in ipairs(def.Diag()) do out[#out + 1] = s end
+        end
     end
     out[#out + 1] = "Safe Mythic+ Reset " .. (SP.SafeMPlusReset() and "on" or "off")
         .. (SP.lastReset and (", last reset: " .. SP.lastReset) or "")

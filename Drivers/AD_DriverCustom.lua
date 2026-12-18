@@ -4,6 +4,7 @@
 local ADDON, NS = ...
 local C_Timer = NS.Perf and NS.Perf.Timers("DriverCustom") or C_Timer   -- /arcperf times what they run
 local CreateFrame = NS.Perf and NS.Perf.Frames("DriverCustom") or function(...) return CreateFrame(...) end   -- /arcperf counts each file's frames and its sweep skips those on the game's aura buttons
+local hooksecurefunc = NS.Perf and NS.Perf.Hooks("DriverCustom") or hooksecurefunc   -- /arcperf times what they run
 local Store = NS.Store
 local Events = NS.Events
 local Schema = NS.Schema
@@ -118,6 +119,11 @@ function CU.Active(st)
     local running = CU.Running(st)
     if w == "always" then return true end
     if w == "stacks" then return st.stacks > 0 end
+    -- spent, as an Arc Proc icon is once its deck's procs are used
+    if w == "deck" then
+        local rd = CU.DeckRead(st)
+        return rd == nil or rd.procsLeft > 0
+    end
     if w == "either" then return running or st.stacks > 0 end
     return running
 end
@@ -132,12 +138,13 @@ function CU.ShownCount(st)
 end
 
 function CU.Save(st)
-    if not CU.Running(st) and st.stacks == 0 then
+    local k = CU.DeckSaved(st)
+    if not CU.Running(st) and st.stacks == 0 and not k then
         Store.SetRuntime(st.id, nil)
         return
     end
     local now, wall = GetTime(), Clock()
-    local s = { s = st.stacks, w = wall }
+    local s = { s = st.stacks, w = wall, k = k }
     if CU.Running(st) then
         s.d = st.dur
         s.g = st.endAt
@@ -157,6 +164,8 @@ end
 function CU.Restore(st)
     local s = Store.Runtime(st.id)
     if type(s) ~= "table" then return end
+    -- a deck has no age: a /reload keeps it, a fresh login or a reset deals a new one
+    CU.TakeDeck(st, s.k)
     local wall = Clock()
     local ahead = type(s.e) == "number" and s.e > wall
     if type(s.x) == "table" then
@@ -166,6 +175,7 @@ function CU.Restore(st)
     end
     if type(s.w) ~= "number" or (wall - s.w > CU.RUNTIME_MAX_AGE and not ahead) then
         Store.SetRuntime(st.id, nil)
+        if st.deck then CU.Save(st) end
         return
     end
     st.stacks = math.max(0, math.floor(tonumber(s.s) or 0))
@@ -382,6 +392,184 @@ function CU.StacksRanOut(st)
     CU.ScheduleStacks(st)
 end
 
+-- Deck mode: a Custom Icon's rules draw a card and count a proc against a
+-- deck of driver.deckSize cards holding driver.deckProcs procs, the way the
+-- game deals some procs. The chance is the Arc Procs' maths (NS.DeckMath).
+-- st.deck = { n = cards drawn this deck, p = procs this deck, d = deck number,
+-- v = decks that came out of step }. A full deck closes at the next draw, so a
+-- proc in its last card's frame still counts in it.
+
+function CU.DeckOn(rec)
+    local d = rec and rec.type == "icon" and rec.driver
+    if type(d) ~= "table" then return false end
+    return d.deck == true and (tonumber(d.deckSize) or 0) >= 1
+end
+
+function CU.DeckSize(rec)
+    return math.floor(tonumber(rec.driver.deckSize) or 1)
+end
+
+-- procs per deck: one unless set, never more than its cards
+function CU.DeckMax(rec)
+    local p = math.floor(tonumber(rec.driver.deckProcs) or 1)
+    if p < 1 then p = 1 end
+    return math.min(p, CU.DeckSize(rec))
+end
+
+function CU.Deck(st)
+    local k = st.deck
+    if not k then
+        k = { n = 0, p = 0, d = 1, v = 0 }
+        st.deck = k
+    end
+    return k
+end
+
+-- A card. A full deck closes first: short of its procs, it was out of step.
+function CU.Draw(st)
+    if not CU.DeckOn(st.rec) then return false end
+    local k, size, max = CU.Deck(st), CU.DeckSize(st.rec), CU.DeckMax(st.rec)
+    if k.n >= size then
+        if k.p < max then k.v = k.v + 1 end
+        k.n, k.p, k.d = 0, 0, k.d + 1
+    end
+    k.n = k.n + 1
+    return true
+end
+
+-- A proc. One with none left means the game dealt a deck we did not see: the
+-- card that drew it opens the new deck, and the old one was out of step.
+function CU.Proc(st)
+    if not CU.DeckOn(st.rec) then return false end
+    local k, max = CU.Deck(st), CU.DeckMax(st.rec)
+    if k.p < max then
+        k.p = k.p + 1
+        return true
+    end
+    k.v = k.v + 1
+    k.d = k.d + 1
+    k.n = (k.n > 0) and 1 or 0
+    k.p = 1
+    return true
+end
+
+-- What the deck shows, in the Arc Procs' words: a full deck reads as the
+-- next one, which its next card opens.
+function CU.DeckRead(st)
+    local rec = st.rec
+    if not CU.DeckOn(rec) then return nil end
+    local k, size, max = CU.Deck(st), CU.DeckSize(rec), CU.DeckMax(rec)
+    local n, p, deck = k.n, k.p, k.d
+    if n >= size then n, p, deck = 0, 0, deck + 1 end
+    if n > size then n = size end
+    if p > max then p = max end
+    local DM = NS.DeckMath
+    return { pos = n, drawn = n, size = size, left = size - n, procs = p, max = max, procsLeft = max - p,
+        chance = DM and DM.DeckChance(size, max, n, p, 1) or nil, viol = k.v, deck = deck }
+end
+
+-- the deck as the runtime save keeps it; nothing for a fresh deck
+function CU.DeckSaved(st)
+    local k = st.deck
+    if not (k and CU.DeckOn(st.rec)) then return nil end
+    if k.n == 0 and k.p == 0 and k.v == 0 and k.d == 1 then return nil end
+    return { n = k.n, p = k.p, d = k.d, v = k.v }
+end
+
+function CU.TakeDeck(st, t)
+    if type(t) ~= "table" then return end
+    local function W(v, lo)
+        v = math.floor(tonumber(v) or lo)
+        return v < lo and lo or v
+    end
+    st.deck = { n = W(t.n, 0), p = W(t.p, 0), d = W(t.d, 1), v = W(t.v, 0) }
+end
+
+-- A new deck: the state, and any proc still waiting on its frame
+function CU.NewDeck(st)
+    st.deck = nil
+    st.deckGen = (st.deckGen or 0) + 1
+end
+
+-- What deals a new deck for every Custom Icon in deck mode: "login" (a fresh
+-- login: all of them), "raid" (a raid pull) or "key" (a key's start, retail),
+-- each only where its switch is on. An icon not attached now drops the deck
+-- its save holds, so it never comes back stale.
+CU.DECK_PICK = { raid = "deckRaid", key = "deckKey" }
+function CU.DeckReset(reason)
+    local field = CU.DECK_PICK[reason]
+    Store.EachRecord(function(id, rec)
+        local d = rec.type == "icon" and rec.kind == "timer" and rec.driver
+        if not (d and d.deck == true) then return end
+        if field and d[field] ~= true then return end
+        local st = CU.items[id]
+        if st then
+            CU.NewDeck(st)
+            CU.Paint(st)
+            CU.Save(st)
+            return
+        end
+        local s = Store.Runtime(id)
+        if type(s) == "table" and s.k ~= nil then
+            s.k = nil
+            if (tonumber(s.s) or 0) == 0 and s.d == nil and s.x == nil then Store.SetRuntime(id, nil) end
+        end
+    end)
+end
+
+-- Your raid's pull deals the server's decks again; a Mythic+ boss does not.
+function CU.OnEncounter()
+    local inInst, kind = IsInInstance()
+    if inInst and kind == "raid" then CU.DeckReset("raid") end
+end
+
+-- A key's start on retail: the Arc Procs' own reset chain (the key's start
+-- and its gate drop), heard rather than copied.
+function CU.HookKeyResets()
+    local SP = NS.Special
+    if CU.keyHooked or not (SP and SP.ResetAll) then return end
+    CU.keyHooked = true
+    hooksecurefunc(SP, "ResetAll", function(reason)
+        if reason == "keystart" or reason == "gate" then CU.DeckReset("key") end
+    end)
+end
+
+function CU.OnDeckWorld(login, reload)
+    CU.HookKeyResets()
+    if login and not reload then CU.DeckReset("login") end
+end
+
+-- The deck in an icon's custom texts: {drawn} {size} {left} {procs}
+-- {procsLeft} {max} {chance} {viol}; a word it does not know stays as typed.
+CU.DECK_TEXTS = { "", "2", "3" }
+function CU.DeckWords(t, rd)
+    return (t:gsub("{(%w+)}", function(token)
+        if token == "chance" then
+            local DM = NS.DeckMath
+            return (DM and rd.chance) and DM.FormatChance(rd.chance, true) or ""
+        end
+        local v = rd[token]
+        if type(v) ~= "number" then return nil end
+        return tostring(v)
+    end))
+end
+
+function CU.DeckTexts(f, rec, rd)
+    if not (f and rd) then return end
+    for _, suf in ipairs(CU.DECK_TEXTS) do
+        local fs = f["labelText" .. suf]
+        local t = Store.Resolve(rec, "label", "labelText" .. suf)
+        if fs and type(t) == "string" and t:find("{", 1, true) then fs:SetText(CU.DeckWords(t, rd)) end
+    end
+end
+
+-- ApplyStyle wrote the raw texts back: the live deck (the editor's preview
+-- too), else a fresh one, so a text never shows a bare {token}.
+function CU.Restyle(f, rec)
+    if not CU.DeckOn(rec) then return end
+    CU.DeckTexts(f, rec, CU.DeckRead(CU.items[rec.id] or { rec = rec }))
+end
+
 -- Matching, guards and actions
 
 local nameCache = {}
@@ -461,8 +649,8 @@ function CU.SpecID()
 end
 
 -- Every guard reads a plain value of our own or of the talent catalog; a guard
--- that cannot be read holds the rule back.
-function CU.Guard(st, r)
+-- that cannot be read holds the rule back. noWithin: all but "within N s".
+function CU.Guard(st, r, noWithin)
     if r.combat == "in" and not CU.inCombat then return false end
     if r.combat == "out" and CU.inCombat then return false end
     -- a talent taken, as Load Conditions read it: a choice node names its
@@ -481,7 +669,7 @@ function CU.Guard(st, r)
     end
     if r.stacksMin and st.stacks < r.stacksMin then return false end
     if r.stacksMax and st.stacks > r.stacksMax then return false end
-    if r.withinRule then
+    if r.withinRule and not noWithin then
         local at = st.last[r.withinRule]
         local recent = at ~= nil and GetTime() - at <= (r.withinSecs or 1)
         -- "did not fire within": skips an echo the other rule's own event brings
@@ -567,6 +755,10 @@ function CU.Act(st, r, i, ctx)
         changed = a or b
     elseif act == "sound" or act == "speak" then
         CU.Cue(st, r, i)
+    elseif act == "draw" then
+        changed = CU.Draw(st)
+    elseif act == "proc" then
+        changed = CU.Proc(st)
     end
     if changed then
         CU.Paint(st)
@@ -583,13 +775,35 @@ function CU.Fire(when, ctx)
             for i, r in ipairs(rules) do
                 if (r.when == when or (when == "chain" and r.when == "ended"))
                     and not (ctx and ctx.once and st.last[i] == ctx.once)
-                    and CU.Matches(r, ctx, st) and CU.Guard(st, r) then
-                    st.last[i] = GetTime()
-                    CU.Act(st, r, i, ctx)
+                    and CU.Matches(r, ctx, st) then
+                    if CU.Guard(st, r) then
+                        st.last[i] = GetTime()
+                        CU.Act(st, r, i, ctx)
+                    elseif CU.ProcWaits(st, r) then
+                        CU.ProcLater(st, r, i, ctx)
+                    end
                 end
             end
         end
     end
+end
+
+-- A proc's event may come just before the card's in their frame (a spell
+-- update ahead of the cast): a proc rule held only by its "within N s after
+-- rule X" waits for the frame's end and counts if rule X fired in that frame.
+function CU.ProcWaits(st, r)
+    return r.act == "proc" and r.withinRule ~= nil and r.withinNot ~= true and CU.DeckOn(st.rec)
+        and CU.Guard(st, r, true)
+end
+
+function CU.ProcLater(st, r, i, ctx)
+    local t, gen, id = GetTime(), st.deckGen, st.id
+    C_Timer.After(0, function()
+        if CU.items[id] ~= st or st.deckGen ~= gen or not CU.live[id] then return end
+        if st.last[r.withinRule] ~= t or st.last[i] == t then return end
+        st.last[i] = t
+        CU.Act(st, r, i, ctx)
+    end)
 end
 
 -- A trigger two events can report: only the first within the window fires.
@@ -692,6 +906,7 @@ function CU.PaintIcon(st)
         if n == 0 and Store.Resolve(rec, "text", "stackShowZero") ~= true then n = "" end
         f.stackText:SetText(n)
     end
+    if CU.DeckOn(rec) then CU.DeckTexts(f, rec, CU.DeckRead(st)) end
     f._adIdleReady = ready or nil
     F.SetState(f, rec, not active, not active and not ready)
     CU.Moment(st, active and "active" or (ready and "ready" or "inactive"))
@@ -1378,6 +1593,13 @@ end
 
 Events.OnMessage("AD_DIRTY", CU.EVENT_KEY, CU.QueueSync)
 
+-- A new deck's events listen from load, as the Arc Procs' resets do: an icon
+-- that loads later, or not at all this session, still takes every new deck.
+-- Each fires on a loading screen or a boss pull only.
+CU.DECK_KEY = "adcustom_deck"
+Events.On("PLAYER_ENTERING_WORLD", CU.DECK_KEY, function(_, login, reload) CU.OnDeckWorld(login, reload) end)
+if Valid("ENCOUNTER_START") then Events.On("ENCOUNTER_START", CU.DECK_KEY, CU.OnEncounter) end
+
 -- /adcustom: every custom item's state. /adcustom diag: for 60 seconds, a
 -- count of UNIT_COMBAT by unit and event and of COMBAT_TEXT_UPDATE by type,
 -- then one summary, so the target source and the combat-text gating can be
@@ -1461,6 +1683,12 @@ SlashCmdList.ADCUSTOM = function(msg)
         print(("  %s: %s, %d rules, %s, %d stacks%s"):format(tostring(st.rec.name), CU.live[id] and "live" or "idle",
             rules and #rules or 0, CU.Running(st) and ("running, %.1f s left"):format(st.endAt - GetTime()) or "stopped",
             st.stacks, CU.Active(st) and "" or ", shown inactive"))
+        local rd = CU.DeckRead(st)
+        if rd then
+            print(("    deck=%d drawn=%d/%d procsLeft=%d/%d next=%s outOfStep=%d"):format(
+                rd.deck, rd.drawn, rd.size, rd.procsLeft, rd.max, rd.chance and NS.DeckMath.FormatChance(rd.chance) or "?",
+                rd.viol))
+        end
     end
     if n == 0 then print("  no custom icons or bars") end
     local ev = {}

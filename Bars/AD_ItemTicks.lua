@@ -46,7 +46,8 @@ function IT.MarksOf(rec)
         if #items > 0 and amount > 0 then
             out = out or {}
             out[#out + 1] = { items = items, amount = amount,
-                icon = Store.Resolve(rec, "ticks", "itemMarkIcon" .. suf) == true }
+                icon = Store.Resolve(rec, "ticks", "itemMarkIcon" .. suf) == true,
+                always = Store.Resolve(rec, "ticks", "itemMarkAlways" .. suf) == true }
         end
     end
     return out
@@ -103,16 +104,31 @@ function IT.MarkReady(mark, now)
     return false, soon
 end
 
+-- The picture of a mark that is not ready: the first of its items in the
+-- bags, else the first one listed.
+function IT.ShownItem(mark)
+    for _, id in ipairs(mark.items) do
+        if IT.Count(id) > 0 then return id end
+    end
+    return mark.items[1]
+end
+
 -- which marks of the bar are up ("1,0" = first up, second down; one with an
--- icon names its item, so a swap to the next item draws again) and the soonest end
+-- icon names its item, so a swap to the next item draws again) and the soonest end.
+-- An Always show mark that is not ready names its grey item too ("0:id").
 function IT.State(rec, now)
     local marks = IT.MarksOf(rec)
     if not marks then return nil, "", nil end
     local sig, soon = {}, nil
     for i, m in ipairs(marks) do
         local ok, e, id = IT.MarkReady(m, now)
+        if not ok and m.always then id = IT.ShownItem(m) end
         m.ready, m.id = ok, id
-        sig[i] = ok and (m.icon and tostring(id) or "1") or "0"
+        if ok then
+            sig[i] = m.icon and tostring(id) or "1"
+        else
+            sig[i] = (m.always and m.icon) and ("0:" .. tostring(id)) or "0"
+        end
         if e and (not soon or e < soon) then soon = e end
     end
     return marks, table.concat(sig, ","), soon
@@ -150,7 +166,8 @@ function IT.Disarm()
     IT.timerAt = nil
 end
 
--- Appends the bar's ready marks to out as fractions of range: (max - amount) / max.
+-- Appends the bar's ready marks (and Always show ones) to out as fractions of
+-- range: (max - amount) / max.
 function IT.Fractions(entry, range, out)
     local rec = entry and entry.rec
     if not IT.Wants(rec) then
@@ -164,24 +181,29 @@ function IT.Fractions(entry, range, out)
     IT.WantTimer(soon, now)
     if not (marks and type(range) == "number" and range > 0) then return out end
     for _, m in ipairs(marks) do
-        if m.ready and m.amount < range then out[#out + 1] = (range - m.amount) / range end
+        if (m.ready or m.always) and m.amount < range then out[#out + 1] = (range - m.amount) / range end
     end
     return out
 end
 
 -- The ready marks with Show its icon on, appended to the bar's cost icons
 -- (AD_Bars LayoutCostIcons draws both): the item's picture, its mark's place
--- and the share of the power it stays lit up to.
+-- and the share of the power it stays lit up to. An Always show mark that is
+-- not ready comes as off = true: its grey copy alone, never fed the power.
 function IT.Icons(entry, range, out)
     local rec = entry and entry.rec
     if not (type(range) == "number" and range > 0 and IT.Wants(rec)) then return out end
     local marks = IT.State(rec, GetTime())
     for _, m in ipairs(marks) do
-        if m.icon and m.ready and m.amount < range then
+        if m.icon and (m.ready or m.always) and m.amount < range then
             local frac = (range - m.amount) / range
             local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(m.id)
             out = out or {}
-            out[#out + 1] = { tex = tex or 134400, frac = frac, litTo = frac }
+            if m.ready then
+                out[#out + 1] = { tex = tex or 134400, frac = frac, litTo = frac }
+            else
+                out[#out + 1] = { tex = tex or 134400, frac = frac, off = true }
+            end
         end
     end
     return out

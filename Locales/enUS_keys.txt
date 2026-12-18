@@ -461,7 +461,9 @@ A Custom Icon or Bar
 A Custom Icon or Bar's value
 A Dynamic aura group only tracks you, your pet and your target.
 A Dynamic group only tracks you, your pet and your target: turn its Dynamic off.
+A Mythic+ key deals a new deck at its start and again as its gate drops.
 A blank layout. Add your own groups, icons and bars.
+A boss pull in a raid deals a new deck. A boss in a key does not.
 A buff or debuff as an icon; several IDs can light one icon.
 A buff or debuff you watch
 A buff or debuff's time left or stacks as a bar.
@@ -481,15 +483,18 @@ A deck of 100 stacks holding 2 Tempest procs.
 A deck of 250 stacks holding 5 Storm Unleashed procs.
 A deck of 333 Maelstrom holding 2 Tempest procs.
 A deck of 333 stacks holding 2 Ascendance procs.
+A deck of 4 Penance casts holding 1 Void Shield.
 A deck of 600 Maelstrom Weapon stacks holding 3 Doom Winds procs.
 A dim dark line along the edge, under the moving lines.
 A divider where each stage of an empowered cast begins, in the tick look. Shows with tick marks off too.
 A female voice
 A fill, like a bar
+A fresh login always deals a new deck; a /reload keeps it.
 A glow around the bar, with a trigger of its own. Works in combat.
 A grid of small tiles showing the art and the name. Click a tile to edit it. Hover it for its details, Edit and Delete.
 A group needs at least one column.
 A group needs at least one row.
+A key's start
 A layout for 1 class
 A layout pack you use has a newer version.
 A line under item tooltips for each goal you tick: how far your gear is from it. The goals count either way.
@@ -519,6 +524,7 @@ A proc glow ended
 A proc glow started
 A proc shows it at full opacity
 A quarter turn: the bar becomes tall and thin, and its icon, texture and gradient turn with it.
+A raid pull
 A reactive ability lit up
 A ready-made proc tracker as a deck bar.
 A ready-made proc tracker for your class.
@@ -787,6 +793,7 @@ All of them
 All of them: every pick must hold. Any one of them: one is enough.
 All of them: every talent picked here must hold. Any one of them: one is enough.
 All of: every part must hold. Any of: any one is enough, its state too.
+All options
 All paired icons match now.
 All powers
 All procs used
@@ -822,7 +829,7 @@ Always
 Always active
 Always active: it never goes Not active, On cooldown or Ready.
 Always here
-Always show sidebar buttons
+Always show
 Always: it shows all the time. Otherwise the rules below decide when it shows.
 Ambience
 Ammo
@@ -888,7 +895,7 @@ Anchor this group
 Anchor this icon
 Anchor to
 Anchor to...
-Anchored to %s
+Anchored to %s by its own points (Position > Anchor).
 Anchored to %s.
 Anchored to the frame %s.
 Anchored to the frame %s. It is hidden now, so this stays where it sits.
@@ -1143,7 +1150,9 @@ Back
 Back in %s
 Back to Arc's value for this row. It asks whether the items you have change too.
 Back to Arc's value for this row: %s. It asks whether the items you have change too.
+Back to Edit on screen
 Back to the default speed: the game's own pace.
+Back to the group
 Back to the trigger you had open.
 Backdrop
 Background
@@ -1192,6 +1201,7 @@ Bar thickness
 Bar width
 Bar's own
 Bars
+Bars (%d)
 Bars 2 to 8 change after a reload.
 Bars 2 to 8 off.
 Bars at opacity 0
@@ -1365,6 +1375,8 @@ Can't use it: Glow thickness
 Can't use it: Sound
 Cancel pulse on cast
 Cards
+Cards drawn: %d of %d. Procs left: %d of %d. Next card: %s.
+Cards in a deck
 Cast bars
 Cast by
 Cast ended
@@ -1411,6 +1423,7 @@ Changes below are the bar's own look, for every power or spec without a look of 
 Changes below are the bar's own look. A talent look changes only what it sets.
 Channel color
 Channeling
+Character
 Characters
 Charge count
 Charge loop
@@ -1474,7 +1487,6 @@ Click again to reset
 Click an action button to put it there.
 Click it and press Ctrl+C to copy it, then paste it into your browser.
 Click it, or Edit, to change it.
-Click the element to anchor to, or the cross for the center point.
 Click the icons
 Click to add it there too.
 Click to choose from every picture.
@@ -1688,6 +1700,8 @@ Corner picture
 Cost & Regen
 Cost Preview
 Cost color
+Cost icon X offset
+Cost icon Y offset
 Cost icon side
 Cost icon size (0 = bar height)
 Cost mark
@@ -1696,6 +1710,7 @@ Cost ticks from spell IDs
 Could not place: %s and %d more.
 Could not place: %s.
 Count
+Count a proc
 Count shows
 Count text
 Count text X
@@ -1845,11 +1860,13 @@ Decimal seconds
 Decimals
 Decimals below (s)
 Decimals under (seconds)
+Deck
 Deck %d / %d
 Deck Position
 Deck bar  -  %s
 Deck colors
 Deck loop
+Deck mode
 Deck position
 Deck position anchor
 Deck position color
@@ -1978,7 +1995,6 @@ Doom Winds (buff icon)
 Down
 Down, like buff timers
 Drag a spell from the list, your spellbook, your bags or your bars onto a spot. Right-click a spot to empty it.
-Drag an element to move it, its handles to size it; the outline moves all, corners scale, the cross sets the center. Alt drags free.
 Drag any of them to move them together. Arrows nudge them all.
 Drag it onto a spot, or click to add it.
 Drag it to move it. Right-click to take it off.
@@ -1991,6 +2007,7 @@ Drag while this page is open
 Drag, size and anchor this layout's elements on your screen.
 Drag: move this button
 Drain: the time left
+Draw a card
 Drawn on screen while this window is open, with an "unloaded" tag. It loads on: %s. Click to hide it again.
 Draws the icon at this count, for an aura set to show only its glows.
 Driven by
@@ -2057,6 +2074,7 @@ Each number in the custom list wears its own colour, in the order you typed them
 Each party member gets their own rows, in party order.
 Each power (druid forms)
 Each raid member gets their own rows, five to a line, in raid order.
+Each row's eye hides it on screen while this window is open, or shows one that does not load here.
 Each rule: when something happens, only if its conditions hold, then what it does.
 Each shows in its own slot while its aura is missing; the pulse keeps its spot.
 Each spec
@@ -2183,7 +2201,6 @@ Every condition
 Every default of this kind back to Arc's. It asks first, then whether the items you have change too.
 Every food counts.
 Every group in this layout uses these looks unless it sets its own.
-Every group, bar and icon in this layout lets go of its anchor and stays where it is. Undo brings them back.
 Every icon
 Every icon in the group as the game's Cooldown Manager draws it: rounded corners, border, shadow and swipe.
 Every icon in this layout uses these looks unless it sets its own.
@@ -2273,6 +2290,7 @@ Fill direction of the picture
 Fill down first
 Fill follows
 Fill it from my action bars
+Fill its texts
 Fill loop
 Fill mode
 Fill order
@@ -2336,6 +2354,7 @@ Fold
 Fold bars and free icons
 Fold in half
 Fold talents
+Fold the bar
 Folds the layouts list away - the editor gets the full window width.
 Folds the window down to its title bar. Click an Edit button on screen to switch what you edit; click here again to see its settings.
 Follow defaults
@@ -2386,7 +2405,6 @@ Free icons
 Free icons %d
 Free icons: %d
 Free in %s
-Free in the layout
 Free it
 Free position
 Free text. Empty = none.
@@ -2577,6 +2595,7 @@ Grey out the picture
 Grey out while it holds
 Grey out while out of totem range
 Grey the dim copy
+Grey while on cooldown
 Greys the icon out %s.
 Greys the icon out while this look shows.
 Grid
@@ -2601,6 +2620,7 @@ Group leader
 Group message
 Group name
 Group pets
+Group type
 Groups
 Groups and icons can override these.
 Groups came in empty: %s left out.
@@ -2785,9 +2805,11 @@ How long the timer runs, and each stack when stacks run out on their own, when a
 How long the timer runs, or an added stack lasts; 0 takes the item's Default seconds. Decimals work (1.5). Enter applies it.
 How long, in seconds; decimals work (1.5). Enter applies it.
 How many
+How many cards one deck holds: a proc that comes once in every 4 casts is a deck of 4. Enter applies it.
 How many charges are up; Blank at zero below hides the 0.
 How many in your party or raid have a buff.
 How many nameplates get a row, in the order the game numbers them. Each one keeps a set of frames ready.
+How many of its cards hold a proc. Enter applies it.
 How many rows of auras show, each Columns wide; up to 40 auras. The rest show as others end.
 How many stacks the next spender eats; the chance is for that many draws.
 How many stage colors to list and show while editing; set it to your spell's stages.
@@ -3048,6 +3070,8 @@ Its auras come after those of the type now on its right.
 Its auras come before those of the type now on its left.
 Its bars become a new layout of groups: same spells, sizes and places. Then it turns off.
 Its buff
+Its custom texts can show {drawn} {size} {left} {procs} {procsLeft} {max} {chance}.
+Its deck has a proc left
 Its group orders by Time left: in play every icon wears the first icon's look.
 Its group turns this look on: the group's Appearance > Icons.
 Its groups come from Arc UI's shared layout '%s'.
@@ -3066,6 +3090,7 @@ Its reminders and their pulse, sound and glow.
 Its rules (the Triggers tab) start its timer and count its stacks from events you pick.
 Its rules are below.
 Its rules are on the Triggers tab: they start its timer and count its stacks.
+Its rules can draw a card and count a proc: it keeps the deck the game deals those procs from.
 Its rules go on the Triggers tab once it is made.
 Its rules on the Triggers tab start its timer and count its stacks.
 Its stack options. Click to show or hide them.
@@ -3096,7 +3121,6 @@ Keep the swipe bright while active
 Keep the swipe bright while dimmed
 Keep this texture under Favorites.
 Keep typing: at least 3 letters of the name
-Keeps + and the eye on every sidebar row. Off: they show when the row is under the mouse, so names get more room.
 Keeps a mashed key from flooding the group. It counts presses, not time, and the cast always goes through.
 Keeps each spec's action bars and the profiles you make. When the game loads saved buttons empty, a box offers to put them back.
 Keeps it without loading it anywhere, until you untick this.
@@ -3242,7 +3266,6 @@ Lock grid size
 Lock in place
 Lock position
 Locked by its layout
-Locked in place: no dragging. Arrows nudge by one pixel, Shift by ten.
 Locked to another character: %s
 Locked, the window cannot be dragged. Unlocked, it shows an edge so you can place it.
 Locked: it stays where it is. Unlock it beside its eye in the list.
@@ -3288,7 +3311,9 @@ Magic label
 Main Hand
 Main Hand Enchant
 Main hand
+Make %s an Aura Group?\n\n%d icons that are not buffs or debuffs move to a new Icon Group, %s.
 Make a layout first.
+Make it an Aura Group
 Make them follow
 Makes a copy of each selected item right beside it (a group with its icons) and selects the copies.
 Makes a copy of this reminder, every trigger included, in the same group.
@@ -3408,7 +3433,7 @@ Moves it up (or down, below zero) from that spot.
 Moves the layout one pixel. Shift-click moves it ten.
 Moves the selection to the picked place. Positions and settings travel with each item.
 Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.
-Moves with it
+Moves with it: %s
 Moving
 Moving mark
 Moving, shooting
@@ -3441,6 +3466,8 @@ NO SLOT
 NONE
 NOT LOADED
 NOT LOADED  (%d)
+NOT LOADED HERE  %d
+NOT LOADED HERE  (%d)
 NOTES
 Name
 Name anchor
@@ -3483,6 +3510,7 @@ Never while
 Never while %s.
 New
 New Layout
+New deck on
 New ping animation
 New profile
 New scale
@@ -3683,6 +3711,7 @@ Not learned
 Not learned yet: it casts once you learn it.
 Not loaded after combat: your cursor was holding something.
 Not loaded here
+Not loaded here, so it is not on screen.
 Not loaded on this character. It loads on: %s. Click to show it while this window is open. Conditions stay as they are.
 Not loaded on this character. It loads on: %s. The sidebar View keeps it off screen; Everything shows it.
 Not now
@@ -3775,6 +3804,7 @@ Number of thresholds
 Number of time bands
 Numeric ID. Empty = default art.
 ON YOUR LIST: ROLL NEED
+OTHER CLASSES  (%d)
 OUT OF RANGE
 OUTLINE
 Of the slot's icon.
@@ -3801,6 +3831,7 @@ Off: a recharging point is its own color at half brightness.
 Off: an icon not yet reached is greyed out.
 Off: every %s loads them, each by its own specs and talents. Cast bars always stay on %s.
 Off: no ready check picker, group message or interrupt alert in this spec. Your macros still update.
+Off: rules that draw a card or count a proc do nothing.
 Off: silent while you are in a party.
 Off: silent while you are in a raid group.
 Off: silent while you are not in a group.
@@ -4372,6 +4403,7 @@ Proc glow speed
 Proc glow strata
 Proc glow style
 Proc glow thickness
+Proc left
 Proc lit
 Proc loop (no burst)
 Proc marks
@@ -4379,6 +4411,7 @@ Proc overrides dim
 Proc sound
 Procs left
 Procs left, of the deck's
+Procs per deck
 Procs used
 Procs used, of the deck's
 Profile
@@ -4923,6 +4956,7 @@ Show icon
 Show in combat
 Show item counts
 Show its icon
+Show its name
 Show its totem first
 Show keybind
 Show keybinds on all icons
@@ -4932,6 +4966,7 @@ Show names
 Show names on screen
 Show next-swing abilities
 Show nothing while the count is 0 (charges, combo points, ammo, stacks).
+Show on screen while editing
 Show on this icon
 Show only while
 Show over-shield inside the bar
@@ -4966,6 +5001,7 @@ Show unloaded items while editing
 Show violations text
 Show violations text on cooldown
 Show what a cast will add
+Show what is inside
 Show when
 Show while
 Show while missing
@@ -4989,8 +5025,11 @@ Shows this window in English instead of your game's language. Takes effect after
 Shows what you forgot
 Shows while the aura is missing
 Shows while you have none of: %s.
+Shows with none in your bags or on cooldown too; its icon stays grey until it is ready.
 Shrink the group to fit
+Side
 Sit
+Sits in %s. Move the group to move it.
 Size
 Size & Frame
 Size & Position
@@ -5205,6 +5244,7 @@ Stance loop
 Stance spell ID
 Stances and forms
 Stand the bar up
+Start a new deck
 Start from a template
 Start logging
 Start mode
@@ -5797,6 +5837,7 @@ Timer or stacks
 Timer running
 Timer seconds
 Timer text
+Timer text size
 Timers
 Timestamp
 Timewalking
@@ -5969,6 +6010,7 @@ Type a spell or a cooldown ID, or pick an icon.
 Type a spell or pick a button.
 Type a spell: your class has no usual one for this preset.
 Type an item ID.
+Type how many cards a deck holds.
 Type order
 Type the aura's NAME and click a spell ID, or type IDs separated by commas or spaces. The first sets the icon's art and name.
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces and press Enter. Settings are kept.
@@ -6124,6 +6166,7 @@ Violations text size
 Violations text strata
 Visibility
 Voice
+Void Shield
 Voidwalker is out
 Vs worn
 WHAT TO DO
@@ -6720,7 +6763,6 @@ breaks %s (%d)
 buff
 build slice ends
 build slice starts
-by its own points (Position > Anchor)
 by kind
 caster and travel form
 center
@@ -6734,11 +6776,13 @@ class checks
 class, spec and talent checks
 classes
 completes %s (%d)
+count a proc
 current power
 custom color
 custom icon, %s
 diamond
 drain
+draw a card
 drop
 e.g. %d
 e.g. %d, %d
@@ -6851,6 +6895,7 @@ mixed
 more than
 name or ID
 needs Devourer
+needs Discipline
 needs Restoration
 never while %s
 newer
@@ -6914,7 +6959,6 @@ off
 off until you turn it on
 on
 on %d of %d
-on %s
 on cooldown
 on the group's
 once you know %s
@@ -7074,6 +7118,7 @@ while it is toggled on
 while it shows
 while its aura is down
 while its aura is up
+while its deck has a proc left
 while no totem is out
 while none is left
 while none of its listed enchants is on the weapon

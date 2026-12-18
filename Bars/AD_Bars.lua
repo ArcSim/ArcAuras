@@ -2878,6 +2878,9 @@ local function LayoutCostIcons(entry)
     local lead = (vertical == rev) and math.floor(k / 2) or (k - math.floor(k / 2))
     local gap = math.max(1, math.floor(2 / px + 0.5)) * px
     local mid = math.floor((math.floor((vertical and W or H) / px + 0.5) - k) / 2) * px
+    -- the player's nudge in whole pixels; screen axes, so +X is right and +Y up on every side and fill
+    local ox = math.floor((tonumber(R(rec, "ticks", "tickIconX")) or 0) / px + 0.5) * px
+    local oy = math.floor((tonumber(R(rec, "ticks", "tickIconY")) or 0) / px + 0.5) * px
     local n, feeds = 0, false
     for _, it in ipairs(items) do
         if n >= 20 then break end
@@ -2894,34 +2897,40 @@ local function LayoutCostIcons(entry)
             local y = rev and -pos or pos
             local edge = rev and "TOP" or "BOTTOM"
             if side == "TOP" then
-                ci.f:SetPoint(edge .. "LEFT", fill, edge .. "RIGHT", gap, y)     -- beside, to the right
+                ci.f:SetPoint(edge .. "LEFT", fill, edge .. "RIGHT", gap + ox, y + oy)     -- beside, to the right
             elseif side == "BOTTOM" then
-                ci.f:SetPoint(edge .. "RIGHT", fill, edge .. "LEFT", -gap, y)    -- beside, to the left
+                ci.f:SetPoint(edge .. "RIGHT", fill, edge .. "LEFT", -gap + ox, y + oy)    -- beside, to the left
             else
-                ci.f:SetPoint(edge .. "LEFT", fill, edge .. "LEFT", mid, y)
+                ci.f:SetPoint(edge .. "LEFT", fill, edge .. "LEFT", mid + ox, y + oy)
             end
         else
             local x = rev and -pos or pos
             local edge = rev and "RIGHT" or "LEFT"
             if side == "TOP" then
-                ci.f:SetPoint("BOTTOM" .. edge, fill, "TOP" .. edge, x, gap)
+                ci.f:SetPoint("BOTTOM" .. edge, fill, "TOP" .. edge, x + ox, gap + oy)
             elseif side == "BOTTOM" then
-                ci.f:SetPoint("TOP" .. edge, fill, "BOTTOM" .. edge, x, -gap)
+                ci.f:SetPoint("TOP" .. edge, fill, "BOTTOM" .. edge, x + ox, -gap + oy)
             else
-                ci.f:SetPoint("TOP" .. edge, fill, "TOP" .. edge, x, -mid)
+                ci.f:SetPoint("TOP" .. edge, fill, "TOP" .. edge, x + ox, -mid + oy)
             end
         end
         -- the lit copy is full once the value reaches the cost and gone half a
         -- unit below it; without dimming it simply stays on
         if it.cost then ci.det:SetMinMaxValues(it.cost - 0.5, it.cost) end
-        ci.dims = it.litTo == nil and dimOn
+        ci.off = it.off == true
+        ci.dims = it.litTo == nil and not ci.off and dimOn
         if it.litTo then
             ci.row = ci.row or { when = "below" }
             ci.row.share = it.litTo
         else
             ci.row = nil
         end
-        if ci.row or ci.dims then
+        if ci.off then
+            -- an item not ready (Always show): grey alone, fed nothing, so no power is read
+            ci.dim:SetAlpha(0.35)
+            ci.dim:Show()
+            ci.lit:SetAlpha(0)
+        elseif ci.row or ci.dims then
             feeds = true
             ci.dim:SetAlpha(0.35)
             ci.dim:Show()
@@ -7694,10 +7703,10 @@ function PV.PaintResource(e, cur)
     -- as live: second laps, charged marks, and a sample recharge on the next point
     if Bars.ResCells then Bars.ResCells.PreviewPaint(e, cur) end
     -- a preview's cost icons read as affordable (their detectors stay idle);
-    -- an item's follows the sample
+    -- an item's follows the sample, a grey one (not ready) stays grey
     for i = 1, e.costIconCount or 0 do
         local ci = e.costIcons and e.costIcons[i]
-        if ci and ci.row then Bars.FeedCostIcon(e, ci) elseif ci then ci.lit:SetAlpha(1) end
+        if ci and ci.row then Bars.FeedCostIcon(e, ci) elseif ci and not ci.off then ci.lit:SetAlpha(1) end
     end
     -- as live: a row's text colour, else the fill's with "Texts take the bar's color"
     local tinted = R(rec, "rescolors", "resTextFill") == true

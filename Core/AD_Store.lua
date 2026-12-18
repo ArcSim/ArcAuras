@@ -148,6 +148,8 @@ function Store.Init()
     DB.gear = DB.gear or {}
     if DB.settings.showTooltips == nil then DB.settings.showTooltips = true end
     if DB.settings.clickThrough == nil then DB.settings.clickThrough = true end
+    -- the sidebar's eye and lock sit in fixed columns now: the old hover switch goes
+    DB.settings.railAllButtons = nil
     -- Eyes saved by older versions can draw a loaded group's unloaded members
     -- while editing, and nothing tells them from a player's own clicks: every
     -- eye starts over once per account, then follows the Settings switch.
@@ -386,9 +388,9 @@ function Store.ClearEditHidden()
     Store.Dirty("style")
 end
 
--- A layout's or group's lock (beside its eye): a layout's holds everything in
--- it on screen while the window is open; a group's holds the group itself, and
--- its icons still move. The panel still edits both. Saved for the account,
+-- A layout's or group's lock (beside its eye): a layout's holds the spots of
+-- everything in it on screen while the window is open; a group's holds the
+-- group itself. Icons in a group still move under either. The panel still edits both. Saved for the account,
 -- never part of a share string.
 function Store.LockedSelf(rec)
     local L = DB and DB.settings and DB.settings.locked
@@ -403,10 +405,12 @@ function Store.LayoutLocked(rec)
     return lid ~= nil and Store.LockedSelf(Store.Get(lid))
 end
 
--- the record or its layout carries a lock; its group's lock is the group's
+-- the record or its layout carries a lock. A lock holds spots, so what sits in
+-- a group moves inside it whatever its group or layout holds.
 function Store.Locked(rec)
     if not rec then return false end
-    return Store.LockedSelf(rec) or Store.LayoutLocked(rec)
+    if Store.LockedSelf(rec) then return true end
+    return rec.groupId == nil and Store.LayoutLocked(rec)
 end
 
 function Store.SetLocked(rec, on)
@@ -4155,57 +4159,65 @@ function Store.TalentsMet(c)
     return true
 end
 
-function Store.IsLoaded(rec)
+-- The first load rule `rec` fails on this character ("never", "class", "char", "faction", "spec", "role",
+-- "hero", "talent", "learned", "weapon", "known"), or nil when it loads. The sidebar names the miss; IsLoaded
+-- is this answer, so the two never disagree.
+local function LoadMiss(rec)
     local c = rec.c
-    if c.never == true then return false end
+    if c.never == true then return "never" end
     if c.classes then
         local tag = ClassTag()
-        if not (tag and c.classes[tag]) then return false end
+        if not (tag and c.classes[tag]) then return "class" end
     end
-    if c.chars and not c.chars[CharKey()] then return false end
+    if c.chars and not c.chars[CharKey()] then return "char" end
     -- faction (the conditions module caches the plain read; unknown = pass)
     if c.factions and NS.Conditions then
         local fac = NS.Conditions.PlayerFaction()
-        if fac and not c.factions[fac] then return false end
+        if fac and not c.factions[fac] then return "faction" end
     end
     -- Spec, role and hero talent are retail's; a spec-less client ignores them.
     -- All three change out of combat only, so releasing on a miss is safe.
     if not Specless() then
         if c.specs then
             local spec = Store.CurSpecID()
-            if not (spec and c.specs[spec]) then return false end
+            if not (spec and c.specs[spec]) then return "spec" end
         end
         if c.roles then
             local role = Store.CurSpecRole()
-            if not (role and c.roles[role]) then return false end
+            if not (role and c.roles[role]) then return "role" end
         end
         if c.heroes then
             local hero = Store.CurHeroID()
-            if not (hero and c.heroes[hero]) then return false end
+            if not (hero and c.heroes[hero]) then return "hero" end
         end
     end
     -- Talents: the build-level gate, and the only one that means anything on
     -- a spec-less client. "all" needs every required node taken and every
     -- excluded one absent; "any" needs one of either. Only the picks that
     -- count on this character take part; with none, talents do not gate.
-    if not Store.TalentsMet(c) then return false end
+    if not Store.TalentsMet(c) then return "talent" end
     -- Known spells: the Tracking toggle, then the Known Spell rule (any record).
     -- An answer that cannot be told never gates. An aura icon is never held
     -- back by the toggle: it stays loaded and shows while its aura is up
     -- (Store.AuraDormant hides only its missing look).
     local d = rec.driver
-    if not IsAuraIcon(rec) and Store.LearnedGate(rec) == false then return false end
+    if not IsAuraIcon(rec) and Store.LearnedGate(rec) == false then return "learned" end
     -- A weapon enchant icon's Tracking toggle: only while its hand holds a weapon
     if d and d.onlyArmed == true and rec.kind == "enchant" and NS.DriverEnchant
         and NS.DriverEnchant.WeaponFor(d) == nil then
-        return false
+        return "weapon"
     end
     local km = c.knownMode
     if (km == "known" or km == "unknown") and c.knownSpell then
         local has = Store.KnowsSpell(c.knownSpell, c.knownRank == true)
-        if has ~= nil and has ~= (km == "known") then return false end
+        if has ~= nil and has ~= (km == "known") then return "known" end
     end
-    return true
+    return nil
+end
+Store.LoadMiss = LoadMiss
+
+function Store.IsLoaded(rec)
+    return LoadMiss(rec) == nil
 end
 
 -- True when `rec` cannot load on this character this session: it, its group or
@@ -6181,6 +6193,7 @@ function Store.CleanRules(list)
     for _, u in ipairs(Schema.SOUND_AURA_UNITS or {}) do units[u] = true end
     local acts, modes = {}, {}
     for _, v in ipairs(Schema.CUSTOM_ACTIONS) do acts[v] = true end
+    for _, v in ipairs(Schema.CUSTOM_DECK_ACTIONS or {}) do acts[v] = true end
     for _, v in ipairs(Schema.CUSTOM_START_MODES) do modes[v] = true end
     local function Whole(v, lo, hi)
         v = tonumber(v)
@@ -6292,7 +6305,16 @@ function Store.CleanCustom(d, isBar)
     local cs = tonumber(d.cdSpell)
     d.cdSpell = (not isBar and cs and cs > 0) and math.floor(cs) or nil
     d.artFollow = (not isBar and d.artFollow == true) and true or nil
-    local ok = false
+    -- deck mode, a Custom Icon's own: the cards and procs a deck holds (kept
+    -- while switched off) and what deals a new one
+    d.deck = (not isBar and d.deck == true) and true or nil
+    local dc = tonumber(d.deckSize)
+    d.deckSize = (not isBar and dc and dc >= 1) and math.floor(math.min(dc, Schema.CUSTOM_DECK_MAX_CARDS or 1000)) or nil
+    local dp = tonumber(d.deckProcs)
+    d.deckProcs = (not isBar and dp and dp >= 1) and math.floor(math.min(dp, d.deckSize or Schema.CUSTOM_DECK_MAX_CARDS or 1000)) or nil
+    d.deckRaid = (not isBar and d.deckRaid == true) and true or nil
+    d.deckKey = (not isBar and d.deckKey == true) and true or nil
+    local ok = not isBar and d.showWhile == Schema.CUSTOM_DECK_SHOW_WHILE
     for _, v in ipairs(Schema.CUSTOM_SHOW_WHILE) do
         if d.showWhile == v then ok = true end
     end
@@ -7089,6 +7111,64 @@ local function CopyDeep(v)
     local t = {}
     for k, val in pairs(v) do t[k] = CopyDeep(val) end
     return t
+end
+
+-- The icons an Aura Group could not hold if `g` became one.
+function Store.NotAuraIcons(g)
+    local out = {}
+    for _, id in ipairs(type(g) == "table" and type(g.members) == "table" and g.members or {}) do
+        local r = DB.records[id]
+        if r and r.type == "icon" and r.kind ~= "aura" then out[#out + 1] = r end
+    end
+    return out
+end
+
+-- An Icon Group becomes an Aura Group or back. An Aura Group holds aura icons only: the
+-- others move to a new Icon Group in the same layout with the same look and conditions,
+-- returned second, each in its own cell. Every icon keeps what it showed, and the old
+-- kind's own settings go, as the Arc UI import does.
+function Store.SetGroupKind(groupId, kind)
+    local g = Store.Get(groupId)
+    if not (g and g.type == "group" and (g.groupKind == "aura" or g.groupKind == "cooldown")) then return false end
+    if kind ~= "aura" and kind ~= "cooldown" then return false end
+    if g.groupKind == kind then return true end
+    local keep = {}
+    for _, id in ipairs(g.members) do
+        local r = DB.records[id]
+        if r and r.type == "icon" then keep[id] = Store.DynReadings(r) end
+    end
+    local out, new = (kind == "aura") and Store.NotAuraIcons(g) or {}, nil
+    if #out > 0 then
+        new = Store.NewGroup(g.layoutId, Store.CutText(tostring(g.name) .. " 2", 60), "cooldown")
+        if not new then return false end
+        new.o, new.c = CopyDeep(g.o or {}), CopyDeep(g.c or {})
+        -- its own spot under the first: a pin to the same place would stack them
+        new.o.anchor = nil
+        if type(g.pos) == "table" and not (type(g.o) == "table" and g.o.anchor) then
+            new.pos = { x = tonumber(g.pos.x) or 0, y = (tonumber(g.pos.y) or 0) - 60 }
+        end
+        for _, r in ipairs(out) do
+            Store.MoveIcon(r.id, new.id, nil, nil, r.gpos)
+        end
+    end
+    g.groupKind = kind
+    local F = Schema.iconGroup
+    for section, list in pairs(type(g.o) == "table" and g.o or {}) do
+        local sec = type(F) == "table" and F[section]
+        if type(list) == "table" and type(sec) == "table" and type(sec.fields) == "table" then
+            for field in pairs(list) do
+                local def = sec.fields[field]
+                if type(def) == "table" and def.kinds and not def.kinds[kind] then list[field] = nil end
+            end
+        end
+    end
+    Store.CleanStacks(g)
+    for id, readings in pairs(keep) do
+        local r = DB.records[id]
+        if r and r.groupId == g.id then Store.KeepDynReadings(r, readings) end
+    end
+    Store.Dirty("tree")
+    return true, new
 end
 
 -- Re-points anchor targets that travelled with a copy or an import (map = old

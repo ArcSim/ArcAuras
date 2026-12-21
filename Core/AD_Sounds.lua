@@ -139,9 +139,45 @@ Sounds.CHANNEL_LABELS = {
 local VALID_CHANNEL = {}
 for _, c in ipairs(Sounds.CHANNELS) do VALID_CHANNEL[c] = true end
 
--- File for a stored name: ours first, then LSM; nil when unknown.
+-- A stored value that is a path to a sound file under Interface\ (another
+-- addon's voice pack, say). Returns the one form it plays under, or nil plus
+-- why not: "outside" (not under Interface\), "ext" (not .ogg / .mp3 / .wav),
+-- "dots" (a .. step), "long" (more than a stored text holds), "empty".
+Sounds.PATH_MAX = 120
+local EXT = { ogg = true, mp3 = true, wav = true }
+function Sounds.NormalizePath(v)
+    if type(v) ~= "string" then return nil, "empty" end
+    local s = v:gsub("^%s+", ""):gsub("%s+$", "")
+    s = s:gsub('^"(.*)"$', "%1"):gsub("/", "\\"):gsub("\\+", "\\")
+    if s == "" then return nil, "empty" end
+    local rest = s:match("^[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee]\\(.+)$")
+    if not rest then return nil, "outside" end
+    for step in rest:gmatch("[^\\]+") do
+        if step == ".." then return nil, "dots" end
+    end
+    local file = rest:match("([^\\]+)$")
+    local ext = file and file:match("^.+%.(%w+)$")
+    if not (ext and EXT[ext:lower()]) then return nil, "ext" end
+    s = "Interface\\" .. rest:gsub("^[Aa][Dd][Dd][Oo][Nn][Ss]\\", "AddOns\\")
+    if #s > Sounds.PATH_MAX then return nil, "long" end
+    return s
+end
+
+function Sounds.IsPath(v)
+    return (Sounds.NormalizePath(v)) ~= nil
+end
+
+-- The file name of a path, for "Custom: go.ogg".
+function Sounds.PathFile(v)
+    local p = Sounds.NormalizePath(v)
+    return p and p:match("([^\\]+)$") or nil
+end
+
+-- File for a stored name: a path as it is, ours, then LSM; nil when unknown.
 function Sounds.PathFor(name)
     if type(name) ~= "string" or name == "" then return nil end
+    local path = Sounds.NormalizePath(name)
+    if path then return path end
     local own = byName[name]
     if own then return own end
     local M = NS.MySounds
@@ -191,6 +227,8 @@ end
 -- provides, as from an imported profile, says so instead of failing silently.
 function Sounds.Label(name)
     if type(name) ~= "string" or name == "" then return "None" end
+    local file = Sounds.PathFile(name)
+    if file then return Tr("Custom: %s"):format(file) end
     local kit = name:match("^kit:(%d+)$")
     if kit then
         for _, k in ipairs(KITS) do
@@ -210,7 +248,7 @@ end
 -- or another addon's. False for a name from a profile this PC lacks.
 function Sounds.Known(name)
     if type(name) ~= "string" or name == "" then return true end
-    if name:match("^kit:%d+$") or byName[name] then return true end
+    if name:match("^kit:%d+$") or byName[name] or Sounds.IsPath(name) then return true end
     local M = NS.MySounds
     if M and M.Find(name) then return true end
     if M and M.Gone(name) then return false end

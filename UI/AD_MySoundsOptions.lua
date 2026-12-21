@@ -121,6 +121,9 @@ local function Mark(parent)
     return m
 end
 
+-- the box pieces, shared with the Custom... path box (UI\AD_CustomSound.lua)
+MSO.Box, MSO.Caps, MSO.Mark = Box, Caps, Mark
+
 -- Settings > My sounds
 
 function MSO.SettingsRows(pg, owner)
@@ -302,17 +305,16 @@ function MSO.Hook(dd, get, set, owner)
     dd:HookScript("OnClick", function(self) MSO.Foot(self) end)
     dd:HookScript("OnHide", function(self)
         if MSO.box and MSO.box._dd == self then MSO.CloseBox() end
+        if Options.CustomSound then Options.CustomSound.Close(self) end
     end)
 end
 
-function MSO.Foot(dd)
-    local list = AT.openDropdown
-    if not (list and list._owner == dd and dd._adMySounds) or list._adFoot then return end
+-- One row under the theme's open list: a line above it, a green word.
+local function FootRow(list, y, text, onClick)
     local f = CreateFrame("Button", nil, list)
     f:SetHeight(MSO.FOOT_H - 1)
-    f:SetPoint("BOTTOMLEFT", 1, 1)
-    f:SetPoint("BOTTOMRIGHT", -1, 1)
-    list:SetHeight(list:GetHeight() + MSO.FOOT_H)
+    f:SetPoint("BOTTOMLEFT", 1, y)
+    f:SetPoint("BOTTOMRIGHT", -1, y)
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetTexture(AT.WHITE)
     line:SetVertexColor(COL.line2[1], COL.line2[2], COL.line2[3], 1)
@@ -325,13 +327,31 @@ function MSO.Foot(dd)
     f.t:SetFont(AT.FONT, 11, "")
     f.t:SetPoint("LEFT", 8, 0)
     f.t:SetTextColor(COL.goEdge[1], COL.goEdge[2], COL.goEdge[3])
-    f.t:SetText(Tr("+ Add new sound..."))
-    f:SetScript("OnClick", function()
+    f.t:SetText(Tr(text))
+    f:SetScript("OnClick", onClick)
+    return f
+end
+
+-- The rows that end every sound list: + Add new sound..., then Custom...
+-- (a path to a file already on the PC) where UI\AD_CustomSound.lua is loaded.
+function MSO.Foot(dd)
+    local list = AT.openDropdown
+    if not (list and list._owner == dd and dd._adMySounds) or list._adFoot then return end
+    local CS = Options.CustomSound
+    local rows = CS and 2 or 1
+    list:SetHeight(list:GetHeight() + MSO.FOOT_H * rows)
+    local y = 1 + (rows - 1) * MSO.FOOT_H
+    list._adFoot = FootRow(list, y, "+ Add new sound...", function()
         AT.CloseDropdown()
         MSO.OpenBox(dd)
     end)
-    list._adFoot = f
-    return f
+    if CS then
+        list._adCustom = FootRow(list, 1, "Custom...", function()
+            AT.CloseDropdown()
+            CS.OpenBox(dd)
+        end)
+    end
+    return list._adFoot
 end
 
 local function MakeBox(owner)
@@ -424,6 +444,7 @@ function MSO.OpenBox(dd)
     elseif b:GetParent() ~= owner then
         b:SetParent(owner)
     end
+    if Options.CustomSound then Options.CustomSound.Close() end
     b._dd = dd
     -- over the window's pages and an open list, as the theme's lists sit
     b:SetFrameLevel(owner:GetFrameLevel() + 40)

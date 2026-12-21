@@ -818,7 +818,7 @@ end
 -- tracked ID to be never secret: the spell-ID filter does not reach a friendly
 -- unit's debuffs (Forever shows nothing, retail 12.1.0 the unfiltered aura).
 Options.AURA_UNIT_ORDER = { "player", "target", "focus", "pet",
-    "party1", "party2", "party3", "party4", "raid", "pets" }
+    "party1", "party2", "party3", "party4", "raid", "group", "pets" }
 function Options.AuraUnitAllowed(d, unit, auraType)
     local t = auraType or ((d and d.auraType == "debuff") and "debuff" or "buff")
     if unit == "focus" and C_EventUtils and C_EventUtils.IsEventValid
@@ -863,17 +863,25 @@ end
 -- Several units: an aura icon's own list (driver.units, in AURA_UNIT_ORDER),
 -- the first unit that has the aura on top (Drivers\AD_DriverAura.lua UnitList).
 Options.SEVERAL_UNITS = "several"
+-- Any group member: you, your party, or the whole raid while in one, saved as
+-- the list { "group" } (the Units row's box alone)
+Options.GROUP_PICK = "group"
 function Options.UnitPick(d)
     if NS.DriverAura.TwoUnits(d) then return Options.TWO_UNITS end
+    local tok = NS.DriverAura.UnitTokens(d)
+    if tok and #tok == 1 and tok[1] == Options.GROUP_PICK then return Options.GROUP_PICK end
     if NS.DriverAura.UnitList(d) then return Options.SEVERAL_UNITS end
     return (NS.DriverAura.ShapeOf(d))
 end
 function Options.SetUnitPick(d, v)
     if v == Options.TWO_UNITS then
         d.unit, d.unit2, d.units = "player", "target", nil
+    elseif v == Options.GROUP_PICK then
+        Options.SetUnitList(d, { Options.GROUP_PICK })
     elseif v == Options.SEVERAL_UNITS then
         -- the unit it had, then the next one this aura type can match on
-        local first = (NS.DriverAura.ShapeOf(d))
+        local first = (Options.UnitPick(d) == Options.GROUP_PICK) and Options.GROUP_PICK
+            or (NS.DriverAura.ShapeOf(d))
         local list = { first }
         for _, u in ipairs(Options.AURA_UNIT_ORDER) do
             if #list < 2 and u ~= first and Options.AuraUnitAllowed(d, u) then list[#list + 1] = u end
@@ -893,9 +901,9 @@ function Options.SetUnitList(d, list)
     end
     if #out == 0 then return end
     d.unit2 = nil
-    -- "raid" and "pets" are many units: a list even alone, its first unit stays a real one
-    d.unit = (out[1] ~= "raid" and out[1] ~= "pets") and out[1] or d.unit
-    d.units = (#out >= 2 or set.raid or set.pets) and out or nil
+    -- "raid", "group" and "pets" are many units: a list even alone, its first unit stays a real one
+    d.unit = (out[1] ~= "raid" and out[1] ~= "group" and out[1] ~= "pets") and out[1] or d.unit
+    d.units = (#out >= 2 or set.raid or set.group or set.pets) and out or nil
 end
 function Options.UnitPickItems(rec, d)
     local items = Options.AuraUnitItems(d, nil, (NS.DriverAura.ShapeOf(d)))
@@ -910,6 +918,9 @@ function Options.UnitPickItems(rec, d)
     -- a debuff type draws a piece per unit in a Dynamic aura group's rows too
     if rec and rec.kind == "aura" and d == rec.driver
         and (Options.TwoUnitsOK(rec) or NS.DriverAura.UnitList(d) or NS.DriverAura.TypeOf(d)) then
+        if Options.UnitPick(d) == Options.GROUP_PICK or Options.AuraUnitAllowed(d, Options.GROUP_PICK) then
+            items[#items + 1] = { value = Options.GROUP_PICK, text = "Any group member" }
+        end
         items[#items + 1] = { value = Options.SEVERAL_UNITS, text = "Several units" }
     end
     return items
@@ -979,7 +990,7 @@ Options.FOLLOW_RANK_DESC = "Also watches the rank you know of each spell, so thi
 function Options.AuraUnitItems(d, auraType, keep)
     local items = {}
     for _, u in ipairs(Options.AURA_UNIT_ORDER) do
-        if u ~= "raid" and u ~= "pets" and (u == keep or Options.AuraUnitAllowed(d, u, auraType)) then
+        if u ~= "raid" and u ~= "group" and u ~= "pets" and (u == keep or Options.AuraUnitAllowed(d, u, auraType)) then
             items[#items + 1] = { value = u, text = Options.HealthUnitLabel(u) }
         end
     end
@@ -1665,7 +1676,10 @@ function Options.KeepSound(items, cur)
     end
     local kit = tonumber(cur:match("^kit:(%d+)$"))
     local text, raw = cur, true
-    if kit then
+    if NS.Sounds and NS.Sounds.IsPath(cur) then
+        -- a file path of the player's own: "Custom: go.ogg", already in the shown language
+        text = NS.Sounds.Label(cur)
+    elseif kit then
         local lab = NS.Sounds and NS.Sounds.Label(cur)
         if lab and lab ~= cur then
             text, raw = lab, false
@@ -9311,7 +9325,8 @@ local function BuildIconEditor(parent)
     do
         local UNIT_BOXES = { { key = "player", text = "You" }, { key = "target", text = "Target" },
             { key = "focus", text = "Focus" }, { key = "pet", text = "Pet" }, { key = "party", text = "Party" },
-            { key = "raid", text = "Raid" }, { key = "pets", text = "Group pets" } }
+            { key = "raid", text = "Raid" }, { key = "group", text = "Any group member" },
+            { key = "pets", text = "Group pets" } }
         local function Tokens(key)
             if key == "party" then return { "party1", "party2", "party3", "party4" } end
             return { key }
@@ -9328,16 +9343,22 @@ local function BuildIconEditor(parent)
         end
         local row = AT.AddRow(pg, AT.LAY.rowH, severalVis)
         local lbl = AT.RowLabel(row, "Units")
-        local boxes, prev = {}, nil
+        -- two lines so the narrowest window fits them: one-unit boxes, then the group words
+        local SECOND = 6
+        local boxes, prev, line = {}, nil, row
         for i, b in ipairs(UNIT_BOXES) do
-            local cb = AT.MakeCheckbox(row)
+            if i == SECOND then
+                line = AT.AddRow(pg, AT.LAY.rowH, severalVis)
+                prev = nil
+            end
+            local cb = AT.MakeCheckbox(line)
             if prev then cb:SetPoint("LEFT", prev, "RIGHT", 12, 0) end
-            local fs = row:CreateFontString(nil, "OVERLAY")
+            local fs = line:CreateFontString(nil, "OVERLAY")
             fs:SetFont(AT.FONT, 12, "")
             fs:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
             fs:SetText(AT.Tr(b.text))
             fs:SetPoint("LEFT", cb, "RIGHT", 5, 0)
-            local hit = CreateFrame("Button", nil, row)
+            local hit = CreateFrame("Button", nil, line)
             hit:SetPoint("TOPLEFT", cb, "TOPLEFT", 0, 0)
             hit:SetPoint("BOTTOMRIGHT", cb, "BOTTOMRIGHT", fs:GetStringWidth() + 5, 0)
             local function Allowed(d)
@@ -9374,7 +9395,10 @@ local function BuildIconEditor(parent)
                     return "The game does not let addons match this aura type on that unit by spell ID."
                 end
                 if b.key == "pets" then
-                    return "Your party's pets, and the raid's while Raid is ticked."
+                    return "Your party's pets, and the raid's while Raid or Any group member is ticked."
+                end
+                if b.key == "group" then
+                    return "You and your party, or everyone in your raid while you are in one."
                 end
                 return "Watched in this order: the first unit that has the aura is the one you see."
             end
@@ -9382,15 +9406,21 @@ local function BuildIconEditor(parent)
             AT.Tooltip(cb, b.text, Tip)
             boxes[i] = { cb = cb, fs = fs, key = b.key, Allowed = Allowed }
             if i == 1 then row._colLabel, row._colCtrl = lbl, cb end
+            if i == SECOND then line._colCtrl = cb end
             prev = fs
         end
-        -- what trails the first box: every label and the boxes after it
-        local trail = 0
-        for i, x in ipairs(boxes) do
-            if i > 1 then trail = trail + 12 + (x.cb:GetWidth() or 0) end
-            trail = trail + 5 + (x.fs:GetStringWidth() or 0)
+        -- what trails each line's first box: every label and the boxes after it
+        local function Trail(from, to)
+            local t = 0
+            for i = from, to do
+                local x = boxes[i]
+                if i > from then t = t + 12 + (x.cb:GetWidth() or 0) end
+                t = t + 5 + (x.fs:GetStringWidth() or 0)
+            end
+            return math.ceil(t)
         end
-        row._colTrail = math.max(360, math.ceil(trail))
+        row._colTrail = Trail(1, SECOND - 1)
+        line._colTrail = Trail(SECOND, #boxes)
         row._adUnits = boxes
         row._sync = function()
             local r = SelIcon()
@@ -9493,8 +9523,14 @@ local function BuildIconEditor(parent)
         gbVis)
     AT.Tooltip(gbCaster, "Cast by",
         "Anyone: any copy counts. Me: only yours, so your Beacon or Earth Shield, not another player's.")
+    -- who counts by class: the Load Conditions class icons (UI\AD_ClassSpecBlock.lua)
+    if Options.ClassSpec and Options.ClassSpec.PickRow then
+        Options.BuildYield()
+        Options.ClassSpec.PickRow(pg, SelIcon, gbVis, "groupBuff", "trackClasses", "Track classes",
+            Schema.icon.groupBuff.fields.trackClasses.desc)
+    end
     Options.BuildYield()
-    SectionRows(pg, "icon", "groupBuff", SelIcon, gbVis, { "remind", "combatShow" })
+    SectionRows(pg, "icon", "groupBuff", SelIcon, gbVis, { "includeSelf", "remind", "combatShow", "announce" })
     Options.BuildYield()
     AT.RowToggle(pg, "Auto rank (follow my known rank)",
         function() local r = SelIcon() return r ~= nil and Store.AutoRankOn(r.driver) end,
@@ -15796,8 +15832,8 @@ local function BuildSettingsPane()
     AT.Section(pg, "Panel")
     -- Scale applies on release, not mid-drag: the slider lives inside the window
     -- it resizes, so rescaling on every OnValueChanged moves it under a held
-    -- cursor and the value oscillates. The value is stored live; steppers and
-    -- typed values apply at once.
+    -- cursor and the value oscillates. The value is stored live; a held - or +
+    -- applies on release too, typed values at once.
     local scaleDragging, scalePending = false, nil
     local function ApplyScale()
         if scalePending then
@@ -15825,6 +15861,7 @@ local function BuildSettingsPane()
             scaleDragging = false
             ApplyScale()
         end)
+        scaleSlider.onStepped = ApplyScale
     end
     Options.BuildYield()
     AT.RowDesc(pg, "The resize lands when you let go of the slider.", 20)

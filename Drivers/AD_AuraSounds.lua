@@ -64,9 +64,10 @@ function AS.File(name)
 end
 
 -- The units an icon's sounds go on: its one unit, or each unit of its list
--- that names someone now ("raid" as raid1..N while in a raid, "pets" as the
--- group's pets), a roster change syncing again. In a raid the party tokens
--- and your own raid token name members the list already has.
+-- that names someone now ("raid" as raid1..N while in a raid; "group" the same
+-- in a raid, else you and party1..N; "pets" as the group's pets), a roster
+-- change syncing again. In a raid the party tokens and your own raid token
+-- name members the list already has.
 function AS.Units(d)
     local D = NS.DriverAura
     local list = D.UnitTokens and D.UnitTokens(d)
@@ -82,12 +83,25 @@ function AS.Units(d)
             out[#out + 1] = u
         end
     end
+    local function RaidMembers()
+        for i = 1, n do
+            local tok = "raid" .. i
+            local me = hasPlayer and UnitIsUnit and UnitIsUnit(tok, "player")
+            if not (me == true and not (issecretvalue and issecretvalue(me))) then Add(tok) end
+        end
+    end
     for _, u in ipairs(list) do
         if u == "raid" then
-            for i = 1, n do
-                local tok = "raid" .. i
-                local me = hasPlayer and UnitIsUnit and UnitIsUnit(tok, "player")
-                if not (me == true and not (issecretvalue and issecretvalue(me))) then Add(tok) end
+            RaidMembers()
+        elseif u == "group" then
+            if raid then
+                RaidMembers()
+            else
+                Add("player")
+                -- an unreadable count keeps all four: a sound on nobody costs nothing
+                local m = GetNumGroupMembers and GetNumGroupMembers()
+                if type(m) ~= "number" or (issecretvalue and issecretvalue(m)) then m = 5 end
+                for i = 1, math.min(4, m - 1) do Add("party" .. i) end
             end
         elseif u == "pets" then
             if raid and hasRaid then

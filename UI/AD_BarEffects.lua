@@ -1594,14 +1594,16 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         local x = Kit.RedX(row, 17)
         x:SetPoint("LEFT", sw, "RIGHT", 8, 0)
         AT.Tooltip(x, "Remove this step")
-        dec:SetScript("OnClick", function()
+        local function Nudge(n)
             local r = ctx()
-            if r then Put(r, (tonumber(R(r, cfg.section, vf)) or 0) - Step(r)) end
-        end)
-        inc:SetScript("OnClick", function()
+            if r then Put(r, (tonumber(R(r, cfg.section, vf)) or 0) + n * Step(r)) end
+        end
+        local hold = { top = function()
             local r = ctx()
-            if r then Put(r, (tonumber(R(r, cfg.section, vf)) or 0) + Step(r)) end
-        end)
+            return r and AT.HoldTop((Max(r) - (defs[vf].min or 0)) / Step(r))
+        end }
+        AT.HoldRepeat(dec, function(n) Nudge(-n) end, hold)
+        AT.HoldRepeat(inc, Nudge, hold)
         box:SetScript("OnEnterPressed", function(self)
             local r, v = ctx(), tonumber(self:GetText())
             self:ClearFocus()

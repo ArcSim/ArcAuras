@@ -58,7 +58,8 @@ else
         [783] = "travel", [276012] = "travel", [165962] = "travel", [276029] = "travel",
         [210053] = "travel", [33891] = "tree", [114282] = "none",
         [386164] = "battle", [386208] = "defensive", [386196] = "berserker",
-        [232698] = "shadowform",
+        -- Voidform takes Shadowform's place on the bar and is one
+        [232698] = "shadowform", [194249] = "shadowform",
         [1784] = "stealth", [115191] = "stealth", [158188] = "stealth",
         [185313] = "shadowdance", [185422] = "shadowdance",
         [2645] = "ghostwolf", [317706] = "ghostwolf",
@@ -91,6 +92,8 @@ local function CurrentForm()
             if f then return f end
         end
     end
+    -- a retail priest's bar holds one form, whatever spell stands for it
+    if NS.IsForever ~= true and UnitClass and select(2, UnitClass("player")) == "PRIEST" then return "shadowform" end
     return "other"
 end
 

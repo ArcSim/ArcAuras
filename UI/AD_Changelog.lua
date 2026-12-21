@@ -13,6 +13,34 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.6",
+        intro = "Watch your party, sounds by file path and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Aura icons",
+                    desc = "Watch anyone in your party or raid." },
+                { title = "Group Buff",
+                    desc = "Pick which classes count." },
+                { title = "Group Buff",
+                    desc = "Click to announce who is missing it." },
+                { title = "Sounds",
+                    desc = "Type a file path in any sound list." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Edit on screen",
+                    desc = "Drag the small editor anywhere." },
+                { title = "Plus and minus",
+                    desc = "Hold to keep changing, faster as you hold." },
+                { title = "Chinese",
+                    desc = "Better wording." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Languages",
+                    desc = "Raid shows right in Korean, Russian and Chinese." },
+            } },
+        },
+    },
+    {
         version = "3.5.5",
         intro = "Edit on screen rework, a clearer sidebar and fixes.",
         sections = {
@@ -2412,6 +2440,38 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.6",
+        intro = "Watch your party, sounds by file path and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Aura icons",
+                    desc = "Watch anyone in your party or raid." },
+                { title = "Group Buff",
+                    desc = "Pick which classes count." },
+                { title = "Group Buff",
+                    desc = "Click to announce who is missing it." },
+                { title = "Sounds",
+                    desc = "Type a file path in any sound list." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Edit on screen",
+                    desc = "Drag the small editor anywhere." },
+                { title = "Plus and minus",
+                    desc = "Hold to keep changing, faster as you hold." },
+                { title = "Chinese",
+                    desc = "Better wording." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Load Conditions",
+                    desc = "Class picks work below level 10." },
+                { title = "Shadow priests",
+                    desc = "Voidform counts as Shadowform." },
+                { title = "Languages",
+                    desc = "Raid shows right in Korean, Russian and Chinese." },
+            } },
+        },
+    },
     {
         version = "3.5.5",
         intro = "Edit on screen rework, a clearer sidebar and fixes.",

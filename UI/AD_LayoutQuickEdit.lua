@@ -650,6 +650,23 @@ local function Section(i)
     return s
 end
 
+-- A held - or +: one undo step for the whole hold, the editor staying under
+-- the mouse while the item grows beside it.
+local function Hold(r, b, dir)
+    AT.HoldRepeat(b, function(n) if r.step then r.step(dir * n) end end, {
+        top = function() return r.top end,
+        begin = function()
+            QE.holding = true
+            LOS.Begin("hold")
+        end,
+        done = function(gone)
+            QE.holding = nil
+            LOS.End("hold")
+            if not gone then LOS.Redraw() end
+        end,
+    })
+end
+
 -- One row per key, built on first use and kept; Lay puts each in its
 -- section. Every kind of row: a label on the left, its control on the right.
 local function Row(key, kind)
@@ -660,7 +677,8 @@ local function Row(key, kind)
     r.label = Text(r, 14, COL.ink)
     r.label:SetPoint("LEFT", 0, 0)
     if kind == "step" then
-        r.plus = UIK.Square(r, "+", function() if r.step then r.step(1) end end)
+        r.plus = UIK.Square(r, "+")
+        Hold(r, r.plus, 1)
         r.plus:SetSize(BTN, BTN)
         r.plus:SetPoint("RIGHT", 0, 0)
         r.box = Skinned(r, COL.well, COL.line2)
@@ -668,7 +686,8 @@ local function Row(key, kind)
         r.box:SetPoint("RIGHT", r.plus, "LEFT", -6, 0)
         r.box.fs = Text(r.box, 14, COL.ink)
         r.box.fs:SetPoint("CENTER")
-        r.minus = UIK.Square(r, "-", function() if r.step then r.step(-1) end end)
+        r.minus = UIK.Square(r, "-")
+        Hold(r, r.minus, -1)
         r.minus:SetSize(BTN, BTN)
         r.minus:SetPoint("RIGHT", r.box, "LEFT", -6, 0)
     elseif kind == "check" then
@@ -918,8 +937,9 @@ end
 -- The rows. Each spec: key, kind, label and its callbacks; a section with
 -- no rows drops out.
 
-local function Step(key, label, value, fn)
-    return { key = key, kind = "step", label = label, value = value, step = fn }
+-- top: a held button's steps a second at most
+local function Step(key, label, value, fn, top)
+    return { key = key, kind = "step", label = label, value = value, step = fn, top = top }
 end
 
 local function Check(key, label, on, fn)
@@ -933,9 +953,11 @@ local function FieldCheck(rec, key, label, section, field)
 end
 
 local function FieldStep(rec, key, label, section, field, by)
-    if not QE.Field(rec, section, field) then return nil end
+    local def = QE.Field(rec, section, field)
+    if not def then return nil end
     local v = tonumber(QE.Get(rec, section, field)) or 0
-    return Step(key, label, v, function(d) QE.Write(rec, section, field, v + d * by) end)
+    local top = def.min and def.max and AT.HoldTop((def.max - def.min) / by) or nil
+    return Step(key, label, v, function(d) QE.Write(rec, section, field, v + d * by) end, top)
 end
 
 local function Words(key, text)
@@ -1027,7 +1049,7 @@ function QE.Content(rec)
         Add(rows, Step("scale", Tr("Scale"), math.floor(v * 100 + 0.5) .. "%", function(d)
             LOS.Change(LOS.SetScale, v + d * 0.05)
             LOS.Redraw()
-        end))
+        end, 10))
         local x, y = LOS.GetPos(rec)
         rows[#rows + 1] = { key = "laypos", kind = "laypos", x = tostring(Round(x)), y = tostring(Round(y)) }
         QE.LockRow(rec, rows)
@@ -1057,7 +1079,7 @@ function QE.Content(rec)
         local size = {}
         if (drawn[rec.id] and Tools().SizeOf(rec.id)) or QE.Field(rec, "size", "width") then
             Add(size, Step("w", Tr("Width"), QE.SizeShown(rec, "w") or "", function(d) QE.Size(rec, "w", 10 * d) end))
-            Add(size, Step("h", Tr("Height"), QE.SizeShown(rec, "h") or "", function(d) QE.Size(rec, "h", d) end))
+            Add(size, Step("h", Tr("Height"), QE.SizeShown(rec, "h") or "", function(d) QE.Size(rec, "h", d) end, 40))
         end
         secs[#secs + 1] = { title = Tr("Size"), rows = size }
         local look = {}
@@ -1156,8 +1178,32 @@ function QE.BuildEditor()
         self:SetBackdropColor(COL.sel[1], COL.sel[2], COL.sel[3], 1)
         self:SetBackdropBorderColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
     end)
+    ed:SetMovable(true)
+    ed:RegisterForDrag("LeftButton")
+    ed:SetScript("OnDragStart", function(self, button)
+        AT.CloseDropdownOutside(UIParent)
+        QE.dragging = button or "LeftButton"
+        AT.StartDrag(self, button)
+    end)
+    ed:SetScript("OnDragStop", function()
+        QE.EndDrag()
+        QE.Sync()
+    end)
     -- a dropdown's pullout inside it closes when the editor hides
-    ed:SetScript("OnHide", function() AT.CloseDropdownOutside(UIParent) end)
+    ed:SetScript("OnHide", function()
+        AT.CloseDropdownOutside(UIParent)
+        QE.EndDrag()
+    end)
+end
+
+-- The drag ends and where the editor was dropped becomes its place.
+function QE.EndDrag()
+    if not QE.dragging then return end
+    local ed = QE.ed
+    AT.StopDrag(ed)
+    QE.dragging = nil
+    local l, t, s = ed:GetLeft(), ed:GetTop(), ed:GetScale()
+    if Num(l) and Num(t) then QE.place = { x = l * s, t = t * s } end
 end
 
 -- Lays the editor for rec (or the picked set) top to bottom and returns its
@@ -1238,8 +1284,9 @@ function QE.Fill(rec, picks)
     y = y + 1 + BODY_PAD
 
     -- the sections
-    for _, r in pairs(QE.rows) do r:Hide() end
-    local n = 0
+    -- A row that stays is never hidden, not even for a moment: that would end
+    -- the hold of a button in it.
+    local used, n = {}, 0
     for _, sd in ipairs(secs) do
         if #sd.rows > 0 then
             n = n + 1
@@ -1252,7 +1299,8 @@ function QE.Fill(rec, picks)
             local rw = inner - 2 * ROW_PAD
             for i, spec in ipairs(sd.rows) do
                 local r = QE.LayRow(spec, rw)
-                r:SetParent(s)
+                used[r] = true
+                if r:GetParent() ~= s then r:SetParent(s) end
                 r:ClearAllPoints()
                 r:SetPoint("TOPLEFT", s, "TOPLEFT", ROW_PAD, -ry)
                 r:SetWidth(rw)
@@ -1264,6 +1312,9 @@ function QE.Fill(rec, picks)
             s:Show()
             y = y + ry + SEC_GAP
         end
+    end
+    for _, r in pairs(QE.rows) do
+        if not used[r] then r:Hide() end
     end
     for i = n + 1, #QE.secs do QE.secs[i]:Hide() end
     y = y - SEC_GAP + BODY_PAD
@@ -1299,7 +1350,7 @@ function QE.LayRow(spec, rw)
     if spec.kind ~= "words" then r.label:SetText(spec.label or "") end
     if spec.kind == "step" then
         r.box.fs:SetText(tostring(spec.value or ""))
-        r.step = spec.step
+        r.step, r.top = spec.step, spec.top
     elseif spec.kind == "check" then
         r.check:SetOn(spec.on)
         r.flip = spec.flip
@@ -1348,7 +1399,8 @@ end
 -- Where the editor goes, in UIParent units: right of the item when it fits,
 -- else left; its top a little over the item's, kept under the band and on
 -- the screen. It stays where it opened while the same thing is edited,
--- unless the item grows under it.
+-- unless the item grows under it. Once dragged it opens where it was dropped,
+-- until a reload.
 function QE.ItemRect(rec)
     local LT = Tools()
     if rec.type == "layout" then
@@ -1381,6 +1433,10 @@ function QE.Spot(rec, h, s)
     local tb = LOS.toolbar
     local band = sh - ((tb and tb:IsShown() and tb:GetHeight() or 0) * s)
     local ew, eh, gap, edge = ED_W * s, h * s, ED_GAP * s, ED_EDGE * s
+    local at = QE.place
+    if at then
+        return math.max(0, math.min(at.x, sw - ew)), math.max(math.min(at.t, band), eh)
+    end
     local r = rec and QE.ItemRect(rec)
     local function clampTop(t) return math.max(math.min(t, band - edge), eh + edge) end
     local spot = QE.spot
@@ -1466,10 +1522,14 @@ function QE.Sync()
     ed:SetScale(s)
     local h = QE.Fill(rec, picks)
     ed:SetSize(ED_W, h)
-    local x, t = QE.Spot(rec, h, s)
-    ed:ClearAllPoints()
-    ed:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, t / s)
-    AT.SnapWindow(ed)
+    -- a drag whose release never reached the editor
+    if QE.dragging and not IsMouseButtonDown(QE.dragging) then QE.EndDrag() end
+    if not QE.dragging and not QE.holding then
+        local x, t = QE.Spot(rec, h, s)
+        ed:ClearAllPoints()
+        ed:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, t / s)
+        AT.SnapWindow(ed)
+    end
     ed:Show()
 end
 

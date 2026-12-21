@@ -513,6 +513,7 @@ A new Icon Group: pick its spells and items from your action bars. Out of combat
 A new rule: when something happens, what it does.
 A newer version is out: click to update your copy
 A newer version of this layout is out. Updates the layout you made from it; your own sizes and positions stay.
+A path cannot step up with ..
 A percent of the bar, or power with In power units on.
 A picture of your own: its FileDataID, or its path such as Interface/AddOns/MyMedia/glow. Enter applies it; empty = pick one above.
 A picture on screen
@@ -829,6 +830,7 @@ Always
 Always active
 Always active: it never goes Not active, On cooldown or Ready.
 Always here
+Always include yourself
 Always show
 Always: it shows all the time. Otherwise the rules below decide when it shows.
 Ambience
@@ -934,6 +936,7 @@ Any class, icon
 Any class, or tick the ones it goes on for.
 Any count
 Any enchant
+Any group member
 Any icons together; it can close the gaps when some are hidden.
 Any icons, in a grid
 Any level.
@@ -1441,6 +1444,7 @@ Charges at a count
 Charges at their own spot
 Charges left
 Charges text
+Chat is locked here.
 Chat is locked in a keystone
 Chat window
 Check %d
@@ -1487,10 +1491,13 @@ Click again to reset
 Click an action button to put it there.
 Click it and press Ctrl+C to copy it, then paste it into your browser.
 Click it, or Edit, to change it.
+Click the icon out of combat to tell your raid or party who is missing it. While on, the icon takes clicks.
 Click the icons
 Click to add it there too.
+Click to announce
 Click to choose from every picture.
 Click to choose how it pings.
+Click to count it too.
 Click to drop it
 Click to edit it. The eye hides it on screen while you edit, the lock keeps it from moving, the red x deletes it.
 Click to edit it. The eye hides it on screen while you edit, the red x deletes it.
@@ -1731,6 +1738,7 @@ Countdown size
 Countdown strata
 Countdown text
 Counted by
+Counted. Click to take it off.
 Counter text
 Counter text X
 Counter text Y
@@ -1748,6 +1756,7 @@ Counts as
 Counts as ready with
 Counts down a spell's cooldown, an aura's time left or a custom timer.
 Counts down the spell's cooldown; blank while it is ready or only the global cooldown runs.
+Counts every class again.
 Counts only this exact rank (this spell ID), not any rank of the spell.
 Counts when
 Counts your party or raid between pulls.
@@ -1828,8 +1837,10 @@ Custom ticks, seconds from the swing's start
 Custom triggers
 Custom values
 Custom, %d bands
+Custom...
 Custom: %d band, nearest first.
 Custom: %d bands, nearest first.
+Custom: %s
 Cut off previous sound
 Cut the icon to
 Cut the icons to
@@ -2196,6 +2207,7 @@ Every charge ready.
 Every charge spent, then each one recharges in turn: slot fills, recharge colour, count and countdown.
 Every class
 Every class and spec. Click a class to load only for it.
+Every class counts. Click to count only this one.
 Every class it can load for. Click a class to load only for it.
 Every condition
 Every default of this kind back to Arc's. It asks first, then whether the items you have change too.
@@ -2686,6 +2698,7 @@ Health texture
 Hear the alert sound once, on its channel.
 Hear the chosen sound once, on this icon's sound channel.
 Hear the chosen sound once.
+Hear the file once.
 Hear the file once. A new file needs a game restart before it plays.
 Hear the text once.
 Hear the voice
@@ -3542,6 +3555,7 @@ No cap
 No charges
 No charges left
 No checks yet: this band never holds.
+No count yet.
 No deck bar is written for your class yet.
 No effect yet
 No favorites yet: click the star on a texture to keep it here.
@@ -3920,6 +3934,7 @@ One totem: any rank, any slot. A totem slot: whatever is in it. My totem bar's p
 One you have not learned yet stays grey until you do.
 One-Hand
 One-time catch-up: moves EVERY action bar spell to the top rank you know, including lower ranks you placed on purpose.
+Only .ogg, .mp3 and .wav files.
 Only a spell row has a cost to mark.
 Only fire when proc is active
 Only if
@@ -3931,6 +3946,7 @@ Only its glows
 Only its glows: the spell's own look and cooldown stay, and the aura's glows show over them.
 Only load once learned
 Only load while this hand holds a weapon
+Only members of the picked classes count. None picked: every class.
 Only new
 Only new %s
 Only new ones
@@ -4751,6 +4767,7 @@ Runs in these specs
 Runs the code again from the start. Fix what stopped it first.
 Runs the code once and shows what it answers.
 SKINS
+SOUND FILE PATH
 Safe Mythic+ Reset 
 Safe Mythic+ reset
 Same as Settings
@@ -4845,6 +4862,10 @@ Selected: press Ctrl+C to copy it, then paste it anywhere.
 Selection
 Send it now
 Sender
+Sent to instance.
+Sent to party.
+Sent to raid.
+Sent to say.
 Sent to your group
 Separate X/Y spacing
 Separate aura swipe inset W/H
@@ -5448,9 +5469,11 @@ Texture name
 Textures
 Textures you use show here.
 That anchor target no longer exists, so it stays free.
+That file did not play. Check the path.
 That frame can't move this way: an Arc Auras frame, the whole screen, or what this group is anchored to.
 That is not a spell ID.
 That paste came in cut short. Paste it once more.
+That path is too long.
 That text is not a weights string.
 The 
 The Active look, its timer running with its swipe and duration text. Drag any text on the icon to place it.
@@ -5620,6 +5643,7 @@ The pack's name. Whoever imports the string sees it first.
 The pandemic window is when a recast wastes no time, right on extended DoTs too. Auras without one never glow with it.
 The part of a shield that doesn't fit past full health draws over the end of the health, so a shield on a full-health unit still shows.
 The part of each entry the rows below place.
+The path must start with Interface\\.
 The picture again, dimmed, behind it: the empty part of a fill. It hides with the picture.
 The picture as it looks while active; a fill or a ring stands at 60%.
 The picture grows and shrinks gently, in combat too.
@@ -5913,6 +5937,7 @@ Totem slot
 Totems out
 Totems out at a count
 Toy Item ID
+Track classes
 Tracked Bars
 Tracked Buffs
 Tracked auras
@@ -6588,10 +6613,12 @@ YOUR STRING
 You
 You absorbed an attack
 You already have this
+You and your party, or everyone in your raid while you are in one.
 You are level %d, in %s.
 You blocked
 You cast a spell
 You cast any spell but these
+You count even when your class is not picked.
 You crit the target
 You dodged
 You entered combat
@@ -6677,7 +6704,7 @@ Your own text
 Your own words
 Your own words, shown on the state you pick.
 Your own: %s
-Your party's pets, and the raid's while Raid is ticked.
+Your party's pets, and the raid's while Raid or Any group member is ticked.
 Your pet
 Your pet blocked
 Your pet dodged

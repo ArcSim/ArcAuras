@@ -134,6 +134,33 @@ local function Slash(msg)
             or (def and (def.name .. " count reset.")) or ("no Arc Proc called " .. tracker .. ".")))
         return
     end
+    -- "/arcauras listen voidshield" starts or stops an Arc Proc's checks for this
+    -- session, "listen" alone every one that has them (retail).
+    local lid = msg:match("^listen%s*(%S*)$")
+    if lid and SP and SP.Get then
+        local list = {}
+        if lid ~= "" then
+            list[1] = SP.Get(lid) or false
+        else
+            for _, id in ipairs(SP.order) do
+                if SP.defs[id].Listen then list[#list + 1] = SP.defs[id] end
+            end
+        end
+        for _, ld in ipairs(list) do
+            local said
+            if not ld then
+                said = "no Arc Proc called " .. lid .. "."
+            elseif not ld.Listen then
+                said = ld.name .. " has no checks."
+            else
+                ld.Listen(not ld.Listening())
+                said = ld.Listening() and (ld.name .. " checks on. After a proc, type /arcauras why " .. ld.name
+                    .. " and copy the report.") or (ld.name .. " checks off.")
+            end
+            print("|cff3fc9f2Arc Auras:|r " .. said)
+        end
+        return
+    end
     -- "/arcauras why <name or ID>": a copyable report on one item (UI\AD_WhyReport.lua)
     local whyArg = msg:match("^why%s*(.-)$")
     if whyArg and NS.WhyReport then

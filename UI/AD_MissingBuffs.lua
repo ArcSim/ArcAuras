@@ -38,8 +38,9 @@ MB.RETAIL = {
     { key = "nonlethal", name = "Non-Lethal Poison", sect = "class", class = "ROGUE", ids = { 3408, 5761, 381637 } },
     { key = "shield", name = "Lightning or Water Shield", nameSpell = { 192106, 52127 }, sect = "class", class = "SHAMAN",
       ids = { 192106, 52127 } },
+    -- Voidform counts: it takes Shadowform's place while it runs
     { key = "shadowform", name = "Shadowform", nameSpell = 232698, sect = "class", class = "PRIEST", specs = { 258 },
-      ids = { 232698 } },
+      ids = { 232698, 194249 } },
     { key = "paladinaura", name = "Paladin Aura", sect = "class", class = "PALADIN", ids = { 465, 317920, 32223 } },
     { key = "flask", name = "Flask", sect = "consumable", ids = { 1235057, 1235108, 1235110, 1235111 }, expand = true },
     { key = "rune", name = "Augment Rune", sect = "consumable", ids = { 1264426, 1295329, 1234969, 1242347, 453250 } },

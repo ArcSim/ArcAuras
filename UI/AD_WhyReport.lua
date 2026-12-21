@@ -122,6 +122,13 @@ function WR.AuraLines(r, out)
     end
     out[#out + 1] = ("Aura driver: attached%s, %d slot(s)%s%s"):format(r.parked and ", parked" or "", #slots,
         #slots > 0 and (": " .. table.concat(slots, ", ")) or "", r.shared and ", shared" or "")
+    local t = r.text
+    if t and t.locked then
+        out[#out + 1] = "  timer text: locked by the game now, ask again out of combat"
+    elseif t then
+        out[#out + 1] = ("  timer text: icon %s high, given size %s (%s), has size %s (%s)"):format(P(t.icon),
+            P(t.askedSize), P(t.askedFont), P(t.size), P(t.font))
+    end
 end
 
 -- The next-frame queue's data (Events.Report) in words.
@@ -216,7 +223,9 @@ function WR.Lines(rec)
         local DC = NS.DriverCooldown
         if DC and DC.Report then WR.DriverLines(DC.Report(rec.id), out) end
         local DA = NS.DriverAura
-        if rec.kind == "aura" and DA and DA.Report then WR.AuraLines(DA.Report(rec.id), out) end
+        -- an aura icon's, and a cooldown icon's that shows an aura over it
+        local ar = DA and DA.Report and DA.Report(rec.id)
+        if ar and (rec.kind == "aura" or ar.attached) then WR.AuraLines(ar, out) end
     elseif rec.type == "group" then
         out[#out + 1] = FrameLine("Group frame", E and E.GetGroupFrame and E.GetGroupFrame(rec.id))
         local icons = Store.IconsOf and Store.IconsOf(rec) or {}

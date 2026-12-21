@@ -722,15 +722,18 @@ function P.CellPut(cell, id, v)
     return G.SetWeight(id, cell._key, v)
 end
 
-function P.Nudge(row, dir)
+-- n steps, up or down; each is sized by the weight it starts from
+function P.Nudge(row, n)
     AT.CloseDropdown()
     local cur = P.Cur()
     if not P.Own(cur) then return end
     local now = P.CellGet(row, cur)
-    local step
-    if row._spec then step = row._spec.step else step = (math.abs(now) >= P.BIG_FROM) and P.STEP_BIG or P.STEP_SMALL end
-    local nv = math.floor((now + dir * step) * 100 + 0.5) / 100
-    if nv < 0 then nv = 0 end
+    local nv, dir = now, (n < 0) and -1 or 1
+    for _ = 1, math.abs(n) do
+        local step
+        if row._spec then step = row._spec.step else step = (math.abs(nv) >= P.BIG_FROM) and P.STEP_BIG or P.STEP_SMALL end
+        nv = math.max(0, math.floor((nv + dir * step) * 100 + 0.5) / 100)
+    end
     if P.CellPut(row, cur.id, nv) then P.Changed() end
 end
 
@@ -762,7 +765,7 @@ function P.WeightCell(row, stat, spec)
     cl:SetSize(P.CLUSTER_W, 22)
     local minus = AT.MakeSmallButton(cl, "-", 22)
     minus:SetPoint("LEFT", 0, 0)
-    minus:SetScript("OnClick", function() P.Nudge(cell, -1) end)
+    AT.HoldRepeat(minus, function(n) P.Nudge(cell, -n) end)
     local val = CreateFrame("EditBox", nil, cl, "BackdropTemplate")
     val:SetSize(P.BOX_W, 20)
     AT.Skin(val, COL.well)
@@ -788,7 +791,7 @@ function P.WeightCell(row, stat, spec)
     end)
     local plus = AT.MakeSmallButton(cl, "+", 22)
     plus:SetPoint("LEFT", P.BOX_W + 30, 0)
-    plus:SetScript("OnClick", function() P.Nudge(cell, 1) end)
+    AT.HoldRepeat(plus, function(n) P.Nudge(cell, n) end)
     cell.minus, cell.val, cell.plus, cell.label, cell.cluster = minus, val, plus, lbl, cl
     return cell
 end
@@ -875,6 +878,7 @@ end
 -- Goals: part of the picked scale. A stat picked in the dropdown, its goal (and for regen what Spirit and
 -- Intellect count toward it), each a - / box / + like a weight; a bar of what the worn gear gives.
 P.GOAL_STEPS = { spi = 0.05, int = 0.025 }
+P.GOAL_TOP = 40   -- a held - or +, steps a second at most
 P.goalRows = {}
 
 -- The stat the Goals section shows: the one picked, else the first with a goal, else the first.
@@ -946,13 +950,13 @@ function P.GoalRow(sp, label, field, tip, vis)
     val:SetAutoFocus(false)
     local plus = AT.MakeSmallButton(cl, "+", 22)
     plus:SetPoint("LEFT", P.BOX_W + 30, 0)
-    local function nudge(dir)
+    local function nudge(n)
         AT.CloseDropdown()
-        local v = math.floor((P.GoalNow(field) + dir * P.GoalStep(field)) * 1000 + 0.5) / 1000
+        local v = math.floor((P.GoalNow(field) + n * P.GoalStep(field)) * 1000 + 0.5) / 1000
         P.SetGoal(field, math.max(0, v))
     end
-    minus:SetScript("OnClick", function() nudge(-1) end)
-    plus:SetScript("OnClick", function() nudge(1) end)
+    AT.HoldRepeat(minus, function(n) nudge(-n) end, { top = P.GOAL_TOP })
+    AT.HoldRepeat(plus, nudge, { top = P.GOAL_TOP })
     val:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
     val:SetScript("OnEscapePressed", function(s)
         s._skip = true
@@ -1367,14 +1371,12 @@ function P.ValueLine(parent)
         end
         AT.BoxText(s, P.Num(f._now or 0))
     end)
-    f.minus:SetScript("OnClick", function()
+    local function nudge(n)
         AT.CloseDropdown()
-        if f._set then f._set(math.max(0, math.floor(((f._now or 0) - P.EX_STEP) * 10 + 0.5) / 10)) end
-    end)
-    f.plus:SetScript("OnClick", function()
-        AT.CloseDropdown()
-        if f._set then f._set(math.floor(((f._now or 0) + P.EX_STEP) * 10 + 0.5) / 10) end
-    end)
+        if f._set then f._set(math.max(0, math.floor(((f._now or 0) + n * P.EX_STEP) * 10 + 0.5) / 10)) end
+    end
+    AT.HoldRepeat(f.minus, function(n) nudge(-n) end)
+    AT.HoldRepeat(f.plus, nudge)
     f.kill:SetScript("OnClick", function()
         AT.CloseDropdown()
         if f._kill then f._kill() end

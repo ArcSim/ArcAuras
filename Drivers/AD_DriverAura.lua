@@ -51,12 +51,18 @@ end
 function Driver.IsAvailable() return IS_121 end
 
 -- The holder's height as a plain number, for text scaling (base 36). The
--- holder is our frame; an engine button's size is never read.
+-- holder is our frame; an engine button's size is never read. A button made in
+-- the load window has no holder yet: the size its icon will get, from the
+-- records, so its texts and glows are never drawn for another size.
 local function HolderPx(entry)
     local h = entry and entry.holder
     local px = h and h.GetHeight and h:GetHeight()
     if type(px) ~= "number" or (issecretvalue and issecretvalue(px)) or px <= 0 then
-        return 36
+        local E = NS.LayoutEngine
+        if h or not (E and E.IconSize and entry and entry.rec) then return 36 end
+        local w
+        w, px = E.IconSize(entry.rec)
+        return px, w
     end
     return px
 end
@@ -98,9 +104,9 @@ function Driver.NeedsEraser(rec)
 end
 
 local function AuraButtonOpts(entry)
-    local px = HolderPx(entry)
+    local px, planned = HolderPx(entry)
     local h = entry and entry.holder
-    local w = h and h.GetWidth and h:GetWidth()
+    local w = planned or (h and h.GetWidth and h:GetWidth())
     if type(w) ~= "number" or (issecretvalue and issecretvalue(w)) or w <= 0 then w = px end
     local rec = entry and entry.rec
     -- a spell icon's overlay always has its cooldown under it: the plate
@@ -177,12 +183,18 @@ Driver.TwoUnits = TwoUnits
 -- Several units (driver.units, in order, the first also driver.unit): one
 -- button per unit with the icon's aura type, each a RISE over the next, so the
 -- first unit that has the aura covers the rest; presence is never read.
--- "raid" in the list stands for raid1..raid40, one button each; "pets" for
--- the group's pets (partypet1..4, and raidpet1..40 when the raid is listed):
--- a jumping heal lands on pets too.
+-- "raid" in the list stands for raid1..raid40, one button each; "group" (Any
+-- group member) for you, party1..4 and raid1..raid40, the roster switching on
+-- only the ones that name a member now (UnitAbsent), so it works solo, in a
+-- party and in a raid; "pets" for the group's pets (partypet1..4, and
+-- raidpet1..40 when the raid or the group is listed): a jumping heal lands on
+-- pets too.
 local RAID_UNITS = {}
 for i = 1, 40 do RAID_UNITS[i] = "raid" .. i end
 Driver.RAID_UNITS = RAID_UNITS
+local GROUP_UNITS = { "player", "party1", "party2", "party3", "party4" }
+for i = 1, 40 do GROUP_UNITS[#GROUP_UNITS + 1] = RAID_UNITS[i] end
+Driver.GROUP_UNITS = GROUP_UNITS
 local PARTY_PETS, RAID_PETS = {}, {}
 for i = 1, 4 do PARTY_PETS[i] = "partypet" .. i end
 for i = 1, 40 do RAID_PETS[i] = "raidpet" .. i end
@@ -193,6 +205,20 @@ local function Listed(d, word)
     end
     return false
 end
+-- the icon watches the raid's members: Raid or Any group member listed
+local function HasRaid(d)
+    if type(d) ~= "table" or type(d.units) ~= "table" then return false end
+    return Listed(d, "raid") or Listed(d, "group")
+end
+Driver.HasRaid = HasRaid
+-- How its player and party slots follow the roster: nil without Any group
+-- member; "self" when you are in the list only through it (in a raid your raid
+-- token stands for you); "group" when You is listed on its own as well.
+local function GroupMode(d)
+    if type(d) ~= "table" or type(d.units) ~= "table" or not Listed(d, "group") then return nil end
+    return Listed(d, "player") and "group" or "self"
+end
+Driver.GroupMode = GroupMode
 local function UnitList(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return nil end
     local out, seen = {}, {}
@@ -207,9 +233,11 @@ local function UnitList(d)
     for _, u in ipairs(d.units) do
         if u == "raid" then
             Add(RAID_UNITS)
+        elseif u == "group" then
+            Add(GROUP_UNITS)
         elseif u == "pets" then
             Add(PARTY_PETS)
-            if Listed(d, "raid") then Add(RAID_PETS) end
+            if HasRaid(d) then Add(RAID_PETS) end
         elseif AURA_UNITS[u] and not seen[u] then
             seen[u] = true
             out[#out + 1] = u
@@ -224,16 +252,11 @@ function Driver.UnitTokens(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return nil end
     local out = {}
     for _, u in ipairs(d.units) do
-        if u == "raid" or u == "pets" or AURA_UNITS[u] then out[#out + 1] = u end
+        if u == "raid" or u == "group" or u == "pets" or AURA_UNITS[u] then out[#out + 1] = u end
     end
     return out
 end
 
-local function HasRaid(d)
-    if type(d) ~= "table" or type(d.units) ~= "table" then return false end
-    return Listed(d, "raid")
-end
-Driver.HasRaid = HasRaid
 local function HasPets(d)
     if type(d) ~= "table" or type(d.units) ~= "table" then return false end
     return Listed(d, "pets")
@@ -243,9 +266,11 @@ Driver.HasPets = HasPets
 -- A group button whose token names nobody it should watch now: a raid slot
 -- outside a raid or past the roster, a party pet slot outside a party or past
 -- its members, and on an icon that watches the raid, the party slots while in
--- a raid (the raid slots cover your group). Its slot is switched off so it
--- reads no auras; the roster is plain in combat.
-function Driver.UnitAbsent(unit, raidIcon)
+-- a raid (the raid slots cover your group). With Any group member (group, from
+-- GroupMode) also a party slot past the party's members, and in a raid your
+-- own player slot when the list has you only through it. Its slot is switched
+-- off so it reads no auras; the roster is plain in combat.
+function Driver.UnitAbsent(unit, raidIcon, group)
     if type(unit) ~= "string" then return false end
     local n = unit:match("^raid(%d+)$") or unit:match("^raidpet(%d+)$")
     if n then
@@ -262,9 +287,15 @@ function Driver.UnitAbsent(unit, raidIcon)
         if type(m) ~= "number" or (issecretvalue and issecretvalue(m)) then return false end
         return tonumber(n) > m - 1
     end
-    if raidIcon and unit:match("^party%d$") then
-        return inRaid
+    n = unit:match("^party(%d)$")
+    if n and raidIcon then
+        if inRaid then return true end
+        if not group then return false end
+        local m = GetNumGroupMembers and GetNumGroupMembers()
+        if type(m) ~= "number" or (issecretvalue and issecretvalue(m)) then return false end
+        return tonumber(n) > m - 1
     end
+    if unit == "player" and group == "self" then return inRaid end
     return false
 end
 
@@ -2429,11 +2460,11 @@ SyncEntryAlpha = function(entry)
     end
     -- a switched-off overlay keeps its containers at 0: only a cut's stage follows
     if entry.off then return end
-    local raidIcon = HasRaid(entry.rec.driver)
+    local raidIcon, group = HasRaid(entry.rec.driver), GroupMode(entry.rec.driver)
     for _, sub in ipairs(entry.subs) do
         local sa = a
         if LaneBlind(sub.unit, sub.harmful, entry.rec) then sa = 0 end
-        if Driver.UnitAbsent(sub.unit, raidIcon) then sa = 0 end
+        if Driver.UnitAbsent(sub.unit, raidIcon, group) then sa = 0 end
         if sub.dom then
             local pa = SyncDomain(sub.dom, holder)
             if sa > 0 and math.abs(sa - pa) > 0.01 then ShareMismatch(entry) end
@@ -2451,7 +2482,7 @@ SyncEntryAlpha = function(entry)
         local suf = (g.slot > 1) and tostring(g.slot) or ""
         local ga = a
         if not GlowIDs(rec, g.slot) or LaneBlind(g.unit, g.harmful, rec)
-            or Driver.UnitAbsent(g.unit, raidIcon) then
+            or Driver.UnitAbsent(g.unit, raidIcon, group) then
             ga = 0
         elseif not GlowsForCombat()
             and Store.Resolve(rec, "auraActive", "activeGlowCombatOnly" .. suf) == true then
@@ -2496,8 +2527,9 @@ function Driver.PetOf(unit)
     return nil
 end
 
--- The roster moved: raid and group pet slots switch on and off with who is
--- there, and a raid token that now names someone else reads its auras afresh.
+-- The roster moved: raid and group pet slots (and Any group member's own and
+-- party slots) switch on and off with who is there, and a raid token that now
+-- names someone else reads its auras afresh.
 -- Only the tokens whose member changed are rebuilt (an unreadable one always is).
 local raidSeen = {}
 function Driver.RaidRoster()
@@ -2913,8 +2945,20 @@ function Driver.AttachOverlay(rec, f)
     if rec.kind == "spell" then SyncGate(rec, f) end
 end
 
+-- The timer text on an icon's button: the font and size it was given, and what
+-- it has. Read only while the game allows it.
+local function TimerText(entry)
+    local b = entry.subs and entry.subs[1] and entry.subs[1].frame
+    if not b then return nil end
+    if AurasSecretNow() or not IsAccessible(b) then return { locked = true } end
+    local fs = b._adSwipe and b._adSwipe.GetCountdownFontString and b._adSwipe:GetCountdownFontString()
+    if not (fs and fs.GetFont) then return nil end
+    local font, size = fs:GetFont()
+    return { icon = HolderPx(entry), askedFont = fs._adAskedFont, askedSize = fs._adAskedSize, font = font, size = size }
+end
+
 -- /arcauras why (UI\AD_WhyReport.lua words it): this driver's hold on an icon.
--- Nothing on a button is read.
+-- Nothing on a button is read but its timer text's font.
 function Driver.Report(id)
     local e = entries[id]
     if not e then return { attached = false } end
@@ -2923,7 +2967,7 @@ function Driver.Report(id)
         slots[#slots + 1] = { unit = s.unit, harmful = s.harmful == true, quiet = s.quiet == true }
     end
     return { attached = true, parked = e.parked == true, slots = slots,
-        shared = e.share ~= nil and e.subs == e.share }
+        shared = e.share ~= nil and e.subs == e.share, text = TimerText(e) }
 end
 
 function Driver.Detach(id)

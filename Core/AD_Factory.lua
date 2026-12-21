@@ -2301,8 +2301,10 @@ local function StyleCountdownText(cfs, rec, kS, anchorTo, fontPath, pinOwner, sl
     local R = function(s, k) return Store.Resolve(rec, s, k) end
     local outline = R("text", "durationOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
-    cfs:SetFont(IconFont(R("text", "durationFont"), fontPath),
-        math.max(6, math.floor((R("text", "durationSize") or 14) * Factory.TextK(rec, kS) + 0.5)), outline)
+    -- kept on the text for /arcauras why: the font and size it was given
+    cfs._adAskedFont = IconFont(R("text", "durationFont"), fontPath)
+    cfs._adAskedSize = math.max(6, math.floor((R("text", "durationSize") or 14) * Factory.TextK(rec, kS) + 0.5))
+    cfs:SetFont(cfs._adAskedFont, cfs._adAskedSize, outline)
     cfs._adTextRGBA = R("text", "durationColor") or { 1, 1, 1, 1 }
     PaintText(cfs)
     local dan = R("text", "durationAnchor") or "CENTER"
@@ -7986,6 +7988,9 @@ end
 -- An icon's tooltip and click-through. An Arc Proc icon's readout shows only on
 -- an icon the mouse is meant to meet: never through click-through (the
 -- default) nor over hidden art, where an empty spot would catch the hover.
+-- Third: the icon wants clicks of its own (a group buff's Click to announce,
+-- between pulls only: in combat there is nothing to send, and the holder is
+-- hidden), which takes it out of click-through.
 function Factory.MouseTips(rec)
     local tips, thru
     if Store.MouseFor then
@@ -7997,7 +8002,11 @@ function Factory.MouseTips(rec)
     if rec.kind == "special" and (thru or Store.Resolve(rec, "appearance", "forceHideIcon") == true) then
         tips = false
     end
-    return tips, thru
+    local GBd = NS.DriverGroupBuff
+    local clicks = rec.kind == "groupbuff" and Store.Resolve(rec, "groupBuff", "announce") == true
+        and not (GBd and GBd.inCombat)
+    if clicks then thru = false end
+    return tips, thru, clicks
 end
 
 -- An icon's tooltip: "on" (while you play), "edit" (only while the options
@@ -8054,9 +8063,9 @@ function Factory.ApplyMouse(f, editMode, rec)
         f:EnableMouse(false)
         return
     end
-    local tips, thru
+    local tips, thru, clicks
     if rec then
-        tips, thru = Factory.MouseTips(rec)
+        tips, thru, clicks = Factory.MouseTips(rec)
     else
         tips = Store.GetSetting("showTooltips") ~= false and Store.GetSetting("tooltipsEditOnly") ~= true
         thru = Store.GetSetting("clickThrough") ~= false
@@ -8070,7 +8079,8 @@ function Factory.ApplyMouse(f, editMode, rec)
     end
     f:EnableMouse(true)
     if f.SetMouseClickEnabled then f:SetMouseClickEnabled(not thru) end
-    if f.SetMouseMotionEnabled then f:SetMouseMotionEnabled(tips) end
+    -- an icon taking its own clicks hears the mouse leave, so a click's answer goes with it
+    if f.SetMouseMotionEnabled then f:SetMouseMotionEnabled(tips or clicks == true) end
 end
 
 function Factory.SetEditMode(f, rec, on)

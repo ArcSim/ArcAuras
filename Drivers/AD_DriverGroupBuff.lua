@@ -74,6 +74,89 @@ function GB.Caster(rec)
     return nil
 end
 
+-- The classes it counts (groupBuff.trackClasses): a set of class tags, or nil
+-- for every class. Each stored string is parsed once.
+local picks = {}
+function GB.Pick(rec)
+    local v = Store.Resolve(rec, "groupBuff", "trackClasses")
+    if type(v) ~= "string" or v == "" then return nil end
+    local set = picks[v]
+    if set == nil then
+        set = {}
+        for tag in v:gmatch("%u+") do set[tag] = true end
+        if next(set) == nil then set = false end
+        picks[v] = set
+    end
+    return set or nil
+end
+
+local function Text(v)
+    if not Plain(v) or type(v) ~= "string" or v == "" then return nil end
+    return v
+end
+
+-- Each member's class, kept per unit: read where the game shows it (between
+-- pulls, and in the open world), so a name hidden in combat never drops or
+-- swaps a member. [unit] = { guid, class, self }
+GB.member = {}
+
+local function MyGUID() return Text(UnitGUID and UnitGUID("player")) end
+
+-- Reads a member only when the unit names someone new; nothing readable keeps
+-- what the place held (an instance hides names in combat).
+local function ReadMember(u, me)
+    local g = Text(UnitGUID and UnitGUID(u))
+    local m = GB.member[u]
+    if g and m and m.guid == g and m.class then return end
+    local tag
+    if u == "player" then
+        tag = Text(Store.ClassTag and Store.ClassTag())
+    else
+        local _, t = UnitClass(u)
+        tag = Text(t)
+    end
+    if not (g or tag) then return end
+    GB.member[u] = { guid = g, class = tag, self = u == "player" or (g ~= nil and g == me) }
+end
+
+-- The roster moved: only members who changed are read; a place no one holds is forgotten.
+function GB.ReadMembers()
+    local units = GB.Units()
+    if not units then return end
+    local me, here = MyGUID(), {}
+    for _, u in ipairs(units) do
+        here[u] = true
+        ReadMember(u, me)
+    end
+    for u in pairs(GB.member) do
+        if not here[u] then GB.member[u] = nil end
+    end
+end
+
+-- Any icon with a class pick: only then are members' classes read at all.
+function GB.NeedClasses()
+    for _, a in pairs(GB.attached) do
+        if GB.Pick(a.rec) then return true end
+    end
+    return false
+end
+
+-- Counted by the class pick: everyone with no pick; else a member whose kept
+-- class is lit, or you with Always include yourself. A member whose class was
+-- never read (joined mid-fight with a hidden name) stays out until it is.
+function GB.Allowed(rec, unit)
+    local pick = GB.Pick(rec)
+    if not pick then return true end
+    local m = GB.member[unit]
+    if not (m and m.class) and not GB.inCombat then
+        ReadMember(unit, MyGUID())
+        m = GB.member[unit]
+    end
+    if not m then return false end
+    if m.self and Store.Resolve(rec, "groupBuff", "includeSelf") == true then return true end
+    return m.class ~= nil and pick[m.class] == true
+end
+
 -- The group now: a raid's raid1..N (you among them), else you and party1-4;
 -- nil while the roster reads secret. Second value: a raid.
 function GB.Units()
@@ -122,10 +205,10 @@ function GB.Has(unit, ids, caster)
 end
 
 -- One member's state: "has", "lacks", "out" (not counted), or nil (secret).
-local function Read(unit, ids, caster)
+local function Read(rec, unit, ids, caster)
     local c = GB.Counted(unit)
     if c == nil then return nil end
-    if not c then return "out" end
+    if not c or not GB.Allowed(rec, unit) then return "out" end
     local h = GB.Has(unit, ids, caster)
     if h == nil then return nil end
     return h and "has" or "lacks"
@@ -149,7 +232,7 @@ function GB.Recount(a)
     if #ids == 0 or not units then return end
     local state = {}
     for _, u in ipairs(units) do
-        local s = Read(u, ids, caster)
+        local s = Read(a.rec, u, ids, caster)
         if s == nil then return end
         state[u] = s
     end
@@ -164,7 +247,7 @@ function GB.Update(a, dirty)
     local any = false
     for u in pairs(dirty) do
         if a.state[u] ~= nil then
-            local s = Read(u, ids, caster)
+            local s = Read(a.rec, u, ids, caster)
             if s == nil then return end
             if a.state[u] ~= s then
                 a.state[u] = s
@@ -212,6 +295,7 @@ end
 function GB.Flush()
     local full, dirty = GB.full, GB.dirty
     GB.full, GB.dirty = false, {}
+    if full and GB.NeedClasses() then GB.ReadMembers() end
     for _, a in pairs(GB.attached) do
         if full or not a.roster then GB.Recount(a) else GB.Update(a, dirty) end
         GB.Paint(a)
@@ -354,6 +438,7 @@ end
 -- Park or re-aim every slot of a set: the never-matching id while parked.
 local function AimSet(set, rec, parked)
     local DA = NS.DriverAura
+    set.parked = parked and true or false
     local ids = parked and { [0] = true } or DA.IncludeMap(rec.driver or {})
     local sig = DA.FilterSig(ids)
     local filter = DA.FilterForLane(rec.driver or {}, { harmful = false })
@@ -366,8 +451,9 @@ local function AimSet(set, rec, parked)
             if c then
                 if newFilter and c.SetAuraSlotFilterString then c:SetAuraSlotFilterString(slot.key, filter) end
                 if newIDs then c:SetAuraSlotCandidateFilters(slot.key, { includeSpellIDs = ids }) end
-                -- parked, it stops listening too (Drivers\AD_DriverAura.lua SlotOn)
-                DA.SlotOn(c, slot.key, not parked)
+                -- parked, it stops listening too (Drivers\AD_DriverAura.lua SlotOn);
+                -- a member the class pick leaves out stays off (GB.SyncLayers)
+                DA.SlotOn(c, slot.key, not parked and not slot.rest)
             end
         end
     end
@@ -532,6 +618,16 @@ local function GroupSize(raid)
     return tonumber(n)
 end
 
+-- A slot the class pick leaves out is switched off, so it stops listening;
+-- back in, on again. Legal in combat (a slot switch has no combat check).
+local function Rest(slot, off)
+    off = off and true or false
+    if (slot.rest or false) == off then return end
+    slot.rest = off
+    local DA = NS.DriverAura
+    if slot.container and DA and DA.SlotOn then DA.SlotOn(slot.container, slot.key, not off) end
+end
+
 -- The layers' alpha: the holder's fade in combat when switched on, for the set this group needs.
 function GB.SyncLayers(a)
     local sets = GB.sets[a.rec.id]
@@ -546,6 +642,7 @@ function GB.SyncLayers(a)
     local shown = GB.inCombat and a.frame:IsVisible()
     local n = GroupSize(raid)
     local F = NS.Factory
+    local pick = GB.Pick(a.rec)
     -- a set not in use gives its pictures back first, so the one in use finds the room
     local order = {}
     for _, set in pairs(sets) do
@@ -566,6 +663,11 @@ function GB.SyncLayers(a)
             local any = false
             for _, slot in ipairs(layer.slots) do
                 local here = on and Present(slot.unit, raid, n)
+                -- a member the class pick leaves out: its slot rests (no copy of
+                -- theirs wipes an any layer), and a per-member layer reads it as not there
+                local left = pick ~= nil and here and not GB.Allowed(a.rec, slot.unit)
+                if on and not set.parked then Rest(slot, left) end
+                if left and (set.kind == "party" or set.kind == "raid") then here = false end
                 if here then any = true end
                 if set.kind == "raid" then
                     for _, t in ipairs(slot.pre) do t:SetShown(not here) end
@@ -622,11 +724,22 @@ end
 
 -- Events
 
+-- Click to announce takes clicks between pulls only (Factory.MouseTips reads
+-- GB.inCombat): each combat edge sets the holder's mouse again.
+function GB.SyncMouse(a)
+    if Store.Resolve(a.rec, "groupBuff", "announce") ~= true or not Factory.ApplyMouse then return end
+    local E = NS.LayoutEngine
+    Factory.ApplyMouse(a.frame, (E and E.IsEditMode and E.IsEditMode()) == true, a.rec)
+end
+
 function GB.OnEvent(ev, unit)
     if ev == "PLAYER_REGEN_DISABLED" then
         GB.inCombat = true
         GB.ListenCounts(false)
-        for _, a in pairs(GB.attached) do GB.Paint(a) end
+        for _, a in pairs(GB.attached) do
+            GB.Paint(a)
+            GB.SyncMouse(a)
+        end
         return
     end
     if ev == "PLAYER_REGEN_ENABLED" then
@@ -634,6 +747,7 @@ function GB.OnEvent(ev, unit)
         GB.ListenCounts(true)
         for _, a in pairs(GB.attached) do
             if a.setsPending then GB.EnsureSets(a) end
+            GB.SyncMouse(a)
         end
         GB.Mark(nil)
         for _, t in ipairs(GB.RETRY) do C_Timer.After(t, function() GB.Mark(nil) end) end
@@ -712,6 +826,15 @@ local function HookHolder(f)
         local a = GB.attached[self._adRecId]
         if a and a.frame == self then GB.SyncLayers(a) end
     end)
+    -- Click to announce: the holder takes clicks only while it is on (Factory.MouseTips)
+    f:HookScript("OnMouseUp", function(self, button)
+        if button ~= "LeftButton" then return end
+        local a = GB.attached[self._adRecId]
+        if not (a and a.frame == self) or Store.Resolve(a.rec, "groupBuff", "announce") ~= true then return end
+        local E = NS.LayoutEngine
+        if E and E.IsEditMode and E.IsEditMode() then return end
+        if GB.Announce(a.rec) then GB.ShowSaid(self, a.rec) end
+    end)
 end
 
 function GB.Attach(rec, f)
@@ -720,6 +843,7 @@ function GB.Attach(rec, f)
     a.rec, a.frame = rec, f
     GB.EnsureEvents()
     HookHolder(f)
+    if GB.Pick(rec) then GB.ReadMembers() end
     GB.EnsureSets(a)
     GB.Feed(a)
 end
@@ -747,10 +871,132 @@ function GB.Refeed(id)
     if a then GB.Feed(a) end
 end
 
--- The tooltip's lines under the buff's name: the last count, and who lacks it
--- (who has it, while it reminds of nobody) when names read plain (between pulls).
+-- Click to announce
+
+GB.SAY_GAP = 2     -- seconds before a click may send again
+GB.SAID_FOR = 5    -- seconds the tooltip keeps a click's answer
+GB.SAY_MAX = 250   -- a chat line holds 255 bytes
+GB.SENT = { RAID = "Sent to raid.", PARTY = "Sent to party.", INSTANCE_CHAT = "Sent to instance.", SAY = "Sent to say." }
+
+-- Where the line goes: raid, else party, else say. A Dungeon Finder group
+-- only reaches its members through instance chat. nil while any read is secret.
+function GB.Channel()
+    local inst, home = LE_PARTY_CATEGORY_INSTANCE, LE_PARTY_CATEGORY_HOME
+    if inst and home and IsInGroup then
+        local i, h = IsInGroup(inst), IsInGroup(home)
+        if not (Plain(i) and Plain(h)) then return nil end
+        if i and not h then return "INSTANCE_CHAT" end
+    end
+    local raid = IsInRaid and IsInRaid()
+    if not Plain(raid) then return nil end
+    if raid then return "RAID" end
+    local grp = IsInGroup and IsInGroup()
+    if not Plain(grp) then return nil end
+    return grp and "PARTY" or "SAY"
+end
+
+-- The game locks addon chat in a keystone, an encounter, a rated match; an
+-- unreadable answer counts as locked. Either API may be missing.
+function GB.ChatLocked()
+    local CI = C_ChatInfo
+    if CI and CI.InChatMessagingLockdown then
+        local v = CI.InChatMessagingLockdown()
+        if not Plain(v) or v == true then return true end
+    end
+    local RA = C_RestrictedActions
+    local t = Enum and Enum.AddOnRestrictionType and Enum.AddOnRestrictionType.Chat
+    if RA and RA.IsAddOnRestrictionActive and t ~= nil then
+        local v = RA.IsAddOnRestrictionActive(t)
+        if not Plain(v) or v == true then return true end
+    end
+    return false
+end
+
+-- Who to name: those lacking it, or those carrying it while it reminds of nobody.
+local function Names(a, want)
+    local names = {}
+    for _, u in ipairs(a.roster or {}) do
+        if a.state[u] == want then
+            local nm = UnitName(u)
+            if type(nm) == "string" and Plain(nm) then names[#names + 1] = nm end
+        end
+    end
+    return names
+end
+
+-- The line a click sends: the icon's name, have / total, then who lacks it.
+-- The name loses any colour codes or bars the chat would refuse.
+function GB.AnnounceText(rec)
+    local a = GB.attached[rec.id]
+    if not (a and a.total) then return nil end
+    local name = tostring(rec.name or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|", "")
+    local head = name .. " " .. a.have .. "/" .. a.total
+    local nobody = GB.Nobody(rec)
+    local names = Names(a, nobody and "has" or "lacks")
+    if #names == 0 then return head end
+    local fmt = Tr(nobody and "Has it: %s" or "Missing: %s")
+    local list = names[1]
+    for i = 2, #names do
+        local nxt = list .. ", " .. names[i]
+        if #head + #fmt + #nxt > GB.SAY_MAX then
+            list = list .. ", ..."
+            break
+        end
+        list = nxt
+    end
+    return head .. " " .. fmt:format(list)
+end
+
+local function Said(a, words)
+    a.said, a.saidAt = words, GetTime()
+    return words
+end
+
+-- A click with Click to announce on: one line to the group, between pulls
+-- only, at most once per SAY_GAP. Returns the answer the tooltip shows, nil
+-- for a click too soon after the last line.
+function GB.Announce(rec)
+    local a = GB.attached[rec.id]
+    if not a then return nil end
+    if GB.inCombat or InCombatLockdown() then return Said(a, "Not in combat.") end
+    local now = GetTime()
+    if a.sentAt and now - a.sentAt < GB.SAY_GAP then return nil end
+    local msg = GB.AnnounceText(rec)
+    if not msg then return Said(a, "No count yet.") end
+    local ch = GB.Channel()
+    local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+    if not (ch and send) or GB.ChatLocked() then return Said(a, "Chat is locked here.") end
+    send(msg, ch)
+    a.sentAt = now
+    return Said(a, GB.SENT[ch])
+end
+
+-- The click's answer, a few seconds under the buff's name.
+local function SaidLine(a)
+    if not (a and a.said and GetTime() - (a.saidAt or 0) < GB.SAID_FOR) then return end
+    local c = NS.AT and NS.AT.COL and NS.AT.COL.arc or { 0.25, 0.79, 0.95 }
+    GameTooltip:AddLine(Tr(a.said), c[1], c[2], c[3])
+end
+
+-- After a click: the tooltip in place takes the answer; with tooltips off, a
+-- small one holds just the name and the answer until the mouse leaves.
+function GB.ShowSaid(f, rec)
+    if GameTooltip:IsOwned(f) then
+        Factory.ShowTooltip(f, rec)
+        return
+    end
+    GameTooltip:SetOwner(f, "ANCHOR_RIGHT")
+    GameTooltip:SetText(rec.name or "")
+    SaidLine(GB.attached[rec.id])
+    GameTooltip:Show()
+end
+
+-- The tooltip's lines under the buff's name: a click's answer, the last count,
+-- and who lacks it (who has it, while it reminds of nobody) when names read
+-- plain (between pulls).
 function GB.TooltipLines(rec)
     local a = GB.attached[rec.id]
+    SaidLine(a)
     if not (a and a.total) then
         GameTooltip:AddLine(Tr("Counts your party or raid between pulls."), 1, 1, 1, true)
         return
@@ -761,14 +1007,7 @@ function GB.TooltipLines(rec)
         return
     end
     local nobody = GB.Nobody(rec)
-    local want = nobody and "has" or "lacks"
-    local names = {}
-    for _, u in ipairs(a.roster or {}) do
-        if a.state[u] == want then
-            local nm = UnitName(u)
-            if type(nm) == "string" and Plain(nm) then names[#names + 1] = nm end
-        end
-    end
+    local names = Names(a, nobody and "has" or "lacks")
     if #names > 0 then
         GameTooltip:AddLine(Tr(nobody and "Has it: %s" or "Missing: %s"):format(table.concat(names, ", ")), 1, 0.82, 0, true)
     end

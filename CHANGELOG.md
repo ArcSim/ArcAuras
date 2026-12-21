@@ -1,5 +1,26 @@
 # Arc Auras
 
+## 3.5.6
+
+Watch your party, sounds by file path and fixes.
+
+### New Features
+
+- **Aura icons** - Watch anyone in your party or raid.
+- **Group Buff** - Pick which classes count.
+- **Group Buff** - Click to announce who is missing it.
+- **Sounds** - Type a file path in any sound list.
+
+### Improvements
+
+- **Edit on screen** - Drag the small editor anywhere.
+- **Plus and minus** - Hold to keep changing, faster as you hold.
+- **Chinese** - Better wording.
+
+### Bug Fixes
+
+- **Languages** - Raid shows right in Korean, Russian and Chinese.
+
 ## 3.5.5
 
 Edit on screen rework, a clearer sidebar and fixes.

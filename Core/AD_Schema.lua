@@ -1761,6 +1761,15 @@ Schema.icon = {
             desc = "Anyone lacks it: a buff the whole group needs. Nobody has it: a buff kept on one member, like Beacon of Light or Earth Shield." },
         combatShow = { d = false, t = "bool", label = "Show in combat",
             desc = "In combat the game hides buffs, so the count stops; this shows the icon, without a count, while it reminds, drawn by the game." },
+        -- who counts: class tags joined by commas, "" every class (the class icons row writes it)
+        trackClasses = { noDefault = true, d = "", t = "text", hidden = true, label = "Track classes",
+            desc = "Only members of the picked classes count. None picked: every class." },
+        includeSelf = { noDefault = true, d = false, t = "bool", label = "Always include yourself",
+            desc = "You count even when your class is not picked.",
+            dep = { field = "trackClasses", nonempty = true } },
+        -- the icon takes clicks while on (Factory.MouseTips)
+        announce = { d = false, t = "bool", label = "Click to announce",
+            desc = "Click the icon out of combat to tell your raid or party who is missing it. While on, the icon takes clicks." },
         -- the count text's words: have / total, how many lack it, or have
         countShows = { d = "haveTotal", t = "enum", values = { "haveTotal", "missing", "have" },
             labels = { haveTotal = "Have / total (3/5)", missing = "Missing (2)", have = "Have (3)" },

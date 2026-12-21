@@ -24,6 +24,8 @@ local DECK_PROCS = 1
 local WINDOW = 0.005
 local RING = 16
 local MARK_MAX = 40
+-- a Penance per global cooldown keeps one window open at a time: four is headroom
+local POOL = 4
 
 local drawn = 0
 local deckProcs = 0
@@ -35,10 +37,21 @@ local wanted = false
 local armed = false
 local epoch = 0
 local lastMBAt = -1
-local ringAt, ringId, ringN = {}, {}, 0
--- what each signal saw, and which spell updates ride in a Penance's frame
-local stats = { casts = 0, byUpdate = 0, byTurn = 0, both = 0, mbFrames = 0, unsure = 0 }
+-- the buff's updates only: detection never needs another id
+local ringAt, ringN = {}, 0
+-- the checks run only while listening (session only): every spell update in a
+-- Penance's frame, what each signal saw, and which ids ride a frame that turned
+local listening, heard = false, false
+local diagAt, diagId, diagN = {}, {}, 0
+local stats = { casts = 0, byUpdate = 0, byTurn = 0, both = 0, mbFrames = 0, unsure = 0,
+    updates = 0, fight = 0, ms = 0, slow = 0 }
 local marks = { pos = 0, neg = 0, ids = {}, n = 0 }
+-- combat as the regen events tell it, kept only while listening
+local fighting, fightAt = false, nil
+-- open Penance windows reused in place, so a cast makes no table or closure
+local wins = {}
+for i = 1, POOL do wins[i] = { t = 0, pre = false, mb = false, epoch = 0 } end
+local wHead, wOpen, wSkip = 1, 0, 0
 
 local function Ranks()
     local ni = SP.NodeInfo(NODE_ID)
@@ -71,31 +84,79 @@ local function OverrideUp()
     return o == VOID_SHIELD_ID
 end
 
--- every spell update while armed, newest over oldest: a Penance's frame may carry
--- the buff's update before or after the cast event
-local function OnSUC(sid)
-    if not armed then return end
-    local id = SP.SpellID(sid)
-    if not id then return end
-    ringN = ringN % RING + 1
-    ringAt[ringN], ringId[ringN] = GetTime(), id
+-- test mode only: what this file's handlers cost, for the tester's paste
+local function Took(t0)
+    local d = debugprofilestop() - t0
+    stats.ms = stats.ms + d
+    if d > stats.slow then stats.slow = d end
 end
 
-local function CountIn(t, id)
+-- combat seconds count while listening and armed, the span the updates are counted in
+local function Clock()
+    local on = listening and armed and fighting
+    if on and not fightAt then
+        fightAt = GetTime()
+    elseif fightAt and not on then
+        stats.fight = stats.fight + GetTime() - fightAt
+        fightAt = nil
+    end
+end
+
+local function OnRegenOff()
+    fighting = true
+    Clock()
+end
+
+local function OnRegenOn()
+    fighting = false
+    Clock()
+end
+
+-- the buff's updates while armed, newest over oldest: a Penance's frame may carry
+-- one before or after the cast event
+local function TakeSUC(sid)
+    local id = SP.SpellID(sid)
+    if not id then return end
+    if id == BUFF_ID then
+        ringN = ringN % RING + 1
+        ringAt[ringN] = GetTime()
+    end
+    if listening then
+        diagN = diagN % RING + 1
+        diagAt[diagN], diagId[diagN] = GetTime(), id
+    end
+end
+
+local function OnSUC(sid)
+    if not armed then return end
+    if not listening then return TakeSUC(sid) end
+    local t0 = debugprofilestop()
+    if fighting then stats.updates = stats.updates + 1 end
+    TakeSUC(sid)
+    Took(t0)
+end
+
+local function CountIn(t)
     local n = 0
     for i = 1, RING do
-        if ringAt[i] == t and ringId[i] == id then n = n + 1 end
+        if ringAt[i] == t then n = n + 1 end
     end
     return n
 end
 
+-- an id met earlier in the same frame was counted there; a scan, so no table per Penance
+local function SeenBefore(i, t, id)
+    for j = 1, i - 1 do
+        if diagAt[j] == t and diagId[j] == id then return true end
+    end
+    return false
+end
+
 local function Learn(t, hit)
     if hit then marks.pos = marks.pos + 1 else marks.neg = marks.neg + 1 end
-    local seen = {}
     for i = 1, RING do
-        local id = ringId[i]
-        if ringAt[i] == t and id and not seen[id] then
-            seen[id] = true
+        local id = diagId[i]
+        if diagAt[i] == t and id and not SeenBefore(i, t, id) then
             local m = marks.ids[id]
             if not m and marks.n < MARK_MAX then
                 m = { pos = 0, neg = 0 }
@@ -139,32 +200,61 @@ local function Draw(hit, unsure)
     SP.Update("voidshield")
 end
 
+-- the checks' tally of one resolved Penance
+local function Note(w, n, turned, forced, unsure)
+    if forced then
+        stats.mbFrames = stats.mbFrames + 1
+        if unsure then stats.unsure = stats.unsure + 1 end
+        return
+    end
+    if n >= 1 then stats.byUpdate = stats.byUpdate + 1 end
+    if turned then stats.byTurn = stats.byTurn + 1 end
+    if n >= 1 and turned then stats.both = stats.both + 1 end
+    -- the turn labels a frame that started with no stack up, independent of any spell update
+    if not w.pre then Learn(w.t, turned) end
+end
+
 local function Resolve(w)
     if w.epoch ~= epoch then return end
-    local n = CountIn(w.t, BUFF_ID)
+    local n = CountIn(w.t)
     local post = OverrideUp()
     local turned = (not w.pre) and post
     local hit, unsure
     -- a queued cast shares the frame: Mind Blast's event may come after the Penance's
     w.mb = w.mb or lastMBAt == w.t
-    if w.mb and MBForces() then
-        stats.mbFrames = stats.mbFrames + 1
+    local forced = w.mb and MBForces()
+    if forced then
         hit = n >= 2
         unsure = not hit and (n == 1 or turned)
-        if unsure then stats.unsure = stats.unsure + 1 end
     else
         hit = n >= 1 or turned
-        if n >= 1 then stats.byUpdate = stats.byUpdate + 1 end
-        if turned then stats.byTurn = stats.byTurn + 1 end
-        if n >= 1 and turned then stats.both = stats.both + 1 end
-        -- the turn labels a frame that started with no stack up, independent of any spell update
-        if not w.pre then Learn(w.t, turned) end
     end
+    if listening then Note(w, n, turned, forced, unsure) end
     Draw(hit, unsure)
 end
 
-local function OnCast(unit, _, spellArg)
-    if not armed then return end
+-- every timer runs this one function: windows close in the order they opened;
+-- the slot is freed first, so an error further on never wedges the pool
+local function NextWindow()
+    if wSkip > 0 then
+        wSkip = wSkip - 1
+        return
+    end
+    if wOpen == 0 then return end
+    local w = wins[wHead]
+    wHead = wHead % POOL + 1
+    wOpen = wOpen - 1
+    Resolve(w)
+end
+
+local function ResolveNext()
+    if not listening then return NextWindow() end
+    local t0 = debugprofilestop()
+    NextWindow()
+    Took(t0)
+end
+
+local function CastBody(unit, spellArg)
     if SP.Plain(unit) ~= "player" then return end
     local id = SP.SpellID(spellArg)
     if id == MIND_BLAST_ID then
@@ -172,10 +262,28 @@ local function OnCast(unit, _, spellArg)
         return
     end
     if id ~= PENANCE_ID then return end
-    stats.casts = stats.casts + 1
+    if listening then stats.casts = stats.casts + 1 end
     local t = GetTime()
-    local w = { t = t, pre = OverrideUp(), mb = lastMBAt == t, epoch = epoch }
-    C_Timer.After(WINDOW, function() Resolve(w) end)
+    -- a full pool takes more Penances than slots in one frame: the oldest resolves now, its timer skips
+    if wOpen == POOL then
+        local old = wins[wHead]
+        wHead = wHead % POOL + 1
+        wOpen = wOpen - 1
+        wSkip = wSkip + 1
+        Resolve(old)
+    end
+    local w = wins[(wHead + wOpen - 1) % POOL + 1]
+    w.t, w.pre, w.mb, w.epoch = t, OverrideUp(), lastMBAt == t, epoch
+    wOpen = wOpen + 1
+    C_Timer.After(WINDOW, ResolveNext)
+end
+
+local function OnCast(unit, _, spellArg)
+    if not armed then return end
+    if not listening then return CastBody(unit, spellArg) end
+    local t0 = debugprofilestop()
+    CastBody(unit, spellArg)
+    Took(t0)
 end
 
 local function Arm(on)
@@ -188,6 +296,7 @@ local function Arm(on)
         SP.Unlisten("UNIT_SPELLCAST_SUCCEEDED", "voidshield")
         SP.Unlisten("SPELL_UPDATE_COOLDOWN", "voidshield")
     end
+    if listening then Clock() end
 end
 
 -- the talent API is not ready on a zone change: leave the state alone then
@@ -253,13 +362,49 @@ local function Status()
     return Talented() and Tr("tracking") or Tr("not talented")
 end
 
--- for /arcauras special and the why report: what each signal saw, then every
--- spell update met in a Penance's frame, ranked by how well it follows the turn
+-- /arcauras listen voidshield: a start clears the last run, a stop keeps it for the report
+local function Listen(on)
+    on = on == true
+    if on == listening then return end
+    listening = on
+    if not on then
+        -- a fight still running lands in the report the stop keeps
+        Clock()
+        SP.Unlisten("PLAYER_REGEN_DISABLED", "voidshield")
+        SP.Unlisten("PLAYER_REGEN_ENABLED", "voidshield")
+        return
+    end
+    heard = true
+    for k in pairs(stats) do stats[k] = 0 end
+    marks.pos, marks.neg, marks.ids, marks.n = 0, 0, {}, 0
+    for i = 1, RING do diagAt[i], diagId[i] = nil, nil end
+    diagN = 0
+    fighting, fightAt = InCombatLockdown() == true, nil
+    SP.Listen("PLAYER_REGEN_DISABLED", "voidshield", OnRegenOff)
+    SP.Listen("PLAYER_REGEN_ENABLED", "voidshield", OnRegenOn)
+    Clock()
+end
+
+local function Listening()
+    return listening
+end
+
+-- for /arcauras special and the why report, built only when asked: what each signal
+-- saw and what the checks cost, then every spell update met in a Penance's frame,
+-- ranked by how well it follows the turn
 local function Diag()
+    if not listening and not heard then
+        return { "voidshield diag: checks off, type /arcauras listen voidshield to start them" }
+    end
     local out = {}
+    local fight = stats.fight + (fightAt and (GetTime() - fightAt) or 0)
     out[#out + 1] = string.format(
-        "voidshield diag: %d Penances, procs by the buff's update %d, by the turn %d, both %d, Mind Blast frames %d (unsure %d)",
-        stats.casts, stats.byUpdate, stats.byTurn, stats.both, stats.mbFrames, stats.unsure)
+        "voidshield diag: %d Penances, procs by the buff's update %d, by the turn %d, both %d, Mind Blast frames %d (unsure %d), %s",
+        stats.casts, stats.byUpdate, stats.byTurn, stats.both, stats.mbFrames, stats.unsure,
+        listening and "listening" or "stopped listening")
+    out[#out + 1] = string.format(
+        "voidshield diag, cost: %d spell updates in %.0f s of combat (%.1f a second), %.2f ms in our code (slowest call %.3f ms)",
+        stats.updates, fight, fight > 0 and stats.updates / fight or 0, stats.ms, stats.slow)
     local list = {}
     for id, m in pairs(marks.ids) do
         local a = marks.pos > 0 and m.pos / marks.pos or 0
@@ -293,5 +438,5 @@ SP.Register({
     syncEvents = { TRAIT_CONFIG_UPDATED = true, PLAYER_TALENT_UPDATE = true, ACTIVE_COMBAT_CONFIG_CHANGED = true,
         ACTIVE_TALENT_GROUP_CHANGED = true, PLAYER_SPECIALIZATION_CHANGED = true, PLAYER_LOGIN = true },
     Gate = Gate, Talented = Talented, Read = Read, Start = Start, Stop = Stop, Sync = Sync, Reset = Reset,
-    Save = Save, Load = Load, Status = Status, Diag = Diag,
+    Save = Save, Load = Load, Status = Status, Diag = Diag, Listen = Listen, Listening = Listening,
 })

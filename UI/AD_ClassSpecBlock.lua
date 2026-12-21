@@ -284,6 +284,42 @@ function CS.Rows(pg, ctx, tabVisible)
     end)
 end
 
+-- One class icon: the strip's square, art and lock. Placed by its row.
+function CS.ClassButton(parent, tag)
+    local AT = NS.AT
+    local COL = AT.COL
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(CS.ICON, CS.ICON)
+    AT.Skin(b, COL.well, COL.line)
+    local tex = b:CreateTexture(nil, "ARTWORK")
+    local px = 2 * AT.Px(b)
+    tex:SetPoint("TOPLEFT", px, -px)
+    tex:SetPoint("BOTTOMRIGHT", -px, px)
+    tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    tex:SetTexture(CS.CLASS_ICON[tag] or 134400)
+    b.tex = tex
+    -- the lock of a class the group or layout it sits in leaves out
+    local lock = b:CreateTexture(nil, "OVERLAY")
+    lock:SetSize(14, 14)
+    lock:SetPoint("BOTTOMRIGHT", -1, 1)
+    lock:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-LOCK")
+    lock:Hide()
+    b.lock = lock
+    b._adClass = tag
+    return b
+end
+
+-- Its look: lit in the class colour, on (every class) in steel, else grey.
+function CS.PaintClass(b, tag, lit, on, locked)
+    local COL = NS.AT.COL
+    local edge = lit and ClassColor(tag) or (on and COL.steel or COL.line)
+    b:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+    b.tex:SetDesaturated(not on)
+    local v = on and 1 or (locked and 0.35 or 0.5)
+    b.tex:SetVertexColor(v, v, v)
+    b.lock:SetShown(locked and true or false)
+end
+
 -- the strip: one icon per class, lit where it loads
 function CS.StripRow(pg, ctx, vis, matrix, every)
     local AT, Store = NS.AT, NS.Store
@@ -291,25 +327,8 @@ function CS.StripRow(pg, ctx, vis, matrix, every)
     local row = AT.AddRow(pg, CS.ICON + 6, vis)
     local icons = {}
     for i, cls in ipairs(matrix) do
-        local b = CreateFrame("Button", nil, row, "BackdropTemplate")
-        b:SetSize(CS.ICON, CS.ICON)
+        local b = CS.ClassButton(row, cls.tag)
         b:SetPoint("LEFT", (i - 1) * (CS.ICON + CS.GAP), 0)
-        AT.Skin(b, COL.well, COL.line)
-        local tex = b:CreateTexture(nil, "ARTWORK")
-        local px = 2 * AT.Px(b)
-        tex:SetPoint("TOPLEFT", px, -px)
-        tex:SetPoint("BOTTOMRIGHT", -px, px)
-        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        tex:SetTexture(CS.CLASS_ICON[cls.tag] or 134400)
-        b.tex = tex
-        -- the lock of a class the group or layout it sits in leaves out
-        local lock = b:CreateTexture(nil, "OVERLAY")
-        lock:SetSize(14, 14)
-        lock:SetPoint("BOTTOMRIGHT", -1, 1)
-        lock:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-LOCK")
-        lock:Hide()
-        b.lock = lock
-        b._adClass = cls.tag
         b:SetScript("OnClick", function()
             AT.CloseDropdown()
             if b._adLocked then
@@ -358,14 +377,107 @@ function CS.StripRow(pg, ctx, vis, matrix, every)
             local locked = not CS.ParentClassOK(cls, parents)
             local lit = not locked and not all and Store.ClassConditionState(r, cls.tag)
             local on = lit or (all and not locked)
-            local edge = lit and ClassColor(cls.tag) or (on and COL.steel or COL.line)
-            b:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
-            b.tex:SetDesaturated(not on)
-            local v = on and 1 or (locked and 0.35 or 0.5)
-            b.tex:SetVertexColor(v, v, v)
-            b.lock:SetShown(locked)
+            CS.PaintClass(b, cls.tag, lit, on, locked)
             b._adLit, b._adLocked = lit, locked
         end
+    end
+    return row
+end
+
+-- A class pick kept as class tags in one text field ("" = every class), for
+-- rows that count members by class (a Group Buff's Track classes).
+function CS.PickSet(v)
+    local set = {}
+    if type(v) == "string" then
+        for tag in v:gmatch("%u+") do set[tag] = true end
+    end
+    return set
+end
+
+-- The strip's own clicks: from every class a click keeps only that class,
+-- then one adds or takes off a class; taking off the last is every class again.
+function CS.PickClick(v, tag)
+    local set = CS.PickSet(v)
+    if next(set) == nil then set[tag] = true
+    elseif set[tag] then set[tag] = nil
+    else set[tag] = true end
+    local tags = {}
+    for t in pairs(set) do tags[#tags + 1] = t end
+    table.sort(tags)
+    return table.concat(tags, ",")
+end
+
+-- A row of the class icons writing a pick to `section.field` of ctx(): the
+-- label on top with "Every class" beside it while a pick is set, the icons on
+-- their own line under it at the row's full width, so the strip never narrows
+-- the section's label column.
+CS.PICK_LABEL_H = 22
+function CS.PickRow(pg, ctx, vis, section, field, label, tip)
+    local AT, Store = NS.AT, NS.Store
+    local COL = AT.COL
+    local matrix = Store.ClassSpecMatrix()
+    local row = AT.AddRow(pg, CS.PICK_LABEL_H + CS.ICON + 6, vis)
+    local lbl = AT.RowLabel(row, label)
+    lbl:ClearAllPoints()
+    lbl:SetPoint("TOPLEFT", 10, -4)
+    local strip = CreateFrame("Frame", nil, row)
+    strip:SetSize(math.max(1, #matrix * (CS.ICON + CS.GAP) - CS.GAP), CS.ICON)
+    strip:SetPoint("TOPLEFT", 10, -CS.PICK_LABEL_H)
+    local function get()
+        local r = ctx()
+        local v = r and Store.Resolve(r, section, field)
+        return type(v) == "string" and v or ""
+    end
+    local function put(v)
+        local r = ctx()
+        if not r then return end
+        Store.SetOverride(r, section, field, v)
+        Refresh(pg)
+    end
+    local icons = {}
+    for i, cls in ipairs(matrix) do
+        local b = CS.ClassButton(strip, cls.tag)
+        b:SetPoint("LEFT", (i - 1) * (CS.ICON + CS.GAP), 0)
+        b:SetScript("OnClick", function()
+            AT.CloseDropdown()
+            put(CS.PickClick(get(), cls.tag))
+        end)
+        b:SetScript("OnEnter", function()
+            GameTooltip:SetOwner(b, "ANCHOR_TOP")
+            local cc = ClassColor(cls.tag)
+            GameTooltip:AddLine(cls.name, cc[1], cc[2], cc[3])
+            local set = CS.PickSet(get())
+            local words
+            if next(set) == nil then words = "Every class counts. Click to count only this one."
+            elseif set[cls.tag] then words = "Counted. Click to take it off."
+            else words = "Click to count it too." end
+            GameTooltip:AddLine(Tr(words), COL.dim[1], COL.dim[2], COL.dim[3], true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        icons[i] = b
+    end
+    local every = AT.MakeSmallButton(row, "Every class", 76)
+    every:SetHeight(17)
+    every.fs:SetFont(AT.FONT, 10, "")
+    every:SetPoint("LEFT", lbl, "RIGHT", 10, 0)
+    every:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        put("")
+    end)
+    AT.Tooltip(every, "Every class", "Counts every class again.")
+    -- a label for the search and the column, no control in the column
+    row._colLabel = lbl
+    if tip then AT.Tooltip(row, label, tip) end
+    row._adClassIcons, row._adEvery = icons, every
+    row._sync = function()
+        local set = CS.PickSet(get())
+        local all = next(set) == nil
+        for i, cls in ipairs(matrix) do
+            local lit = not all and set[cls.tag] == true
+            CS.PaintClass(icons[i], cls.tag, lit, all or lit, false)
+        end
+        every:SetShown(not all)
     end
     return row
 end

@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 46
+AT.VERSION = 47
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -2724,11 +2724,82 @@ function AT.SliderFill(s)
     return fill
 end
 
+-- A - or + button that keeps stepping while it is held. The press takes one
+-- step; after HOLD_WAIT seconds the steps repeat, HOLD_FROM a second, and the
+-- rate doubles every HOLD_DOUBLE seconds up to top. With the mouse off the
+-- button the run waits and starts slow again when it comes back.
+-- step(n) takes n steps at once. o (all optional): top = steps a second at
+-- most (a number, or a function read as the run starts), every = the least
+-- seconds between two calls, begin() before the first step, done(gone) after
+-- the last (gone: the button was hidden, so leave the page alone).
+AT.HOLD_WAIT, AT.HOLD_FROM, AT.HOLD_DOUBLE = 0.4, 10, 0.5
+AT.HOLD_TOP, AT.HOLD_EVERY = 20, 0.1
+
+-- The top rate for a range of this many steps: about three seconds end to end.
+function AT.HoldTop(steps)
+    return math.max(8, math.min(300, (tonumber(steps) or 0) / 3))
+end
+
+function AT.HoldRepeat(b, step, o)
+    o = o or {}
+    local every = o.every or AT.HOLD_EVERY
+    local pressed, held, t, owed, since, top = false, false, 0, 0, 0, nil
+    local pump = CreateFrame("Frame", nil, b)
+    pump:Hide()
+    local function stop(gone)
+        if not held then return end
+        held = false
+        pump:Hide()
+        if o.done then o.done(gone) end
+    end
+    pump:SetScript("OnUpdate", function(_, dt)
+        -- a release the button never heard of, or a button switched off
+        if not IsMouseButtonDown("LeftButton") or not b:IsEnabled() then return stop() end
+        if not b:IsMouseOver(4, -4, -4, 4) then
+            t, owed = AT.HOLD_WAIT, 0
+            return
+        end
+        -- one slow frame is not a leap
+        dt = math.min(dt, 0.1)
+        local was = t
+        t, since = t + dt, since + dt
+        if t < AT.HOLD_WAIT then return end
+        if was < AT.HOLD_WAIT then owed = 1 end
+        top = top or (type(o.top) == "function" and o.top()) or tonumber(o.top) or AT.HOLD_TOP
+        owed = owed + dt * math.min(top, AT.HOLD_FROM * 2 ^ ((t - AT.HOLD_WAIT) / AT.HOLD_DOUBLE))
+        if owed < 1 or since < every then return end
+        local n = math.floor(owed)
+        owed, since = owed - n, 0
+        step(n)
+    end)
+    b:HookScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" or not b:IsEnabled() then return end
+        stop()
+        pressed, held = true, true
+        t, owed, since, top = 0, 0, 0, nil
+        if o.begin then o.begin() end
+        step(1)
+        if held then pump:Show() end
+    end)
+    b:HookScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" then stop() end
+    end)
+    b:HookScript("OnHide", function() stop(true) end)
+    -- the press has stepped already; a click without one steps here
+    b:SetScript("OnClick", function()
+        if pressed then pressed = false return end
+        if o.begin then o.begin() end
+        step(1)
+        if o.done then o.done() end
+    end)
+end
+
 -- A slider's writes while it is dragged. The thumb, its fill and the value box
 -- follow the mouse every frame; `set` runs at most every SLIDER_DRAG_EVERY
 -- seconds and once more on release, so a costly setter (a glow rebuilt, a page
 -- laid out) never holds the thumb back. Returns write(v), for OnValueChanged,
--- and held(), true mid-drag: a refresh then leaves the thumb where the mouse has it.
+-- held(), true mid-drag: a refresh then leaves the thumb where the mouse has it,
+-- and grab(on), which starts and ends a drag by hand (a held stepper).
 AT.SLIDER_DRAG_EVERY = 0.1
 function AT.SliderDrag(s, set)
     local dragging, pending, last = false, nil, 0
@@ -2765,7 +2836,10 @@ function AT.SliderDrag(s, set)
         pending = v
         pump:Show()
     end
-    return write, function() return dragging end
+    local function grab(on)
+        if on then dragging = true else stop() end
+    end
+    return write, function() return dragging end, grab
 end
 
 -- THE slider, the one build every slider uses: a filled track, then the
@@ -2774,6 +2848,8 @@ end
 -- anchoring the slider takes them along. o = { lo, hi (numbers, or functions
 -- re-read on every refresh), step, get, set, fmt(v) -> text, parse(text) -> v }.
 -- Returns the slider and its refresh; s.minus, s.box and s.plus are its parts.
+-- s.onStepped(), when set, runs after a - or + is let go and its last write: a
+-- setter that waits for the mouse button (a window's own scale) lands there.
 AT.SLIDER_TRAIL = 78   -- what follows the track: 8 + 14 + 2 + 38 + 2 + 14
 function AT.MakeSlider(parent, w, o)
     local step, get, set = o.step or 1, o.get, o.set
@@ -2799,7 +2875,7 @@ function AT.MakeSlider(parent, w, o)
         if step >= 1 then v = math.floor(v + 0.5) end
         return v
     end
-    local write, held   -- AT.SliderDrag's, set once the slider is made
+    local write, held, grab   -- AT.SliderDrag's, set once the slider is made
     local function refresh()
         -- a drag in hand keeps its thumb and its box: the setter lags it
         if held and held() then return end
@@ -2818,7 +2894,41 @@ function AT.MakeSlider(parent, w, o)
         local g = b:CreateFontString(nil, "OVERLAY")
         g:SetFont(AT.FONT, 11, ""); g:SetPoint("CENTER")
         g:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3]); g:SetText(glyph)
-        b:SetScript("OnClick", function() AT.CloseDropdown(); setVal((tonumber(get()) or (bounds())) + delta) end)
+        -- A held run moves the thumb and the box each frame and writes at the
+        -- pace of a drag. It counts whole steps from where it started, so a
+        -- fine step never drifts.
+        local base, total, at
+        AT.HoldRepeat(b, function(n)
+            total = total + n
+            local lo, hi = bounds()
+            local v = clamp(base + total * delta)
+            if v <= lo or v >= hi then base, total = v, 0 end
+            if v == at then return end
+            at = v
+            settingUp = true
+            s:SetValue(v)
+            settingUp = false
+            AT.BoxText(box, fmt(v))
+            write(v)
+        end, {
+            every = 0,
+            top = function()
+                local lo, hi = bounds()
+                return AT.HoldTop((hi - lo) / step)
+            end,
+            begin = function()
+                AT.CloseDropdown()
+                -- a number being typed counts first
+                if box:HasFocus() then box:ClearFocus() end
+                base, total, at = tonumber(get()) or (bounds()), 0, nil
+                grab(true)
+            end,
+            done = function(gone)
+                grab(false)
+                if not gone then refresh() end
+                if s.onStepped then s.onStepped() end
+            end,
+        })
         b:SetScript("OnEnter", function() b:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1) end)
         b:SetScript("OnLeave", function() b:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end)
         return b
@@ -2847,7 +2957,7 @@ function AT.MakeSlider(parent, w, o)
     th:SetSize(8, 10); th:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
     AT.SliderFill(s)
     s:SetMinMaxValues(bounds()); s:SetValueStep(step); s:SetObeyStepOnDrag(true)
-    write, held = AT.SliderDrag(s, set)
+    write, held, grab = AT.SliderDrag(s, set)
     s:SetScript("OnValueChanged", function(_, v)
         if settingUp then return end
         if step >= 1 then

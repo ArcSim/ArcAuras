@@ -4180,7 +4180,13 @@ local function LoadMiss(rec)
     if not Specless() then
         if c.specs then
             local spec = Store.CurSpecID()
-            if not (spec and c.specs[spec]) then return "spec" end
+            if spec then
+                if not c.specs[spec] then return "spec" end
+            else
+                -- no spec yet (below level 10): a class with every spec ticked still loads
+                local any, all = Store.ClassConditionState(rec, ClassTag())
+                if not (any and all) then return "spec" end
+            end
         end
         if c.roles then
             local role = Store.CurSpecRole()

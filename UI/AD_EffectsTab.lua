@@ -968,6 +968,7 @@ local function SoundWords(r, def)
         for _, it in ipairs((NS.Sounds and NS.Sounds.Items(false)) or {}) do
             if it.value == v then return Tr(it.text) end
         end
+        if NS.Sounds and NS.Sounds.IsPath(v) then return NS.Sounds.Label(v) end
         return v
     end
     local say = def.fields[3]

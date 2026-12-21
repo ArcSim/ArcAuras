@@ -62,10 +62,14 @@ function DS.Name(sid)
     return n
 end
 
+-- Retail: Voidform stands in for Shadowform on the bar while it runs.
+DS.STANDS_FOR = { [194249] = 232698 }
+
 -- One stance: the picked one (`want`) and the bar's (`got`) through the one
 -- matcher, any rank by name on either client.
 function DS.Same(want, got)
     if type(want) ~= "number" or type(got) ~= "number" then return false end
+    want, got = DS.STANDS_FOR[want] or want, DS.STANDS_FOR[got] or got
     return Store.SpellMatch(want, got, nil, true)
 end
 

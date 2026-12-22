@@ -714,7 +714,8 @@ ET.STATES = {
     },
     ammo = {
         { key = "ready", label = "In stock", when = "while you have ammo", alpha = READY.alpha,
-          fx = { glow = { "states.stockGlow" }, sound = { "alerts.stockSoundEnabled" } } },
+          grey = READY.grey, tint = READY.tint,
+          fx ={ glow = { "states.stockGlow" }, sound = { "alerts.stockSoundEnabled" } } },
         OUT_OF_STOCK,
         WARNING,
     },

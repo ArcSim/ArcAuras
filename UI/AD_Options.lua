@@ -10404,6 +10404,10 @@ local function BuildIconEditor(parent)
         -- Only when out of stock hides the in-stock icon: its card says so and holds the pick
         EF.LookRow("ready", "outOfStock", { "hideWhenMissing" }, function(r)
             if Store.Resolve(r, "outOfStock", "showOnlyWhenOut") == true then return "Hidden", true end
+            -- While equipped hides it while it is not worn: said where the pick is
+            if Schema.WornPick(r) and Store.Resolve(r, "outOfStock", "showWhileWorn") == true then
+                return "While equipped"
+            end
         end, { item = true, ammo = true })
     end
     AddPart(stateDef, "outOfStock", { "hideWhenMissing" })

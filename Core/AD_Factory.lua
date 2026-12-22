@@ -6595,7 +6595,9 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         and R("states", "cooldownDesaturate") == true or false)
     -- The ready look (a Custom Icon's Active) has its own grey out; a
     -- recharging spell has its own, below.
-    if desatOK and not onCooldown and (lookG == nil or bucket ~= "ready") and R("states", "readyDesaturate") == true
+    -- an ammo icon's In stock look holds only while the slot has ammo
+    local stocked = not (rec.kind == "ammo" and f._adItemEmpty)
+    if desatOK and not onCooldown and stocked and (lookG == nil or bucket ~= "ready") and R("states", "readyDesaturate") == true
         and not (R("states", "readyGreyUsable") == true and f._adUsability ~= nil) then
         f.icon:SetDesaturated(true)
     end
@@ -6672,7 +6674,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     elseif idle then
         if R("states", "idleTintEnabled") == true then tc = R("states", "idleTintColor") end
     elseif not onCooldown then
-        if R("states", "readyTintEnabled") == true then tc = R("states", "readyTintColor") end
+        if stocked and R("states", "readyTintEnabled") == true then tc = R("states", "readyTintColor") end
     elseif R("states", "cooldownTintEnabled") == true then
         tc = R("states", "cooldownTintColor")
     end

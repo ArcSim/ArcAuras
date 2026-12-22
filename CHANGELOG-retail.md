@@ -16,6 +16,7 @@ Watch your party, sounds by file path and fixes.
 - **Edit on screen** - Drag the small editor anywhere.
 - **Plus and minus** - Hold to keep changing, faster as you hold.
 - **Chinese** - Better wording.
+- **Items** - Ready says when Show is While equipped.
 
 ### Bug Fixes
 
@@ -23,6 +24,7 @@ Watch your party, sounds by file path and fixes.
 - **Shadow priests** - Voidform counts as Shadowform.
 - **Languages** - Raid shows right in Korean, Russian and Chinese.
 - **Effects** - In stock says when Show hides the icon.
+- **Effects** - Removing a stock trigger also undoes its Show setting.
 
 ## 3.5.5
 

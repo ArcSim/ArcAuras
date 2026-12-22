@@ -363,6 +363,9 @@ local CD  = { spell = true, item = true, trinket = true, timer = true, totem = t
 -- cooldown kinds and a stance icon (In the stance / Not in it)
 local CDST = { spell = true, item = true, trinket = true, timer = true, totem = true, enchant = true, special = true,
     stance = true }
+-- the ready look's grey and tint, also an ammo icon's In stock
+local READYLK = { spell = true, item = true, trinket = true, timer = true, totem = true, enchant = true, special = true,
+    stance = true, ammo = true }
 -- the cooldown-driven sounds; a special icon's own pair is the proc edge
 local USE_CD = { spell = true, item = true, trinket = true, timer = true, enchant = true, totem = true, stance = true }
 local USE = { spell = true, item = true, trinket = true, timer = true, enchant = true, special = true }
@@ -939,7 +942,7 @@ Schema.icon = {
             dep = { field = "cooldownAlphaTimed" } },
         cooldownDesaturate = { d = true, t = "bool", kinds = CDGB, label = "Desaturate on cooldown" },
         -- the ready look (a Custom Icon's Active) can grey out too
-        readyDesaturate = { d = false, t = "bool", kinds = CDST, label = "Desaturate when ready" },
+        readyDesaturate = { d = false, t = "bool", kinds = READYLK, label = "Desaturate when ready" },
         -- On: duration, stack and label texts stay bright while the icon dims.
         -- Off: they follow the state alpha.
         preserveDurationText = { d = true, t = "bool", label = "Keep texts bright while dimmed" },
@@ -1063,8 +1066,8 @@ Schema.icon = {
             dep = { field = "cooldownGlow" } },
         cooldownGlowLevel = { adv = "glow", d = 7, t = "int", min = 1, max = 30, kinds = CDG, label = "Cooldown glow frame level",
             dep = { field = "cooldownGlow" } },
-        readyTintEnabled = { d = false, t = "bool", kinds = CDST, label = "Ready tint" },
-        readyTintColor = { d = { 1, 1, 1, 1 }, t = "color", kinds = CDST, label = "Ready tint color", dep = { field = "readyTintEnabled" } },
+        readyTintEnabled = { d = false, t = "bool", kinds = READYLK, label = "Ready tint" },
+        readyTintColor = { d = { 1, 1, 1, 1 }, t = "color", kinds = READYLK, label = "Ready tint color", dep = { field = "readyTintEnabled" } },
         cooldownTintEnabled = { d = false, t = "bool", kinds = CDST, label = "Cooldown tint" },
         cooldownTintColor = { d = { 0.5, 0.5, 0.5, 1 }, t = "color", kinds = CDST, label = "Cooldown tint color", dep = { field = "cooldownTintEnabled" } },
         -- On by default, mirroring Blizzard's own proc overlay.

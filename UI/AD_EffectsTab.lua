@@ -1385,8 +1385,17 @@ function EF.RemoveFx(r, c, fx)
         if st.grey then Store.SetOverride(r, st.grey[1], st.grey[2], false) end
         if st.tint and st.tint.on then Store.SetOverride(r, st.tint[1], st.tint.on, false) end
         if st.timed and FieldShows(r, st.timed[1], st.timed.on) then Store.SetOverride(r, st.timed[1], st.timed.on, false) end
+        -- a row with a chip is this state's only while the chip has words; a
+        -- Show pick goes back to Always whole (its partner switches with it)
         for _, def in ipairs(LookRows(r, st)) do
-            for _, f in ipairs(def.fields) do Reset(r, def.section, f) end
+            if not def.chip or def.chip(r) then
+                for _, f in ipairs(def.fields) do
+                    Reset(r, def.section, f)
+                    local fd = FieldDef(def.section, f)
+                    if fd and fd.showPick then Reset(r, def.section, fd.showPick) end
+                    if fd and fd.wornPick then Reset(r, def.section, fd.wornPick) end
+                end
+            end
         end
         return
     end

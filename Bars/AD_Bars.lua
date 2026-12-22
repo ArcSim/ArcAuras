@@ -1310,8 +1310,16 @@ end
 -- Gradient overlay: a plain texture over the fill (statusbar fill textures do
 -- not hold gradients), clear at one side and the end colour at the other (the
 -- bottom for VERTICAL, the far end for HORIZONTAL). Plain sources only.
-local function ApplySheen(tex, rec)
+-- `path` = the fill's texture: the end colour wears it, so a strong end colour
+-- keeps the bar's pattern. A turned texture keeps the plain layer: the turn is
+-- the fill's own and the layer cannot follow it.
+local function ApplySheen(tex, rec, path)
     if not (tex.SetGradient and CreateColor) then return end
+    local art = (type(path) == "string" and path ~= "" and R(rec, "fill", "rotateTexture") ~= true) and path or WHITE
+    if tex._adSheenArt ~= art then
+        tex._adSheenArt = art
+        tex:SetTexture(art)
+    end
     local c = R(rec, "fill", "gradientColor") or { 0, 0, 0, 0.45 }
     local clear = CreateColor(c[1], c[2], c[3], 0)
     local full = CreateColor(c[1], c[2], c[3], c[4] or 0.45)
@@ -1463,7 +1471,7 @@ local function ApplyStyle(entry)
     Bars.DressRing(shell.fill, shell.fillTex, rec, ring)
     shell.sheen:ClearAllPoints()
     shell.sheen:SetAllPoints(shell.fillTex)
-    ApplySheen(shell.sheen, rec)
+    ApplySheen(shell.sheen, rec, entry.texApplied)
     shell.fill:SetRotatesTexture(not ring and R(rec, "fill", "rotateTexture") == true)
 
     -- Fill colour goes through SetStatusBarColor, reasserted here and after
@@ -1900,7 +1908,7 @@ local function LayoutSlots(entry)
             sb:Show()
         end
         if s.sheen then
-            ApplySheen(s.sheen, rec)
+            ApplySheen(s.sheen, rec, texPath)
             s.sheen:SetShown(gradientOn)
         end
     end
@@ -6108,7 +6116,7 @@ local function AuraStyleSlot(entry, s)
         bar:SetStatusBarColor(c[1], c[2], c[3], c[4] or 1)
     end
     if s.sheen then
-        ApplySheen(s.sheen, rec)
+        ApplySheen(s.sheen, rec, s.texApplied)
         s.sheen:SetShown(R(rec, "fill", "useGradient") ~= false and not ring and not (entry.auraCells and kind == "base"))
     end
     if s.dur then AuraStyleText(s.dur, entry, TEXT_DEF_BY_KEY.dur) end

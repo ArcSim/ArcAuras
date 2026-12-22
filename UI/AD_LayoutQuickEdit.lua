@@ -732,25 +732,28 @@ local function Row(key, kind)
             r.sw[i] = s
         end
     elseif kind == "pos" then
-        r.xL = Text(r, 14, COL.faint, "X")
-        r.xL:SetPoint("LEFT", 0, 0)
-        r.x = Skinned(r, COL.well, COL.line2)
-        r.x:SetSize(BOX_W, BTN)
-        r.x:SetPoint("LEFT", r.xL, "RIGHT", 6, 0)
-        r.x.fs = Text(r.x, 14, COL.ink)
-        r.x.fs:SetPoint("CENTER")
-        r.yL = Text(r, 14, COL.faint, "Y")
-        r.yL:SetPoint("LEFT", r.x, "RIGHT", 8, 0)
-        r.y = Skinned(r, COL.well, COL.line2)
-        r.y:SetSize(BOX_W, BTN)
-        r.y:SetPoint("LEFT", r.yL, "RIGHT", 6, 0)
-        r.y.fs = Text(r.y, 14, COL.ink)
-        r.y.fs:SetPoint("CENTER")
-        r.go = Button(r, "Anchor to...", function()
-            local LT = Tools()
-            if LT and LT.StartPick then LT.StartPick() end
-        end)
-        r.go:SetPoint("RIGHT", 0, 0)
+        -- X then Y, each - value + as a size step is
+        local prev
+        for _, axis in ipairs({ "x", "y" }) do
+            local a = {}
+            a.l = Text(r, 14, COL.faint, axis == "x" and "X" or "Y")
+            if prev then a.l:SetPoint("LEFT", prev, "RIGHT", 12, 0) else a.l:SetPoint("LEFT", 0, 0) end
+            a.minus = UIK.Square(r, "-")
+            Hold(a, a.minus, -1)
+            a.minus:SetSize(BTN, BTN)
+            a.minus:SetPoint("LEFT", a.l, "RIGHT", 6, 0)
+            a.box = Skinned(r, COL.well, COL.line2)
+            a.box:SetSize(BOX_W, BTN)
+            a.box:SetPoint("LEFT", a.minus, "RIGHT", 6, 0)
+            a.box.fs = Text(a.box, 14, COL.ink)
+            a.box.fs:SetPoint("CENTER")
+            a.plus = UIK.Square(r, "+")
+            Hold(a, a.plus, 1)
+            a.plus:SetSize(BTN, BTN)
+            a.plus:SetPoint("LEFT", a.box, "RIGHT", 6, 0)
+            r[axis] = a
+            prev = a.plus
+        end
     elseif kind == "laypos" then
         r.xL = Text(r, 14, COL.faint, "X")
         r.xL:SetPoint("LEFT", 0, 0)
@@ -989,8 +992,9 @@ function QE.PlaceRows(rec, rows)
     end
     Add(rows, Words("from", Tr(from)))
     local mx, my = LT.Measure(id)
+    -- each - and + moves it as the arrow keys do, one step a press
     rows[#rows + 1] = { key = "pos", kind = "pos", x = mx and tostring(Round(mx)) or "", y = my and tostring(Round(my)) or "",
-        canAnchor = EO ~= nil and EO.Anchor ~= nil }
+        stepX = function(d) QE.Nudge(rec, d, 0) end, stepY = function(d) QE.Nudge(rec, 0, d) end }
     local btns = {}
     if info and info.to ~= "other" then
         local side, align = LT.SideOf(info.src, info.dst)
@@ -1032,7 +1036,16 @@ function QE.PlaceRows(rec, rows)
         Add(rows, Words("pins", Tr("Moves with it: %s"):format(text)))
         btns[#btns + 1] = { "Edit frames", function() LT.EditFrames(id) end }
     end
+    if EO and EO.Anchor and LT.StartPick then btns[#btns + 1] = { "Anchor to...", function() LT.StartPick() end } end
     if #btns > 0 then rows[#rows + 1] = { key = "placeBtns", kind = "buttons", btns = btns } end
+end
+
+-- the X / Y steps: the item moves by whole steps, one undo step a press or hold
+function QE.Nudge(rec, dx, dy)
+    local EO = Ops()
+    if not (EO and EO.Move) or InCombatLockdown() then return end
+    LOS.Change(EO.Move, (EO.Movers and EO.Movers({ rec.id })) or { rec.id }, dx, dy)
+    LOS.Redraw()
 end
 
 function QE.LockRow(rec, rows)
@@ -1369,10 +1382,9 @@ function QE.LayRow(spec, rw)
             s.ring:SetVertexColor(c[1], c[2], c[3], 1)
         end
     elseif spec.kind == "pos" then
-        r.x.fs:SetText(spec.x)
-        r.y.fs:SetText(spec.y)
-        r.go:SetShown(spec.canAnchor)
-        r.go:SetWidth(W(r.go.fs) + 20)
+        r.x.box.fs:SetText(spec.x)
+        r.y.box.fs:SetText(spec.y)
+        r.x.step, r.y.step = spec.stepX, spec.stepY
     elseif spec.kind == "laypos" then
         if not r.x:HasFocus() then r.x:SetText(spec.x) end
         if not r.y:HasFocus() then r.y:SetText(spec.y) end
@@ -1383,15 +1395,36 @@ function QE.LayRow(spec, rw)
         r:SetHeight(math.max(18, h + 6))
     elseif spec.kind == "buttons" then
         for _, b in ipairs(r.btns) do b:Hide() end
-        local prev
-        for i = #spec.btns, 1, -1 do
+        -- in reading order, right-aligned; one that does not fit starts a new
+        -- line (long translations, or an anchored item that carries frames)
+        local lines, cur, cw = {}, {}, 0
+        for i = 1, #spec.btns do
             local b = RowButton(r, spec.btns[i][1], spec.btns[i][2])
-            b:SetWidth(W(b.fs) + 20)
-            b:ClearAllPoints()
-            if prev then b:SetPoint("RIGHT", prev, "LEFT", -6, 0) else b:SetPoint("RIGHT", r, "RIGHT", 0, 0) end
-            b:Show()
-            prev = b
+            local bw = math.min(W(b.fs) + 20, rw)
+            b:SetWidth(bw)
+            if #cur > 0 and cw + 6 + bw > rw then
+                lines[#lines + 1] = cur
+                cur, cw = {}, 0
+            end
+            cw = cw + (#cur > 0 and 6 or 0) + bw
+            cur[#cur + 1] = b
         end
+        lines[#lines + 1] = cur
+        for l, line in ipairs(lines) do
+            local prev
+            for i = #line, 1, -1 do
+                local b = line[i]
+                b:ClearAllPoints()
+                if prev then
+                    b:SetPoint("RIGHT", prev, "LEFT", -6, 0)
+                else
+                    b:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, -(ROW_H - BTN) / 2 - (l - 1) * (BTN + 4))
+                end
+                b:Show()
+                prev = b
+            end
+        end
+        r:SetHeight(ROW_H + (#lines - 1) * (BTN + 4))
     end
     return r
 end

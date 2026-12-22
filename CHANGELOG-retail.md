@@ -17,6 +17,8 @@ Watch your party, sounds by file path and fixes.
 - **Plus and minus** - Hold to keep changing, faster as you hold.
 - **Chinese** - Better wording.
 - **Items** - Ready says when Show is While equipped.
+- **Edit on screen** - Arrows for X and Y in the small editor.
+- **Arc Procs** - Proc chance can use the Maelstrom you hold.
 
 ### Bug Fixes
 
@@ -25,6 +27,9 @@ Watch your party, sounds by file path and fixes.
 - **Languages** - Raid shows right in Korean, Russian and Chinese.
 - **Effects** - In stock says when Show hides the icon.
 - **Effects** - Removing a stock trigger also undoes its Show setting.
+- **Move to** - Shows whole layout and group names.
+- **Bars** - The gradient keeps the bar's texture.
+- **Doom Winds** - 12.2 proc chance updated.
 
 ## 3.5.5
 

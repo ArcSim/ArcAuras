@@ -537,6 +537,7 @@ A ring of spells on a key
 A ring of your spells and items: hold its key, point at one and let go to cast it.
 A ring, like a cooldown
 A set duration
+A set spender cost
 A set you have a piece of. Each bonus counts on this scale by the pieces you wear.
 A share of the time
 A short flash
@@ -3456,6 +3457,7 @@ My Action Bars
 My Focus Kick is %MARKER%
 My Layouts
 My List
+My current stacks
 My point
 My sounds
 My totem bar's pick

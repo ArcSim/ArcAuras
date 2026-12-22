@@ -490,6 +490,7 @@ function CB.SpellTex(e)
     if shell.sheen then
         shell.sheen:ClearAllPoints()
         shell.sheen:SetAllPoints(t)
+        if K.ApplySheen then K.ApplySheen(shell.sheen, rec, path) end
     end
 end
 

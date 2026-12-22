@@ -6429,14 +6429,14 @@ Options.BuildYield()
         return b
     end
     if not opts.noMove then
-        local move = AT.MakeDropdown(win, host, 92,
+        -- as wide as its longest place, so no name is cut; FitBand sizes it
+        -- for the record shown before it lays the band out
+        local move = AT.MakeDropdown(win, host, nil,
             function() return MoveTargets(getRec()) end,
             function() return 0 end,
             function(v) MoveTo(getRec(), v) end)
         move:SetHeight(18)
-        -- the field always reads its first choice: wide enough for it, translated
-        local need = math.ceil(Options.TextWidth(AT.Tr("Move to..."), 11)) + 30
-        if need > 92 then move:SetWidth(need) end
+        move._adFitItems = true
         AT.Tooltip(move, "Move to", "Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.")
         Place(move)
     end
@@ -6522,7 +6522,10 @@ function Options.FitBand(band)
     end
     local GAP, EDGE, LINE = 5, 6, 22
     local acts = -GAP
-    for _, b in ipairs(band.btns) do acts = acts + b:GetWidth() + GAP end
+    for _, b in ipairs(band.btns) do
+        if b._adFitItems and b.Refresh then b.Refresh() end
+        acts = acts + b:GetWidth() + GAP
+    end
     local tail = 0
     for _, r in ipairs(band.extra) do
         local rw = (r:GetObjectType() == "FontString" and r.GetUnboundedStringWidth

@@ -354,6 +354,29 @@ function SP.Update(id)
     for _, e in pairs(list) do Push(e) end
 end
 
+-- the stacks a record's chance is for: the ones held now ("mine"), else its set cost
+function SP.SpendOf(drv)
+    if drv and drv.chanceFrom == "mine" then
+        local MSW = NS.SpecialMSW
+        local n = MSW and MSW.NextSpend()
+        if n then return n end
+    end
+    return (drv and tonumber(drv.chanceSpend)) or 10
+end
+
+-- a deck's chance for that spend
+function SP.SpendChance(size, maxProcs, pos, procsHit, drv)
+    return DM.DeckChance(size, maxProcs, pos, procsHit, SP.SpendOf(drv))
+end
+
+-- the held stacks changed: only the records whose chance follows them repaint
+function SP.StacksMoved()
+    for _, e in pairs(SP.attached) do
+        local d = e.rec.driver
+        if d and d.chanceFrom == "mine" and SP.started[e.id] and SP.defs[e.id].chanceSpend == true then Push(e) end
+    end
+end
+
 -- a proc edge, for the sound a display may play
 function SP.Proc(id)
     local list = SP.bound[id]

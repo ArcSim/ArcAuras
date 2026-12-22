@@ -34,6 +34,7 @@ local msw = {
 }
 local ascendanceActive = false
 local dwActive = false
+local told = nil   -- the count the displays last heard
 
 MSW.IsAscActive = function() return ascendanceActive end
 MSW.IsDWActive = function() return dwActive end
@@ -99,11 +100,43 @@ local function ReadLive()
     return true, aid, apps
 end
 
+-- Raging Maelstrom lets a spender take 10 stacks, else 5. The trait tree first: the
+-- spellbook has reported a taken talent as unknown.
+local RAGING_NODE, RAGING_ENTRY, RAGING_SPELL = 80938, 101801, 384149
+local function SpendCap()
+    local node = SP.NodeInfo(RAGING_NODE)
+    if node then
+        local a = node.activeEntry
+        return (a and a.entryID == RAGING_ENTRY and (a.rank or 0) > 0) and 10 or 5
+    end
+    if IsPlayerSpell then return IsPlayerSpell(RAGING_SPELL) and 10 or 5 end
+    return 10
+end
+
+-- the stacks the next spender would take, at least 1: the chance is for a spend, and
+-- there is none without a stack. nil while the count is unknown.
+function MSW.NextSpend()
+    if not registered then return nil end
+    if not msw.present then return 1 end
+    local n = msw.apps or 0
+    if n <= 0 then return nil end
+    return math.min(n, SpendCap())
+end
+
+local function Tell()
+    -- an unknown count is not "no stacks"
+    local n = msw.present and ((msw.apps or 0) > 0 and msw.apps or -1) or 0
+    if n == told then return end
+    told = n
+    SP.StacksMoved()
+end
+
 function MSW.InitFromLive()
     local present, aid, apps = ReadLive()
     msw.present = present
     msw.auraInstanceID = aid
     msw.apps = (apps and apps > 0) and apps or 0
+    Tell()
 end
 
 -- subscriber lists survive a reset: trackers re-subscribe on their own
@@ -113,6 +146,7 @@ function MSW.Reset()
     msw.apps = 0
     msw.spenderCastID = nil
     msw.spenderCastTime = 0
+    told = nil
     ascendanceActive = false
     dwActive = false
 end
@@ -209,4 +243,5 @@ OnAura = function()
         msw.apps = 0
         FireConsumeOrExpire(spent, gone)
     end
+    Tell()
 end

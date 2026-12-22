@@ -56,7 +56,7 @@ local MSW = nil
 -- inside it never procs and adds RISE_LOCKED to N. s (stacks since) and exp (procs the rule
 -- expected) are for the probe.
 local IS_122 = ((select(4, GetBuildInfo()) or 0) >= 120200)
-local RISE_A, RISE_B, RISE_LOCKED, RISE_BAR, RISE_UP = 0.01326, 0.007155, 0, 20, 4
+local RISE_A, RISE_B, RISE_LOCKED, RISE_BAR, RISE_UP = 0.012, 0.01, 0, 20, 4
 local rise = { s = 0, n = 0, procs = 0, exp = 0, last = nil }
 
 -- the chance a spend of k stacks procs when it is the Nth since the last proc
@@ -89,7 +89,7 @@ end
 -- no deck on 12.2: the Riptide counter's shape (the chance in the middle, spends since
 -- the last proc above it), never spent, no violations
 local function RiseRead(drv)
-    local spend = (drv and tonumber(drv.chanceSpend)) or 10
+    local spend = SP.SpendOf(drv)
     local n = rise.n
     local whole = math.floor(n)
     return {
@@ -481,11 +481,10 @@ local function Read(drv)
         return r
     end
     local pos = dwTotalStacks % DECK_SIZE
-    local spend = (drv and tonumber(drv.chanceSpend)) or 10
     return {
         pos = pos, size = DECK_SIZE, left = DECK_SIZE - pos, drawn = pos,
         procs = dwDeckProcs, max = DECK_PROCS, procsLeft = DECK_PROCS - dwDeckProcs,
-        chance = SP.DeckChance(DECK_SIZE, DECK_PROCS, pos, dwDeckProcs, spend),
+        chance = SP.SpendChance(DECK_SIZE, DECK_PROCS, pos, dwDeckProcs, drv),
         viol = dwViolations, deck = dwDeckNumber,
         -- on the Cooldown Manager path with no Doom Winds icon bound, no proc counts
         cdmWarn = dwEnabled and not wolfMode and not (dwCDMFrame ~= nil

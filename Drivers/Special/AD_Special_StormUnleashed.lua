@@ -97,11 +97,10 @@ end
 
 local function Read(drv)
     local pos = suTotalStacks % DECK_SIZE
-    local spend = (drv and tonumber(drv.chanceSpend)) or 10
     return {
         pos = pos, size = DECK_SIZE, left = DECK_SIZE - pos, drawn = pos,
         procs = suDeckProcs, max = DECK_PROCS, procsLeft = DECK_PROCS - suDeckProcs,
-        chance = SP.DeckChance(DECK_SIZE, DECK_PROCS, pos, suDeckProcs, spend),
+        chance = SP.SpendChance(DECK_SIZE, DECK_PROCS, pos, suDeckProcs, drv),
         viol = suViolations, deck = suDeckNumber,
     }
 end

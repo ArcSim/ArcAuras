@@ -492,7 +492,29 @@ function Options.SpecialIconRows(pg, ctx, trackVis, owner)
     end, 150, nil, true)
     Stamp(reverify, "reverify", "Find the icon again")
 
-    -- the spend the chance assumes
+    -- the spend the chance assumes: a set cost, or the stacks held right now
+    local costVis = function()
+        local def = Def()
+        return vis() and def ~= nil and def.chanceSpend == true
+    end
+    local setCost = function()
+        local r = Rec()
+        return costVis() and r.driver.chanceFrom ~= "mine"
+    end
+    local from = AT.RowDropdown(pg, owner, "Chance assumes",
+        function()
+            local r = Rec()
+            return (r and r.driver.chanceFrom == "mine") and "mine" or "set"
+        end,
+        function(v)
+            local r, S = Rec(), SI()
+            if r and S then S.SetDriver(r, "chanceFrom", (v == "mine") and "mine" or nil) end
+        end,
+        function()
+            return { { value = "set", text = "A set spender cost" }, { value = "mine", text = "My current stacks" } }
+        end,
+        costVis)
+    Stamp(from, "chanceFrom", "Chance assumes")
     local spend = AT.RowSlider(pg, "Spender Maelstrom cost",
         function()
             local r = Rec()
@@ -502,15 +524,9 @@ function Options.SpecialIconRows(pg, ctx, trackVis, owner)
             local r, S = Rec(), SI()
             if r and S then S.SetDriver(r, "chanceSpend", math.floor(v + 0.5)) end
         end,
-        1, 10, 1, false, function()
-            local def = Def()
-            return vis() and def ~= nil and def.chanceSpend == true
-        end)
+        1, 10, 1, false, setCost)
     Stamp(spend, "chanceSpend", "Spender Maelstrom cost")
-    AT.RowDesc(pg, "How many stacks the next spender eats; the chance is for that many draws.", 20, function()
-        local def = Def()
-        return vis() and def ~= nil and def.chanceSpend == true
-    end)
+    AT.RowDesc(pg, "How many stacks the next spender eats; the chance is for that many draws.", 20, setCost)
     local fcVis = function()
         local def = Def()
         return vis() and def ~= nil and def.chanceForecast == true

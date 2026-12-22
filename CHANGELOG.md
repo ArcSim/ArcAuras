@@ -18,12 +18,15 @@ Watch your party, sounds by file path and fixes.
 - **Chinese** - Better wording.
 - **Ammo** - In stock can grey out or tint the icon.
 - **Items** - Ready says when Show is While equipped.
+- **Edit on screen** - Arrows for X and Y in the small editor.
 
 ### Bug Fixes
 
 - **Languages** - Raid shows right in Korean, Russian and Chinese.
 - **Effects** - In stock says when Show hides the icon.
 - **Effects** - Removing a stock trigger also undoes its Show setting.
+- **Move to** - Shows whole layout and group names.
+- **Bars** - The gradient keeps the bar's texture.
 
 ## 3.5.5
 

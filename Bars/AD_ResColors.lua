@@ -204,6 +204,7 @@ local function Build(list, rec, pt)
                     rr.fill = nil
                 end
             end
+            rr.grad = (rr.fill and type(r.grad) == "table") and ColorOf(r.grad) or nil
             -- a row read each pass: one that changes something while it holds
             rr.needs = rr.lua and (rr.fill ~= nil or rr.text ~= nil or rr.glow)
             if Runs(r, only) then
@@ -349,12 +350,13 @@ end
 function CR.Pick(e)
     local rows = e.crRows
     if not rows then
-        e.crColor, e.crText, e.crHidden = nil, nil, nil
+        e.crColor, e.crText, e.crHidden, e.crEnd = nil, nil, nil, nil
         return nil
     end
     local pv = e.isPreview == true
     local sel = pv and CR.PreviewRow(e.rec) or nil
     local win, col, txt, twin, moved = nil, nil, nil, nil, false
+    local grad = nil
     local H, nf, nt, glowHid = e.crHide, 0, 0, false
     for _, rr in ipairs(rows) do
         local h = false
@@ -400,7 +402,7 @@ function CR.Pick(e)
         end
         if h then
             -- an aura row's colour is its lane's; in the preview it is the open row's
-            if not col and rr.fill and (rr.lua or pv) then win, col = rr.idx, rr.fill end
+            if not col and rr.fill and (rr.lua or pv) then win, col, grad = rr.idx, rr.fill, rr.grad end
             if not txt and rr.text then txt, twin = rr.text, rr.idx end
         end
     end
@@ -410,6 +412,7 @@ function CR.Pick(e)
     end
     e.crColor, e.crText, e.crHidden = col, txt, (nf > 0 or nt > 0) or nil
     e.crGlowHidden = glowHid or nil
+    e.crEnd = grad
     if e.crWin ~= win then
         e.crWin = win
         CR.Visible(e)
@@ -506,6 +509,119 @@ function CR.HiddenColor(e, slot, ur, ug, ub, ua, textFill)
         H.cache[slot] = c
     end
     return K.CurveColor(e, c.curve)
+end
+
+-- The gradient's end: a row that colours the fill can bring its own (r.grad),
+-- else the bar's shows. As a rule the shell's gradient layer wears it. Layers of
+-- our own stand in for it in two cases: power that reads secret (one for each
+-- end colour, its alpha the client's answer), and a bar with an end on an aura
+-- row (each lane then draws its own gradient, and the bar's goes under them).
+
+-- True on a bar whose gradient a row's end can change: one continuous fill.
+function CR.EndsOK(rec)
+    local S = NS.Schema
+    return S ~= nil and S.ResColorsOK ~= nil and S.ResColorsOK(rec) and K.R(rec, "fill", "useGradient") ~= false
+end
+
+-- Secret power: the end colours that can show and the curve of each, 1 where
+-- the highest row that holds wears it. nil when only one can. Kept until the
+-- rows, the plain winner or the maximum move.
+local function EndPlan(e)
+    local H = e.crHide
+    if not (H and C_CurveUtil and C_CurveUtil.CreateCurve and K.CurveValue) then return nil end
+    local own, nf = e.crEnd or false, H.nf
+    local P = H.ends
+    if P and P.rows == H.rows and P.win == H.win and P.max == H.max and P.nf == nf then return P.n > 1 and P or nil end
+    P = { rows = H.rows, win = H.win, max = H.max, nf = nf, n = 1, ends = { own }, curves = {} }
+    H.ends = P
+    local at = { [own] = 1 }
+    for i = 1, nf do
+        local c = H.f[i].grad or false
+        if not at[c] then
+            P.n = P.n + 1
+            P.ends[P.n], at[c] = c, P.n
+        end
+    end
+    if P.n == 1 then return nil end
+    local xs = { 0, 1 }
+    Edges(xs, H.f, nf)
+    table.sort(xs)
+    for k = 1, P.n do P.curves[k] = C_CurveUtil.CreateCurve() end
+    local last
+    for _, x in ipairs(xs) do
+        if x >= 0 and x <= 1 and (last == nil or x > last) then
+            last = x
+            local hit = HeldAt(H.f, nf, x)
+            local c = own
+            if hit then c = hit.grad or false end
+            for k = 1, P.n do P.curves[k]:AddPoint(x, (at[c] == k) and 1 or 0) end
+        end
+    end
+    return P
+end
+
+-- Our own gradient layer i, on the fill texture: under the lanes on a bar whose
+-- lanes draw theirs, else where the shell's sits, over everything on the fill.
+local function EndLayer(e, i)
+    local sh = e.shell
+    sh.adEnds = sh.adEnds or {}
+    local L = sh.adEnds[i]
+    if not L then
+        L = CreateFrame("Frame", nil, sh)
+        L:EnableMouse(false)
+        L:SetAllPoints(sh.fill)
+        L.tex = L:CreateTexture(nil, "ARTWORK")
+        sh.adEnds[i] = L
+    end
+    -- a texture swap hands the fill a new texture object
+    if L.on ~= sh.fillTex then
+        L.on = sh.fillTex
+        L.tex:ClearAllPoints()
+        L.tex:SetAllPoints(sh.fillTex)
+    end
+    local lvl = sh.fill:GetFrameLevel() + (e.crLow and (Bars.LADDER.rule - 1) or Bars.LADDER.marks)
+    if L:GetFrameLevel() ~= lvl then L:SetFrameLevel(lvl) end
+    return L
+end
+
+-- Every refresh of a bar with an end on a row (e.crEnds), and once when it has
+-- none any more: the shell's own layer takes the bar's end back.
+function CR.PaintEnds(e)
+    local sh = e.shell
+    local sheen = sh.sheen
+    local on = e.crEnds == true
+    local own = on and e.crEnd or nil
+    local plan = (on and e.crHidden and not e.isPreview) and EndPlan(e) or nil
+    local n = plan and plan.n or ((on and e.crLow) and 1 or 0)
+    for i = 1, n do
+        local L = EndLayer(e, i)
+        local c = own
+        if plan then c = plan.ends[i] or nil end
+        -- a restyle may have moved the bar's own end, direction or texture
+        if L.pass ~= e.crEndPass or L.tex._adEnd ~= c then
+            L.pass = e.crEndPass
+            K.ApplySheen(L.tex, e.rec, e.texApplied, c)
+        end
+        if plan then
+            local v = K.CurveValue(e, plan.curves[i])
+            if v == nil then v = 0 end
+            L:SetAlpha(v)
+        else
+            L:SetAlpha(1)
+        end
+        L:Show()
+    end
+    for i = n + 1, sh.adEnds and #sh.adEnds or 0 do sh.adEnds[i]:Hide() end
+    if n > 0 then
+        sheen:Hide()
+        sh.adEndsOut = true
+        return
+    end
+    if sh.adEndsOut then
+        sh.adEndsOut = nil
+        sheen:SetShown(K.R(e.rec, "fill", "useGradient") ~= false and not e.pipsOn)
+    end
+    if sheen._adEnd ~= own then K.ApplySheen(sheen, e.rec, e.texApplied, own) end
 end
 
 -- a live bar's colour again, after a row's state may have moved; `always`:
@@ -692,12 +808,20 @@ local function Followers(st, e)
     end
 end
 
--- the look a layer wears: the bar's texture, turned as the fill turns, in the row's colour
+-- the look a layer wears: the bar's texture, turned as the fill turns, in the row's colour, and on a bar
+-- with an end on an aura row its gradient too
 local function LookOf(e, rr)
     local rec = e.rec
     local standing = (K.R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
-    return { path = K.ResolveBarTexture(K.R(rec, "fill", "texture")),
+    local look = { path = K.ResolveBarTexture(K.R(rec, "fill", "texture")),
         rot = standing and K.R(rec, "fill", "rotateTexture") == true, c = rr.fill }
+    if e.crLow then
+        local g = rr.grad or K.R(rec, "fill", "gradientColor") or { 0, 0, 0, 0.45 }
+        look.rec, look.grad = rec, rr.grad
+        look.gsig = table.concat({ K.R(rec, "fill", "gradientDir") or "VERTICAL", g[1], g[2], g[3], g[4] or 0.45,
+            tostring(K.R(rec, "fill", "rotateTexture") == true) }, ",")
+    end
+    return look
 end
 
 -- the bar's texture over the fill's rect, cut to the power's reach
@@ -711,12 +835,18 @@ local function MakeLayer(host, st)
     L.mask:SetPoint("TOPLEFT", st.mask, "TOPLEFT", 0, 0)
     L.mask:SetPoint("BOTTOMRIGHT", st.mask, "BOTTOMRIGHT", 0, 0)
     L.tex:AddMaskTexture(L.mask)
+    -- its gradient ends where the power does, as the bar's
+    L.sheen = host:CreateTexture(nil, "ARTWORK", nil, 1)
+    L.sheen:SetPoint("TOPLEFT", st.mask, "TOPLEFT", 0, 0)
+    L.sheen:SetPoint("BOTTOMRIGHT", st.mask, "BOTTOMRIGHT", 0, 0)
+    L.sheen:Hide()
     return L
 end
 
 local function LookSig(look)
     local c = look.c
     return look.path .. (look.rot and ":r:" or ":l:") .. c[1] .. "," .. c[2] .. "," .. c[3] .. "," .. (c[4] or 1)
+        .. (look.gsig and (":" .. look.gsig) or "")
 end
 
 local function PaintLayer(L, look)
@@ -727,6 +857,8 @@ local function PaintLayer(L, look)
     L.tex:SetTexture(look.path)
     if look.rot then L.tex:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0) else L.tex:SetTexCoord(0, 1, 0, 1) end
     L.tex:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+    if look.gsig then K.ApplySheen(L.sheen, look.rec, look.path, look.grad) end
+    L.sheen:SetShown(look.gsig ~= nil)
 end
 
 -- Filter edits are data only; sent outside combat, never resent unchanged.
@@ -947,7 +1079,29 @@ function CR.Styled(e)
     -- crUsab: a row reads usability (its events); crAura: one rides a lane;
     -- crIdx: the running rows by list place; crOff: the ones left out
     e.crRows, e.crUsab, e.crAura, e.crIdx, e.crOff, e.crPowered = rows, false, false, nil, skip, powered == true
-    if not rows then e.crColor, e.crText, e.crWin, e.crHidden, e.crGlowHidden = nil, nil, nil, nil, nil end
+    if not rows then
+        e.crColor, e.crText, e.crWin, e.crHidden, e.crGlowHidden, e.crEnd = nil, nil, nil, nil, nil, nil
+    end
+    -- crEnds: a row brings a gradient end; crLow: one that rides a lane. Rows
+    -- left out for another power count, so a shift moves no layer in combat.
+    local ends, low = false, false
+    if CR.EndsOK(rec) then
+        for _, set in ipairs({ rows or {}, skip or {} }) do
+            for _, rr in pairs(set) do
+                if rr.grad then
+                    ends = true
+                    if rr.slot and not e.isPreview then low = true end
+                end
+            end
+        end
+    end
+    local hadEnds = e.crEnds
+    e.crEnds, e.crLow = ends, low
+    e.crEndPass = (e.crEndPass or 0) + 1
+    if hadEnds and not ends then
+        e.crEnd = nil
+        CR.PaintEnds(e)
+    end
     local bySlot = {}
     for _, rr in ipairs(rows or {}) do
         e.crIdx = e.crIdx or {}
@@ -1071,6 +1225,10 @@ function CR.Release(e)
     end
     e.crRows, e.crWin, e.crColor, e.crText, e.crHidden, e.crHide, e.crGlowHidden = nil, nil, nil, nil, nil, nil, nil
     e.crIdx, e.crOff, e.crPowered = nil, nil, nil
+    if e.crEnds then
+        e.crEnds, e.crLow, e.crEnd = nil, nil, nil
+        CR.PaintEnds(e)
+    end
     local st = id and CR.state[id]
     if st and st.entry == e then
         st.entry = nil
@@ -1259,7 +1417,7 @@ function CR.SetRow(rec, i, key, v)
     if not cur then return false end
     if key == "when" then
         if not Store.RES_STATE_WHEN[v] or cur.when == v then return false end
-    elseif key == "fill" or key == "text" then
+    elseif key == "fill" or key == "text" or key == "grad" then
         if key == "text" and CR.AURA[cur.when] then return false end
         v = (type(v) == "table") and { tonumber(v[1]) or 1, tonumber(v[2]) or 1, tonumber(v[3]) or 1,
             tonumber(v[4]) or 1 } or nil

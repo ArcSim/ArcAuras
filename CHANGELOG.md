@@ -19,6 +19,8 @@ Watch your party, sounds by file path and fixes.
 - **Ammo** - In stock can grey out or tint the icon.
 - **Items** - Ready says when Show is While equipped.
 - **Edit on screen** - Arrows for X and Y in the small editor.
+- **Bars** - Each state can set its own gradient end color.
+- **Gear Value** - Less work on item tooltips.
 
 ### Bug Fixes
 
@@ -27,6 +29,7 @@ Watch your party, sounds by file path and fixes.
 - **Effects** - Removing a stock trigger also undoes its Show setting.
 - **Move to** - Shows whole layout and group names.
 - **Bars** - The gradient keeps the bar's texture.
+- **Glows** - Button glow is solid; lower Intensity for the old look.
 
 ## 3.5.5
 

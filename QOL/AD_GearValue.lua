@@ -18,6 +18,8 @@ GV.MAIN_HAND, GV.OFF_HAND = 16, 17
 -- an off-hand weapon hits for half damage
 GV.OFF_HAND_DPS = 0.5
 GV.CACHE_CAP = 32
+-- how long a worn item read with no stats is kept: an equip bonus's text can come after the item's own
+GV.EMPTY_SECS = 10
 
 -- The stats a scale can weigh, per game, in the order the page lists them.
 -- pct = weighed per 1%: Forever items give hit, crit and haste as rating the
@@ -638,7 +640,25 @@ function GV.EquipLoc(link)
     return loc
 end
 
+-- An item's tooltip has come: it names the item in plain text and the client
+-- holds the item. Until then no stats means not read, not none.
+function GV.LinesCame(link, lines)
+    if type(lines) ~= "table" or Secret(lines) then return false end
+    for i, line in ipairs(lines) do
+        local t = type(line) == "table" and line.leftText or nil
+        if Secret(t) or (t ~= nil and t == RETRIEVING_ITEM_INFO) then return false end
+        if i == 1 and (type(t) ~= "string" or t == "") then return false end
+    end
+    if lines[1] == nil then return false end
+    local held = C_Item and C_Item.IsItemDataCachedByID
+    local id = tonumber(link:match("item:(%d+)"))
+    if not (held and id) then return true end
+    local ok = held(id)
+    return not Secret(ok) and ok == true
+end
+
 local wornCache, wornCount = {}, 0
+local wornEmpty = {}   -- [link] = when it was read with no stats
 
 -- A worn item's link and stats. Stats are kept by link, which changes with
 -- the item. Returns nil for an empty slot, false when the slot reads secret.
@@ -646,17 +666,20 @@ function GV.Worn(slot)
     local link = GetInventoryItemLink("player", slot)
     if Secret(link) then return false end
     if type(link) ~= "string" then return nil end
-    local stats = wornCache[link]
-    if stats then return link, stats end
+    local stats, emptyAt = wornCache[link], wornEmpty[link]
+    if stats and not (emptyAt and GetTime() - emptyAt >= GV.EMPTY_SECS) then return link, stats end
     local get = C_TooltipInfo and C_TooltipInfo.GetInventoryItem
     local data = get and get("player", slot)
     local lines = (not Secret(data) and type(data) == "table") and data.lines or nil
     local any
     stats, any = GV.ItemStats(link, lines)
-    if any then
-        if wornCount >= GV.CACHE_CAP then wornCache, wornCount = {}, 0 end
+    if any or GV.LinesCame(link, lines) then
+        if not wornCache[link] then
+            if wornCount >= GV.CACHE_CAP then wornCache, wornEmpty, wornCount = {}, {}, 0 end
+            wornCount = wornCount + 1
+        end
         wornCache[link] = stats
-        wornCount = wornCount + 1
+        wornEmpty[link] = not any and GetTime() or nil
     end
     return link, stats
 end

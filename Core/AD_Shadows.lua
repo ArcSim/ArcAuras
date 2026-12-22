@@ -24,6 +24,7 @@ function SH.Scriptless() return NS.IsForever ~= true end
 -- "gcd" (the GCD spell itself: its cooldown IS the GCD), or "totem" (sid = the
 -- slot; GetTotemDuration answers nil for an empty slot, so fed = lit)
 function SH.Feed(sh, dur, sid, kind, force)
+    sh._adUsed = true
     sh._adSid, sh._adKind, sh._adForce = sid, kind or "main", force == true or nil
     if force == true then sh._adForceAt = GetTime() end
     if dur then
@@ -37,7 +38,7 @@ function SH.Feed(sh, dur, sid, kind, force)
 end
 
 function SH.Clear(sh)
-    sh._adFed = nil
+    sh._adUsed, sh._adFed = true, nil
     sh:Clear()
     SH.Check(sh)
 end
@@ -72,6 +73,13 @@ end
 -- map = { OnShow = fn, OnHide = fn, OnCooldownDone = fn } or nil to drop them
 local running, pulse = {}, nil
 local pulseList = {}
+
+-- A new Cooldown shows until its first feed, and only Feed and Clear move it: one never
+-- fed (the charge side of a spell without charges) has no end to wait for and never ticks.
+local function Run(sh, shown)
+    running[sh] = (shown and sh._adUsed) and true or nil
+end
+
 function SH.Scripts(sh, map)
     if not SH.Scriptless() then
         for _, ev in ipairs(SH.EVENTS) do sh:SetScript(ev, map and map[ev] or nil) end
@@ -83,7 +91,7 @@ function SH.Scripts(sh, map)
     sh._adOn = map
     if map then
         sh._adWas = SH.Shown(sh)
-        if sh._adWas then running[sh] = true end
+        Run(sh, sh._adWas)
     else
         running[sh], sh._adWas = nil, nil
     end
@@ -97,7 +105,7 @@ function SH.Check(sh)
     local now = SH.Shown(sh)
     local was = sh._adWas == true
     sh._adWas = now
-    running[sh] = now or nil
+    Run(sh, now)
     if now and not was then
         if on.OnShow then on.OnShow(sh) end
     elseif was and not now then

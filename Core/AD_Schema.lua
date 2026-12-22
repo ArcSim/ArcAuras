@@ -5881,14 +5881,19 @@ function Schema.Applies(def, sectionDef, kind, mode)
 end
 
 -- A glow's Speed puts itself back in one click (the editor's Default button):
--- resetTo is its default, the game's own pace for the game's glows.
+-- resetTo is its default, the game's own pace for the game's glows. Every
+-- Intensity row says what it does to a Button glow (Factory.GlowSolid).
 do
+    local solid = { desc = "A Button glow is solid at 100%. Any lower and the icon shows through it." }
     for _, sec in pairs(Schema.icon) do
         if type(sec) == "table" and type(sec.fields) == "table" then
             for name, def in pairs(sec.fields) do
                 if type(def) == "table" and type(name) == "string" and name:find("GlowSpeed", 1, true)
                     and type(def.d) == "number" then
                     def.resetTo = def.d
+                end
+                if type(def) == "table" and type(name) == "string" and name:find("GlowIntensity", 1, true) then
+                    def.desc = solid.desc
                 end
             end
         end

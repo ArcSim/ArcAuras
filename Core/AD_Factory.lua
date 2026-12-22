@@ -4854,7 +4854,13 @@ function Factory.ButtonGlowLoop(speed, fps)
     return dur
 end
 
-local function GlowButton(host, fw, fh, r, g, bl, a, speed, native, shape)
+-- Solid at full intensity, as the glow library draws it; any lower it is added
+-- light and the icon shows through. The icon's own opacity never changes which.
+function Factory.GlowSolid(inten)
+    return (tonumber(inten) or 1) >= 0.995
+end
+
+local function GlowButton(host, fw, fh, r, g, bl, a, speed, native, shape, inten)
     local bt = host._adBtn
     if not bt then
         bt = CreateFrame("Frame", nil, host, host._adOptIn)
@@ -4888,8 +4894,9 @@ local function GlowButton(host, fw, fh, r, g, bl, a, speed, native, shape)
         bt.ants:SetTexture(shape and (GLOW_ART .. "Ants_" .. shape) or ICON_ALERT_ANTS)
         bt._adTex = tex
     end
-    bt.outer:SetBlendMode(GlowBlend(host))
-    bt.ants:SetBlendMode(GlowBlend(host))
+    local blend = Factory.GlowSolid(inten) and "BLEND" or GlowBlend(host)
+    bt.outer:SetBlendMode(blend)
+    bt.ants:SetBlendMode(blend)
     -- the game's own colour keeps the gold art as it is
     if bt.outer.SetDesaturated then bt.outer:SetDesaturated(not native) end
     if bt.ants.SetDesaturated then bt.ants:SetDesaturated(not native) end
@@ -5630,7 +5637,8 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local Sch = NS.Schema
     local native = Sch ~= nil and Sch.GLOW_NATIVE_STYLES[ShapeStyle(gtype)] == true and R(sec, pre .. "GlowNative") == true
     local backing = ShapeStyle(gtype) == "pixel" and R(sec, pre .. "GlowBacking") == true
-    local a = (native and 1 or (c[4] or 1)) * (R(sec, pre .. "GlowIntensity") or 1) * (alphaMul or 1)
+    local inten = R(sec, pre .. "GlowIntensity") or 1
+    local a = (native and 1 or (c[4] or 1)) * inten * (alphaMul or 1)
     local speed = math.max(0.05, R(sec, pre .. "GlowSpeed") or 0.25)
     local xo = R(sec, pre .. "GlowXOffset") or 0
     local yo = R(sec, pre .. "GlowYOffset") or 0
@@ -5672,7 +5680,8 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local gw, gh = GlowBase(plan, shape, w, h, b._adPxRef or b)
     local sig = table.concat({ gtype, w, h, gw, gh, c[1], c[2], c[3], a, speed, xo, yo,
         lines, th, parts, scale, lvl, strata, base or -1,
-        frac or -1, dash, mx, my, levelTo or -1, native and 1 or 0, backing and 1 or 0, window and 1 or 0 }, ":")
+        frac or -1, dash, mx, my, levelTo or -1, native and 1 or 0, backing and 1 or 0, window and 1 or 0,
+        Factory.GlowSolid(inten) and 1 or 0 }, ":")
     -- a glow in the pandemic window has a host of its own, inside the window's
     -- frame; its other host goes dark
     window = window and PandemicFrame(b, base) or nil
@@ -5777,7 +5786,7 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     elseif gtype == "pandemic" then
         GlowPandemic(host, W, H, r, g, bl, a, native)
     else
-        GlowButton(host, W, H, r, g, bl, a, speed, native, shape)
+        GlowButton(host, W, H, r, g, bl, a, speed, native, shape, inten)
     end
     -- an exact level holds the style frames on it too, so nothing of the glow
     -- reaches the next rung; otherwise they sit one over the host
@@ -6996,7 +7005,7 @@ local function TexLaneStart(f, key, gtype, p)
         if style == "proc" or style == "procloop" then
             GlowProc(host, W, H, r, g, bl, a, p.native, shape, GlowLoopTime(p.speed, p.speedRef))
         else
-            GlowButton(host, W, H, r, g, bl, a, p.speed, p.native, shape)
+            GlowButton(host, W, H, r, g, bl, a, p.speed, p.native, shape, p.inten)
         end
     elseif gtype == "pandemic" then
         GlowPandemic(host, W, H, c[1], c[2], c[3], p.native and (p.inten or 1) or (c[4] or 1), p.native)
@@ -7101,7 +7110,7 @@ local function LaneLook(rec, sec, glowPrefix, gtype, p, inten)
     if shape and st ~= "shapefill" and Factory.SkinGlowShape(rec) == shape then p.skin = Factory.SkinPlan(rec) or nil end
     local sk = p.skin and (":k" .. tostring(p.skin.id) .. "x" .. tostring(p.skin.scale)
         .. (p.skin.gloss and "g" or "") .. (p.skin.backdrop and "d" or "")) or ""
-    return (p.native and (":n" .. p.inten) or "") .. (p.border and ":b" or "") .. (p.fade and (":o" .. p.fade) or "") .. sk
+    return (Factory.GlowSolid(p.inten) and "" or ":i") .. (p.native and (":n" .. p.inten) or "") .. (p.border and ":b" or "") .. (p.fade and (":o" .. p.fade) or "") .. sk
 end
 Factory.LaneLook = LaneLook
 

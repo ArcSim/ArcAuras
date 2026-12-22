@@ -456,6 +456,7 @@
 : matches again (
 < All kinds
 A 2.6 second timer that runs out and starts again.
+A Button glow is solid at 100%. Any lower and the icon shows through it.
 A Cooldown Manager icon
 A Custom Icon or Bar
 A Custom Icon or Bar's value
@@ -1514,6 +1515,7 @@ Click to load in this spec too.
 Click to load only for it.
 Click to pick   Right-click or Esc: cancel
 Click to pick the fill color while this row holds. Right-click to keep the bar's own.
+Click to pick the gradient's end color while this row holds. Right-click to keep the bar's own.
 Click to pick the texts color while this row holds. Right-click to keep the bar's own.
 Click to pick this talent.
 Click to require this talent.

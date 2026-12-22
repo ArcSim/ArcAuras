@@ -19,6 +19,9 @@ Watch your party, sounds by file path and fixes.
 - **Items** - Ready says when Show is While equipped.
 - **Edit on screen** - Arrows for X and Y in the small editor.
 - **Arc Procs** - Proc chance can use the Maelstrom you hold.
+- **Bars** - Each state can set its own gradient end color.
+- **Gear Value** - Less work on item tooltips.
+- **Performance** - Less work while nothing is on cooldown.
 
 ### Bug Fixes
 
@@ -30,6 +33,7 @@ Watch your party, sounds by file path and fixes.
 - **Move to** - Shows whole layout and group names.
 - **Bars** - The gradient keeps the bar's texture.
 - **Doom Winds** - 12.2 proc chance updated.
+- **Glows** - Button glow is solid; lower Intensity for the old look.
 
 ## 3.5.5
 

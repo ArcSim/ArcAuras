@@ -204,13 +204,13 @@ function RSO.Label(r)
 end
 
 -- The colour picker on a cell: a pick writes, a cancel puts back what was
--- there (nil: the bar's own).
-local function PickColor(c, alpha, set)
+-- there (nil: the bar's own). from: the colour a first pick starts at.
+local function PickColor(c, alpha, set, from)
     local AT = NS.AT
     AT.CloseDropdown()
     if not (ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow) then return end
     local had = type(c) == "table"
-    if not had then c = (NS.Schema and NS.Schema.RES_COLOR_DEFAULT) or { 0.66, 0.42, 1, 1 } end
+    if not had then c = from or (NS.Schema and NS.Schema.RES_COLOR_DEFAULT) or { 0.66, 0.42, 1, 1 } end
     local was = { c[1], c[2], c[3], c[4] or 1 }
     local ready, last = false, nil
     local function pick()
@@ -1171,12 +1171,17 @@ function Options.ResStateRows(pg, ctx, vis, owner)
     -- The open row's editor
 
     Pause()
+    -- the open row colours the fill of a bar with a gradient: it can bring the end colour
+    local function HasEnd()
+        local r, g = Rec(), SelRow()
+        return r ~= nil and g ~= nil and type(g.fill) == "table" and CRm().EndsOK(r)
+    end
     -- Power's rule and value are on the row: a row with nothing left to tune has no editor
     local edVis = function()
         local g = SelRow()
         if not (vis() and g ~= nil) then return false end
         if not PowerView() then return true end
-        return ForPower(Rec()) or g.when ~= "full" or type(g.glow) == "table"
+        return ForPower(Rec()) or g.when ~= "full" or type(g.glow) == "table" or HasEnd()
     end
     AT.Section(pg, "State", { visibleFn = edVis })
     edSec = pg._curSection
@@ -1491,6 +1496,44 @@ function Options.ResStateRows(pg, ctx, vis, owner)
         function() return Units() end,
         function(v) Edit(function(S, r) S.SetRow(r, Sel(), "units", v) end) end,
         valueVis, "The value counts power (45 energy, 2000 mana) instead of a percent of the bar.")
+
+    -- the gradient's end under the row's fill: "keep" while it leaves the bar's
+    -- own; a first pick starts at the fill, so the bar turns one color
+    Pause()
+    local endRow = AT.AddRow(pg, 30, function() return edVis() and HasEnd() end)
+    do
+        local lbl = AT.RowLabel(endRow, "Gradient end color")
+        local sw = AT.MakeSwatch(endRow, 40, 16)
+        sw:SetPoint("LEFT", endRow._ctrlX, 0)
+        sw:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        local keep = Faint(sw, 9)
+        keep:SetPoint("CENTER", 0, 0)
+        keep:SetText(Tr("keep"))
+        sw:SetScript("OnClick", function(_, button)
+            local g, k = SelRow()
+            if not g then return end
+            local function Set(v) Edit(function(S, r) S.SetRow(r, k, "grad", v) end) end
+            if button == "RightButton" then
+                AT.CloseDropdown()
+                Set(false)
+                return
+            end
+            PickColor(g.grad, true, Set, g.fill)
+        end)
+        AT.Tooltip(sw, "Gradient end color",
+            "Click to pick the gradient's end color while this row holds. Right-click to keep the bar's own.")
+        endRow._colLabel, endRow._colCtrl = lbl, sw
+        endRow._sync = function()
+            local g = SelRow()
+            local c = g and g.grad
+            local has = type(c) == "table"
+            if has then sw:SetColor(c, c[4] or 1) end
+            sw.tex:SetShown(has)
+            keep:SetShown(not has)
+        end
+        endRow._swatch = sw
+    end
+    Stamp(endRow, "resStateEnd", "Gradient end color", "Power")
 
     -- the row's glow: its colour and gate, then the tuning in a fold
     local function GlowGet(key, dflt)

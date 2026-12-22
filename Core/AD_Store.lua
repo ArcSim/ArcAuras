@@ -5949,6 +5949,8 @@ function Store.CleanResStates(list)
                 r.cond = nil
             end
             r.fill = ResColor(r.fill, d)
+            -- the gradient's end under that fill (nil: the bar's own)
+            r.grad = r.fill and ResColor(r.grad, d) or nil
             -- an aura row's state is never read, so it has no text colour
             r.text = (w ~= "up" and w ~= "missing") and ResColor(r.text, { 1, 1, 1, 1 }) or nil
             r.glow = Store.CleanRowGlow(r.glow)

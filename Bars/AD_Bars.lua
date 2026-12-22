@@ -1312,15 +1312,17 @@ end
 -- bottom for VERTICAL, the far end for HORIZONTAL). Plain sources only.
 -- `path` = the fill's texture: the end colour wears it, so a strong end colour
 -- keeps the bar's pattern. A turned texture keeps the plain layer: the turn is
--- the fill's own and the layer cannot follow it.
-local function ApplySheen(tex, rec, path)
+-- the fill's own and the layer cannot follow it. `own` = an end colour worn in
+-- place of the bar's (a resource bar's state row), kept as tex._adEnd.
+local function ApplySheen(tex, rec, path, own)
     if not (tex.SetGradient and CreateColor) then return end
     local art = (type(path) == "string" and path ~= "" and R(rec, "fill", "rotateTexture") ~= true) and path or WHITE
     if tex._adSheenArt ~= art then
         tex._adSheenArt = art
         tex:SetTexture(art)
     end
-    local c = R(rec, "fill", "gradientColor") or { 0, 0, 0, 0.45 }
+    tex._adEnd = own
+    local c = own or R(rec, "fill", "gradientColor") or { 0, 0, 0, 0.45 }
     local clear = CreateColor(c[1], c[2], c[3], 0)
     local full = CreateColor(c[1], c[2], c[3], c[4] or 0.45)
     if (R(rec, "fill", "gradientDir") or "VERTICAL") == "HORIZONTAL" then
@@ -3868,6 +3870,7 @@ local function ResourceRefresh(entry)
     end
 
     local r, g, b, a, hidden = ResourceColor(entry)
+    if entry.crEnds then Bars.ResColor.PaintEnds(entry) end
     if hidden then
         -- the client's colour for secret power is never compared: painted
         -- every pass, the cache cleared so the plain colour paints again after
@@ -7696,6 +7699,7 @@ function PV.PaintResource(e, cur)
     e.pvShare = (range > 0) and (cur / range) or nil
     local rc = Bars.ResColor and e.crRows and Bars.ResColor.Pick(e)
     if rc then r, g, b, a = rc[1], rc[2], rc[3], rc[4] or 1 end
+    if e.crEnds then Bars.ResColor.PaintEnds(e) end
     -- as live: the pips paint from this cache, alpha included
     e.cr, e.cg, e.cb, e.ca = r, g, b, a
     shell.fill:SetStatusBarColor(r, g, b, a or 1)

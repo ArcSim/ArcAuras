@@ -20,6 +20,7 @@ Watch your party, sounds by file path and fixes.
 ### Bug Fixes
 
 - **Languages** - Raid shows right in Korean, Russian and Chinese.
+- **Effects** - In stock says when Show hides the icon.
 
 ## 3.5.5
 

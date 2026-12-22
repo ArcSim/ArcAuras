@@ -37,6 +37,8 @@ CL.versions = {
             { header = "Bug Fixes", items = {
                 { title = "Languages",
                     desc = "Raid shows right in Korean, Russian and Chinese." },
+                { title = "Effects",
+                    desc = "In stock says when Show hides the icon." },
             } },
         },
     },
@@ -2469,6 +2471,8 @@ CL.retailVersions = {
                     desc = "Voidform counts as Shadowform." },
                 { title = "Languages",
                     desc = "Raid shows right in Korean, Russian and Chinese." },
+                { title = "Effects",
+                    desc = "In stock says when Show hides the icon." },
             } },
         },
     },

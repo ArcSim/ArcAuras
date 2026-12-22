@@ -319,16 +319,18 @@ end
 
 -- A state's look settings outside its cells (Show while missing), by state
 -- key: the first lines of its Look. chip(r): the card's words for it when it
--- changes something, and true when the icon hides then. AD_Options files them.
+-- changes something, and true when the icon hides then. kindOnly: a set of
+-- the kinds it is for (nil: every kind the section has). AD_Options files them.
 EF.lookRows = {}
-function EF.LookRow(stKey, section, fields, chip)
+function EF.LookRow(stKey, section, fields, chip, kindOnly)
     local list = EF.lookRows[stKey] or {}
     EF.lookRows[stKey] = list
     -- a second build of the window files them again: once each
     for _, def in ipairs(list) do
         if def.section == section and def.fields[1] == fields[1] then return end
     end
-    list[#list + 1] = { section = section, fields = fields, lineName = "", lookRow = true, chip = chip }
+    list[#list + 1] = { section = section, fields = fields, lineName = "", lookRow = true, chip = chip,
+        kindOnly = kindOnly }
 end
 local function LookRows(r, st)
     local E, out = ET(), {}

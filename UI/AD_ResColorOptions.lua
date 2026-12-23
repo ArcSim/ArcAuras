@@ -1,7 +1,7 @@
--- AD_ResColorOptions: a resource bar's States table, the bar editor's Effects triggers Power, Spells and
--- Auras. One row per state with what it changes (fill, texts, cost mark, glow), the open row's editor under
--- the table, and Add a state. AD_Options calls Options.ResStateRows while it builds the bar pane; every edit
--- goes through NS.Bars.ResColor.
+-- AD_ResColorOptions: a resource bar's saved states as triggers of the bar editor's Effects list, one per
+-- row in the saved order, with Normal under them: what sets each off, its effects (fill, texts, cost mark,
+-- glow) and Preview as. AD_BarEffects draws the list and the tabs and asks here; AD_Options calls
+-- Options.ResStateRows while it builds the bar pane. Every edit goes through NS.Bars.ResColor.
 local ADDON, NS = ...
 local Options = NS.Options
 if not Options then return end
@@ -16,8 +16,9 @@ local function Upper(s)
     if type(s) ~= "string" or s:find("[\128-\255]") then return s end
     return s:upper()
 end
+RSO.Upper = Upper
 
--- The states, in the Add pick's order: a spell's, an aura's, the power's.
+-- The states, a spell's, an aura's, the power's, a condition's.
 -- The aura ones need the aura engine (missing: the client that can draw a
 -- look only while it is gone).
 RSO.KINDS = {
@@ -33,34 +34,15 @@ RSO.KINDS = {
     { value = "full", text = "Full power" },
     { value = "while", text = "A condition is true" },
 }
--- The triggers that draw this table. A trigger only filters which rows it
--- shows: a row keeps its place in the saved list, so what wins never changes.
-RSO.VIEWS = {
-    Power = { below = true, above = true, full = true },
-    Spells = { enough = true, usable = true, ready = true, recharging = true, cooldown = true },
-    Auras = { up = true, missing = true },
-    Conditions = { ["while"] = true },
-}
-RSO.VIEW_ORDER = { "Power", "Spells", "Auras", "Conditions" }
 -- a power row's rule, on the row itself
 RSO.RULES = { { value = "below", text = "At or below" }, { value = "above", text = "At or above" },
     { value = "full", text = "Full power" } }
-RSO.GLOWS = { { value = "off", text = "Off" }, { value = "pixel", text = "Pixel" }, { value = "autocast", text = "Autocast" } }
+RSO.GLOWS = { { value = "pixel", text = "Pixel" }, { value = "autocast", text = "Autocast" } }
 RSO.AURA_IDS = "Aura name or spell IDs"
-RSO.NOTE = "Fill and texts: the highest row that holds wins. A glow shows while its row holds."
--- the table's columns, measured from the row's right edge; power is the For
--- column, on an Automatic power bar only
-RSO.COLS = { remove = { w = 20 }, move = { w = 30 }, glow = { w = 76 }, mark = { w = 62 }, text = { w = 40 },
-    fill = { w = 40 }, power = { w = 52 } }
-RSO.GAP = 8
--- a Power row's own controls, left of its first cell: the room beside the trigger list is tight
-RSO.RULE_W, RSO.VALUE_W, RSO.ROW_LEFT = 88, 36, 206
 -- a power row's value steps by this, and stays in 1 to 99 as a percent
 RSO.VALUE_STEP = 5
--- the open row per bar
+-- the open trigger's place per bar, 0 for Normal
 RSO.sel = {}
--- the state each trigger's Add pick is on
-RSO.addKinds = {}
 -- an Automatic bar's row for every power, and the look of a row for another
 -- power than the one previewed: still there and still clickable
 RSO.FOR_ALL = "All powers"
@@ -116,10 +98,9 @@ local function StrW(fs)
     return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
 end
 
--- The picked power is let go: the preview and the Add pick follow the power
--- in use again.
+-- The picked power is let go: the preview follows the power in use again.
 function RSO.ClearPreview()
-    RSO.addFor, RSO.pvId = nil, nil
+    RSO.pvId = nil
     local C = CRm()
     if not (C and C.previewPower ~= nil) then return end
     C.previewPower = nil
@@ -159,7 +140,7 @@ function RSO.CondItems(rec, keep)
     for i, c in ipairs(C.CATEGORIES or {}) do catRank[c.id] = i end
     for i, d in ipairs(C.VOCAB) do
         if d.key == keep or not C.Offered or C.Offered(d, rec, "showWhen") then
-            out[#out + 1] = { value = d.key, text = Tr(d.text or d.key), rank = (catRank[d.cat] or 99) * 1000 + i }
+            out[#out + 1] = { value = d.key, text = Tr(d.text or d.key), cat = d.cat, rank = (catRank[d.cat] or 99) * 1000 + i }
         end
     end
     table.sort(out, function(a, b) return a.rank < b.rank end)
@@ -240,1304 +221,1125 @@ function RSO.AuraFills(rows, i)
     return n
 end
 
--- The trigger the table is drawn for, or nil.
-function RSO.View()
-    local ui = Options.ui
-    local s = ui and ui.barSec and ui.barSec.Effects
-    return (s ~= nil and RSO.VIEWS[s] ~= nil) and s or nil
+-- The Effects tab lists every saved row as a trigger of its own, in the saved
+-- order, and Normal under them. They share one sub-tab; the open one is named
+-- by its place, "rs1" the top row, and "rsn" Normal.
+RSO.SUB, RSO.NORMAL = "States", "rsn"
+-- what sets a row off: a power level, a spell, an aura, a condition
+RSO.GROUP = { below = "power", above = "power", full = "power",
+    enough = "spell", usable = "spell", ready = "spell", recharging = "spell", cooldown = "spell",
+    up = "aura", missing = "aura", ["while"] = "cond" }
+-- + Add a trigger's tiles and the state each one starts at
+RSO.TILES = { ["rs:power"] = "below", ["rs:spell"] = "enough", ["rs:aura"] = "up", ["rs:cond"] = "while" }
+RSO.TILE_ORDER = { "rs:power", "rs:spell", "rs:aura", "rs:cond" }
+RSO.NEW_VALUE = 50
+-- a trigger's effects in tab order, and the words on their strips
+RSO.FX = { "fill", "text", "mark", "glow" }
+RSO.STRIP = { fill = "Fill color while it holds", text = "Text color while it holds",
+    mark = "Marks what its spells cost on the bar", glow = "Glow while it holds" }
+RSO.OWN_STRIP = { fill = "The bar's own fill color", text = "The texts' own color" }
+-- a level's small bar past the level
+RSO.EMPTY_CELL = { 0.106, 0.137, 0.2 }
+
+local function List(rec)
+    local C = CRm()
+    return (rec and C and C.List(rec)) or {}
 end
 
-local function InView(row, view)
-    local v = RSO.VIEWS[view]
-    return v ~= nil and row ~= nil and v[row.when or "enough"] == true
+-- a trigger key's place in the list, 0 for Normal, nil for any other trigger
+function RSO.At(key)
+    if key == RSO.NORMAL then return 0 end
+    local n = type(key) == "string" and key:match("^rs(%d+)$")
+    return n and tonumber(n) or nil
 end
-RSO.InView = InView
+function RSO.Key(at) return (at and at > 0) and ("rs" .. at) or RSO.NORMAL end
 
-function RSO.CountIn(rows, view)
-    local n = 0
-    for i = 1, #rows do
-        if InView(rows[i], view) then n = n + 1 end
-    end
-    return n
-end
-
--- The saved place of the view's n-th row.
-function RSO.Slot(rows, view, n)
-    local k = 0
-    for i = 1, #rows do
-        if InView(rows[i], view) then
-            k = k + 1
-            if k == n then return i end
-        end
-    end
-    return nil
-end
-
--- The view's row at saved place s, else the next one, else the last before it.
-function RSO.Near(rows, view, s)
-    for i = s, #rows do
-        if InView(rows[i], view) then return i end
-    end
-    for i = math.min(s, #rows), 1, -1 do
-        if InView(rows[i], view) then return i end
-    end
-    return nil
-end
-
--- The view's nearest row above (dir -1) or below (dir 1) saved place i.
-function RSO.Step(rows, view, i, dir)
-    local k = i + dir
-    while rows[k] do
-        if InView(rows[k], view) then return k end
-        k = k + dir
-    end
-    return nil
-end
-
--- Swaps a row with its nearest neighbour in the view; the rows the view does
--- not draw stay where they are.
-function RSO.MoveInView(CR, rec, view, i, dir)
-    local to = RSO.Step(CR.List(rec), view, i, dir)
-    if not (to and CR.MoveRow(rec, i, to - i)) then return false end
-    local sel = RSO.sel[rec.id]
-    if sel == i then
-        RSO.sel[rec.id] = to
-    elseif sel == to then
-        RSO.sel[rec.id] = i
-    end
-    return true
-end
-
--- What a trigger's Add offers: its own kinds the client can draw.
-function RSO.AddItems(view)
+function RSO.Keys(rec)
     local out = {}
-    local v, S = RSO.VIEWS[view], NS.Schema
-    if not v then return out end
-    for _, it in ipairs(RSO.KINDS) do
-        local ok = v[it.value] == true
-        if ok and it.value == "up" then ok = S.BarGlowAuraOK(false) end
-        if ok and it.value == "missing" then ok = S.BarGlowAuraOK(true) end
-        if ok then out[#out + 1] = it end
+    for i = 1, #List(rec) do out[i] = RSO.Key(i) end
+    out[#out + 1] = RSO.NORMAL
+    return out
+end
+
+-- the row a key names (none for Normal) and its place
+function RSO.RowOf(rec, key)
+    local i = RSO.At(key)
+    return i and List(rec)[i] or nil, i
+end
+function RSO.Live(rec, key)
+    local g, i = RSO.RowOf(rec, key)
+    return i ~= nil and (i == 0 or g ~= nil)
+end
+
+-- the trigger this bar had open last, else its top one, else Normal
+function RSO.Home(rec)
+    local n, at = #List(rec), RSO.sel[rec.id] or 1
+    if n == 0 or at == 0 then return RSO.NORMAL end
+    return RSO.Key(math.max(1, math.min(n, at)))
+end
+
+local function GroupOf(g) return RSO.GROUP[g and g.when or "enough"] or "spell" end
+
+-- a fill on an aura: one continuous bar only, the first four such rows
+local function FillOK(rec)
+    local S = NS.Schema
+    return S.ResColorsOK == nil or S.ResColorsOK(rec) == true
+end
+local function MaxAuraFills()
+    local C = CRm()
+    return (C and C.MaxAuraFills and C.MaxAuraFills()) or 4
+end
+
+-- An effect the row has and the bar can show.
+local function HasFx(rec, i, fx)
+    local rows = List(rec)
+    local g = rows[i]
+    if not g then return false end
+    local group = GroupOf(g)
+    if fx == "glow" then return type(g.glow) == "table" end
+    if fx == "mark" then return g.mark == true and group == "spell" end
+    if type(g[fx]) ~= "table" then return false end
+    if group ~= "aura" then return true end
+    return fx == "fill" and FillOK(rec) and RSO.AuraFills(rows, i) < MaxAuraFills()
+end
+
+function RSO.Effects(rec, key)
+    local i = RSO.At(key)
+    if i == 0 then return { "fill", "text" } end
+    local out = {}
+    for _, fx in ipairs(RSO.FX) do
+        if HasFx(rec, i, fx) then out[#out + 1] = fx end
     end
     return out
 end
 
-function RSO.AddKind(view)
-    local items = RSO.AddItems(view)
-    local k = RSO.addKinds[view]
-    for _, it in ipairs(items) do
-        if it.value == k then return k end
-    end
-    return items[1] and items[1].value or nil
-end
-
-function RSO.Has(rec, view)
-    local C = CRm()
-    return C ~= nil and RSO.CountIn(C.List(rec), view) > 0
-end
-
--- Auras is offered where the client can draw one, or a saved row needs a home.
-function RSO.AurasOffered(rec)
-    return #RSO.AddItems("Auras") > 0 or RSO.Has(rec, "Auras")
-end
-
--- The first trigger holding a row: where a link to the table lands.
-function RSO.FirstView(rec)
-    for _, v in ipairs(RSO.VIEW_ORDER) do
-        if rec and RSO.Has(rec, v) then return v end
-    end
-    return RSO.VIEW_ORDER[1]
-end
-
--- Remove trigger: this trigger's rows only.
-function RSO.RemoveView(rec, view)
-    local C = CRm()
-    if not C then return end
-    local rows = C.List(rec)
-    for i = #rows, 1, -1 do
-        if InView(rows[i], view) then C.RemoveRow(rec, i) end
-    end
-end
-
--- The Power trigger's chips: each row's rule, with its fill's dot.
-function RSO.PowerChips(rec)
-    local C = CRm()
+-- what + Add effect offers: what the row can take, has not, and the caps leave
+function RSO.Missing(rec, key)
     local out = {}
-    for _, g in ipairs(C and C.List(rec) or {}) do
-        if InView(g, "Power") then
-            local word = (g.when == "full") and Tr("Full")
-                or Tr((g.when == "below") and "under %s" or "over %s"):format(tostring(g.value or 0))
-            out[#out + 1] = { text = word, color = type(g.fill) == "table" and g.fill or nil }
+    local rows, i = List(rec), RSO.At(key)
+    local g = i and rows[i]
+    if not g then return out end
+    local C, group = CRm(), GroupOf(g)
+    local aura = group == "aura"
+    for _, fx in ipairs(RSO.FX) do
+        local ok = not HasFx(rec, i, fx)
+        if ok and fx == "fill" and aura then
+            ok = FillOK(rec) and type(g.fill) ~= "table" and RSO.AuraFills(rows, #rows + 1) < MaxAuraFills()
+        elseif ok and fx == "text" then
+            ok = not aura
+        elseif ok and fx == "mark" then
+            ok = group == "spell"
+        elseif ok and fx == "glow" then
+            ok = C.GlowCount(rec) < (NS.Schema.BAR_GLOW_SLOTS or 3)
+        end
+        if ok then out[#out + 1] = fx end
+    end
+    return out
+end
+
+-- the open effect tab: by the row itself, so an order change keeps it
+local picks = setmetatable({}, { __mode = "k" })
+local ownPick = {}
+-- A layout look's first edit copies the bar's rows, which are new tables then:
+-- the open tabs go over to the copies.
+local function Keep(rec, fn)
+    local was = {}
+    for i, g in ipairs(List(rec)) do was[i] = picks[g] or false end
+    fn()
+    for i, g in ipairs(List(rec)) do
+        if was[i] and picks[g] == nil then picks[g] = was[i] end
+    end
+end
+-- ... made before an edit that moves rows about
+local function Own(rec)
+    if #List(rec) > 0 then Keep(rec, function() CRm().MutRow(rec, 1) end) end
+end
+
+function RSO.TakesText(rec, key)
+    local g = RSO.RowOf(rec, key)
+    return g == nil or GroupOf(g) ~= "aura"
+end
+
+function RSO.AddEffect(rec, key, fx)
+    local C, i = CRm(), RSO.At(key)
+    if not (C and i and i > 0) then return end
+    Own(rec)
+    if fx == "fill" then
+        C.SetRow(rec, i, "fill", NS.Schema.RES_COLOR_DEFAULT or { 0.66, 0.42, 1, 1 })
+    elseif fx == "text" then
+        C.SetRow(rec, i, "text", { 1, 1, 1, 1 })
+    elseif fx == "mark" then
+        C.SetRow(rec, i, "mark", true)
+    elseif fx == "glow" then
+        C.SetGlow(rec, i, "on", true)
+    end
+end
+
+function RSO.RemoveEffect(rec, key, fx)
+    local C, i = CRm(), RSO.At(key)
+    if not (C and i and i > 0) then return end
+    Own(rec)
+    if fx == "glow" then C.SetGlow(rec, i, "on", false) else C.SetRow(rec, i, fx, false) end
+end
+
+function RSO.PickOf(rec, key)
+    local g, i = RSO.RowOf(rec, key)
+    if i == 0 then return ownPick[rec.id or rec] end
+    return g and picks[g] or nil
+end
+function RSO.PickFx(rec, key, fx)
+    local g, i = RSO.RowOf(rec, key)
+    if i == 0 then ownPick[rec.id or rec] = fx elseif g then picks[g] = fx end
+end
+
+-- A new trigger goes on top, open, with nothing on it yet.
+function RSO.Add(rec, tile)
+    local C, when = CRm(), RSO.TILES[tile]
+    if not (C and when) then return nil end
+    if when == "up" and not NS.Schema.BarGlowAuraOK(false) then when = "missing" end
+    Own(rec)
+    local i = C.AddRow(rec, when)
+    if not i then return nil end
+    C.SetRow(rec, i, "fill", false)
+    if when == "below" then C.SetRow(rec, i, "value", RSO.NEW_VALUE) end
+    while i > 1 do
+        C.MoveRow(rec, i, -1)
+        i = i - 1
+    end
+    RSO.sel[rec.id] = 1
+    return RSO.Key(1)
+end
+
+-- The tiles + Add a trigger offers: none at the row cap, no aura where the
+-- client can draw neither kind.
+function RSO.Offered(rec)
+    local out = {}
+    local C, S = CRm(), NS.Schema
+    if not C or #List(rec) >= C.MaxRows() then return out end
+    for _, t in ipairs(RSO.TILE_ORDER) do
+        if t ~= "rs:aura" or S.BarGlowAuraOK(false) or S.BarGlowAuraOK(true) then out[#out + 1] = t end
+    end
+    return out
+end
+
+function RSO.CanMove(rec, key, d)
+    local i = RSO.At(key)
+    return i ~= nil and i > 0 and List(rec)[i + d] ~= nil
+end
+-- One place up (-1) or down (1) in the saved list. Returns the open trigger's
+-- key after it: the open row stays open wherever it went.
+function RSO.Move(rec, key, d, open)
+    local C, i = CRm(), RSO.At(key)
+    if not (C and RSO.CanMove(rec, key, d)) then return open end
+    Own(rec)
+    if not C.MoveRow(rec, i, d) then return open end
+    local at = RSO.At(open)
+    if at == i then at = i + d elseif at == i + d then at = i end
+    if not at then return open end
+    RSO.sel[rec.id] = at
+    return RSO.Key(at)
+end
+
+-- Takes the row off the list; the first one left opens.
+function RSO.Remove(rec, key)
+    local C, i = CRm(), RSO.At(key)
+    if C and i and i > 0 then
+        Own(rec)
+        C.RemoveRow(rec, i)
+    end
+    RSO.sel[rec.id] = 1
+    return RSO.Home(rec)
+end
+
+function RSO.Dimmed(rec, key)
+    local g = RSO.RowOf(rec, key)
+    return g ~= nil and g.power ~= nil and ForPower(rec) and g.power ~= PreviewPower()
+end
+
+function RSO.Name(rec, key)
+    local g, i = RSO.RowOf(rec, key)
+    if i == 0 then return Tr("Normal") end
+    return g and RSO.Label(g) or ""
+end
+function RSO.When(key) return key == RSO.NORMAL and Tr("When none above holds") or "" end
+
+local function GlowColor(g)
+    return type(g.glow) == "table" and g.glow.color or NS.Schema.bar.glows.fields.barGlowColor.d
+end
+
+-- A row's line of chips: each effect in its colour, then the one power it is for.
+function RSO.Chips(rec, key)
+    local g, i = RSO.RowOf(rec, key)
+    if i == 0 then return { { text = Tr("When none above holds"), bare = true } } end
+    local out = {}
+    if not g then return out end
+    local words = Options.BarEffects.FX_WORD
+    for _, fx in ipairs(RSO.Effects(rec, key)) do
+        local c = { text = Tr(words[fx]) }
+        if fx == "mark" then c.fx = "mark" else c.color = (fx == "glow") and GlowColor(g) or g[fx] end
+        out[#out + 1] = c
+    end
+    if #out == 0 then out[1] = { text = Tr("No effect yet"), bare = true, faint = true } end
+    if g.power ~= nil and ForPower(rec) then
+        local name, color = PowerInfo(rec, g.power)
+        out[#out + 1] = { text = Tr("%s only"):format(Tr(name)), edge = color or { 1, 1, 1 } }
+    end
+    return out
+end
+
+-- The bar's own fill, the previewed power's on an Automatic bar.
+local function OwnFill(rec)
+    local r, g, b, a
+    local pt
+    if ForPower(rec) then pt = PreviewPower() end
+    if NS.Bars.FillColorOf then r, g, b, a = NS.Bars.FillColorOf(rec, pt) end
+    if r == nil and pt ~= nil then
+        local _, c = PowerInfo(rec, pt)
+        if c then r, g, b, a = c[1], c[2], c[3], 1 end
+    end
+    if r == nil then
+        local c = NS.Store.Resolve(rec, "fill", "color") or NS.AT.COL.arc
+        r, g, b, a = c[1], c[2], c[3], c[4]
+    end
+    return { r, g, b, a or 1 }
+end
+
+-- the bar's maximum when the game says it plainly
+local function PlainMax(rec)
+    local K = NS.Bars and NS.Bars.Kit
+    local e = rec and K and K.live and K.live[rec.id]
+    local mx = e and NS.Bars.PlainMax and NS.Bars.PlainMax(e)
+    return (mx and mx > 1) and math.floor(mx) or nil
+end
+
+-- A trigger's small bar: At or below fills up to its level, any other paints
+-- the whole bar in its colour, or the bar's own while it has none.
+function RSO.Cells(rec, key)
+    local g, i = RSO.RowOf(rec, key)
+    local c, n = OwnFill(rec), 10
+    if g then
+        if HasFx(rec, i, "fill") then c = g.fill end
+        if g.when == "below" then
+            local share = (tonumber(g.value) or 0) / (g.units and (PlainMax(rec) or 100) or 100)
+            n = math.max(1, math.min(10, math.floor(share * 10 + 0.5)))
         end
     end
+    local out = {}
+    for k = 1, 10 do out[k] = (k <= n) and c or RSO.EMPTY_CELL end
     return out
 end
 
 do
     local BX = Options.BarEffects
     if BX then
-        BX.TRIGGERS["Power"] = { when = "Colors the bar at each power level", line = "Colors the bar at each power level",
-            on = function(r) return RSO.Has(r, "Power") end, chips = RSO.PowerChips,
-            remove = function(r) RSO.RemoveView(r, "Power") end }
-        BX.TRIGGERS["Spells"] = { when = "While a spell is ready, usable or affordable",
-            line = "While a spell is ready, usable or affordable",
-            on = function(r) return RSO.Has(r, "Spells") end,
-            remove = function(r) RSO.RemoveView(r, "Spells") end }
-        BX.TRIGGERS["Auras"] = { when = "While an aura is up or missing", line = "While an aura is up or missing",
-            on = function(r) return RSO.Has(r, "Auras") end,
-            remove = function(r) RSO.RemoveView(r, "Auras") end }
-        BX.TRIGGERS["Conditions"] = { when = "While a condition is true", line = "While a condition is true",
-            on = function(r) return RSO.Has(r, "Conditions") end,
-            remove = function(r) RSO.RemoveView(r, "Conditions") end }
+        BX.TRIGGERS["rs:power"] = { line = "At or below a value, at or above it, or full" }
+        BX.TRIGGERS["rs:spell"] = { line = "While it is ready, usable, affordable or on cooldown" }
+        BX.TRIGGERS["rs:aura"] = { line = "While an aura is up or missing" }
+        BX.TRIGGERS["rs:cond"] = { line = "While a condition is true" }
+        BX.TILE_NAME["rs:power"], BX.TILE_NAME["rs:spell"] = "Power", "A spell"
+        BX.TILE_NAME["rs:aura"], BX.TILE_NAME["rs:cond"] = "An aura", "A condition"
     end
 end
 
--- One of the table's triggers is open on a resource bar: the preview wears the
--- open row then.
+-- One of these triggers is open on a resource bar: the preview wears the open
+-- row then, and Preview as shows.
 function RSO.Open()
     local ui = Options.ui
     if not (ui and ui.barTab == "Effects" and ui.selType == "bar") then return false end
     local r = NS.Store.Get(ui.selId)
-    if not (r and r.barKind == "resource") then return false end
-    return RSO.View() ~= nil
+    if not (r and r.barKind == "resource" and not r._adMulti) then return false end
+    local s = ui.barSec and ui.barSec.Effects
+    return s == RSO.SUB or RSO.At(s) ~= nil
 end
 
+-- the largest value a power row takes, in its own units
+function RSO.TopValue(rec, g)
+    if g and g.units then return math.max(2, (PlainMax(rec) or 200) - 1) end
+    return 99
+end
+function RSO.SetValue(rec, i, v)
+    local C = CRm()
+    local g = List(rec)[i]
+    v = tonumber(v)
+    if not (C and g and v) then return end
+    C.SetRow(rec, i, "value", math.max(1, math.min(RSO.TopValue(rec, g), math.floor(v + 0.5))))
+end
+
+-- the states of a row's own kind; an aura's only where the client can draw it,
+-- the row's own always
+function RSO.KindItems(g)
+    local out = {}
+    local w = g and g.when or "enough"
+    local group, S = GroupOf(g), NS.Schema
+    if group == "power" then return RSO.RULES end
+    for _, it in ipairs(RSO.KINDS) do
+        local ok = RSO.GROUP[it.value] == group
+        if ok and it.value ~= w and group == "aura" then ok = S.BarGlowAuraOK(it.value == "missing") end
+        if ok then out[#out + 1] = it end
+    end
+    return out
+end
+
+-- What sets the open trigger off, under its head: WHILE [its state], SPELLS
+-- [its spells], AURA [its auras] on [unit], FOR [one power], Follow my rank.
+-- Rec(): the bar; Relay(): the page again after an edit.
+function RSO.MakeStrip(row, owner, Rec, Relay)
+    local AT, Store, DA = NS.AT, NS.Store, NS.DriverAura
+    local COL = AT.COL
+    local XU = Options.ExtTriggersUI
+    local Kit = Options.EffectsTab and Options.EffectsTab.Kit
+    local H, CAP_X = 30, 10
+    local GREEN, GREEN_EDGE = (Kit and Kit.GREEN) or COL.arc, (Kit and Kit.GREEN_EDGE) or COL.line
+    local RED = { 0.94, 0.54, 0.59 }
+    local w = CreateFrame("Frame", nil, row)
+    w:Hide()
+    local fill = w:CreateTexture(nil, "BACKGROUND")
+    fill:SetTexture(AT.WHITE)
+    fill:SetAllPoints()
+    fill:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
+    local edge = Kit and Kit.Edges(w)
+    local function Pause() if Options.BuildYield then Options.BuildYield() end end
+    local function Words(parent, size, c)
+        local fs = parent:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(AT.FONT, size, "")
+        fs:SetTextColor(c[1], c[2], c[3])
+        fs:SetWordWrap(false)
+        return fs
+    end
+    local function W(fs) return math.ceil(StrW(fs)) end
+    local m11 = Words(w, 11, COL.ink)
+    m11:Hide()
+
+    -- the open row: the bar, its place, the row
+    local function Cur()
+        local r = Rec()
+        if not (r and w._key) then return nil end
+        local g, i = RSO.RowOf(r, w._key)
+        if not g then return nil end
+        return r, i, g
+    end
+    local function Edit(fn)
+        local r, i, g = Cur()
+        if not r then return end
+        Keep(r, function() fn(CRm(), r, i, g) end)
+        Relay()
+    end
+    -- the aura pick lives on the row itself (a look's own copy of it)
+    local function RowEdit(fn)
+        local r, i = Cur()
+        if not r then return end
+        Own(r)
+        local g = CRm().MutRow(r, i)
+        if not g then return end
+        fn(g)
+        CRm().Touched(r)
+        Relay()
+    end
+
+    local parts = {}
+    local function Part(f)
+        parts[#parts + 1] = f
+        f:Hide()
+        return f
+    end
+    -- captions down the left
+    local caps, capN = {}, 0
+    local function Cap(i)
+        if not caps[i] then caps[i] = Part(Words(w, 10, COL.faint)) end
+        return caps[i]
+    end
+    -- a dropdown as wide as its widest choice, min at least
+    local function Pick(min, items, get, set, title, tip)
+        Pause()
+        local d = AT.MakeDropdown(owner, w, min, items, get, function(v) if v ~= get() then set(v) end end)
+        d._min, d._items = min, items
+        if title then AT.Tooltip(d, title, tip) end
+        return Part(d)
+    end
+    local function Fit(d, room)
+        local wide = d._min
+        for _, it in ipairs(d._items() or {}) do
+            m11:SetText(it.raw and it.text or Tr(it.text or ""))
+            wide = math.max(wide, W(m11) + 31)
+        end
+        d:SetWidth(math.min(wide, room))
+        d.Refresh()
+        return d:GetWidth()
+    end
+    -- a pick with its x: a click takes it off
+    local chips = {}
+    local function Chip(i)
+        local ch = chips[i]
+        if ch then return ch end
+        ch = CreateFrame("Button", nil, w, "BackdropTemplate")
+        AT.Skin(ch, COL.box, COL.arc)
+        ch:SetHeight(22)
+        ch.fs = Words(ch, 12, COL.ink)
+        ch.fs:SetPoint("LEFT", 9, 0)
+        ch.fs:SetJustifyH("LEFT")
+        ch.x = Words(ch, 12, RED)
+        ch.x:SetText("x")
+        ch.x:SetPoint("RIGHT", -7, 0)
+        ch:SetScript("OnClick", function(self)
+            AT.CloseDropdown()
+            if self._off then self._off() end
+        end)
+        AT.Tooltip(ch, function() return ch.fs:GetText() end, "Takes it off this trigger.")
+        chips[i] = Part(ch)
+        return ch
+    end
+    local joins = {}
+    local function Join(i)
+        if not joins[i] then joins[i] = Part(Words(w, 12, COL.dim)) end
+        return joins[i]
+    end
+    -- + Or... / + Pick a spell
+    local add = CreateFrame("Button", nil, w, "BackdropTemplate")
+    AT.Skin(add, { 0, 0, 0 }, GREEN_EDGE)
+    add:SetBackdropColor(0, 0, 0, 0)
+    add:SetHeight(22)
+    add.fs = Words(add, 12, GREEN)
+    add.fs:SetPoint("CENTER")
+    add:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(GREEN[1], GREEN[2], GREEN[3], 1) end)
+    add:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(GREEN_EDGE[1], GREEN_EDGE[2], GREEN_EDGE[3], 1) end)
+    add:SetScript("OnClick", function(self) if self._open then self._open(self) end end)
+    AT.Tooltip(add, function() return add._title end, "It holds while any one of them does.")
+    Part(add)
+
+    -- a power level's rule, value and units
+    local power = Part(Words(w, 12, Kit and Kit.MidInk() or COL.dim))
+    power:SetText(Tr("Power is"))
+    local rule = Pick(94, function() return RSO.RULES end,
+        function() local _, _, g = Cur() return g and g.when end,
+        function(v) Edit(function(C, r, i) C.SetRow(r, i, "when", v) end) end)
+    local val = Part(CreateFrame("Frame", nil, w))
+    val:SetSize(84, 22)
+    do
+        local eb = CreateFrame("EditBox", nil, val, "BackdropTemplate")
+        AT.Skin(eb, COL.well, COL.line2)
+        eb:SetFont(AT.FONT, 11, "")
+        eb:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+        eb:SetJustifyH("CENTER")
+        eb:SetAutoFocus(false)
+        eb:SetSize(40, 20)
+        eb:SetPoint("LEFT", 22, 0)
+        -- the number goes to the row it was typed for, wherever that is by now
+        eb:SetScript("OnEditFocusGained", function(self)
+            local r, _, g = Cur()
+            self._g, self._bar = g, r and r.id
+        end)
+        eb:SetScript("OnEditFocusLost", function(self)
+            local r, g = Rec(), self._g
+            self._g = nil
+            local v = tonumber((self:GetText() or ""):match("%d+"))
+            if g and r and r.id == self._bar and v and v ~= g.value then
+                for i, x in ipairs(List(r)) do
+                    if x == g then
+                        Keep(r, function() RSO.SetValue(r, i, v) end)
+                        break
+                    end
+                end
+            end
+            local _, _, now = Cur()
+            self:SetText(now and tostring(now.value or 0) or "")
+            if not w._laying then Relay() end
+        end)
+        eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+        eb:SetScript("OnEscapePressed", function(self)
+            local _, _, g = Cur()
+            self._g = nil
+            self:SetText(g and tostring(g.value or 0) or "")
+            self:ClearFocus()
+        end)
+        val.eb = eb
+        for _, d in ipairs({ -1, 1 }) do
+            local b = AT.MakeSmallButton(val, d < 0 and "-" or "+", 20)
+            b:SetHeight(22)
+            b:SetPoint("LEFT", d < 0 and 0 or 64, 0)
+            b:SetScript("OnClick", function()
+                AT.CloseDropdown()
+                eb:ClearFocus()
+                Edit(function(_, r, i, g) RSO.SetValue(r, i, (tonumber(g.value) or 0) + d * RSO.VALUE_STEP) end)
+            end)
+            val[d < 0 and "less" or "more"] = b
+        end
+    end
+    local units = Pick(56, function()
+            return { { value = "%", text = "%", raw = true },
+                { value = "pts", text = Tr("pts"), raw = true } }
+        end,
+        function() local _, _, g = Cur() return (g and g.units) and "pts" or "%" end,
+        function(v) Edit(function(C, r, i) C.SetRow(r, i, "units", v == "pts") end) end,
+        "In power units", "The value counts power (45 energy, 2000 mana) instead of a percent of the bar.")
+
+    -- a spell's or an aura's state
+    local kind = Pick(210, function() local _, _, g = Cur() return RSO.KindItems(g) end,
+        function() local _, _, g = Cur() return g and (g.when or "enough") end,
+        function(v) Edit(function(C, r, i) C.SetRow(r, i, "when", v) end) end,
+        "State", function()
+            local _, _, g = Cur()
+            if GroupOf(g) == "aura" then return nil end
+            return "Enough power: you could pay its cost now. Usable: the game would let you cast it. Ready: off cooldown."
+        end)
+
+    -- one aura: its field; more of them are chips
+    local dd = CreateFrame("Button", nil, w, "BackdropTemplate")
+    AT.Skin(dd, COL.well, COL.line)
+    dd:SetSize(170, 20)
+    dd.art = dd:CreateTexture(nil, "ARTWORK")
+    dd.art:SetSize(14, 14)
+    dd.art:SetPoint("LEFT", 5, 0)
+    dd.art:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    dd.chev = AT.MakeChevron(dd)
+    dd.chev:SetPoint("RIGHT", -5, 0)
+    dd.name = Words(dd, 11, COL.ink)
+    dd.name:SetJustifyH("LEFT")
+    dd:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1) end)
+    dd:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end)
+    dd:SetScript("OnClick", function(self) if self._open then self._open(self) end end)
+    AT.Tooltip(dd, function() return dd._full or RSO.AURA_IDS end,
+        "The aura it watches. Pick one of the layout's icons, or type a name or its spell ID.")
+    Part(dd)
+    local on, castBy = Part(Words(w, 12, COL.dim)), Part(Words(w, 12, COL.dim))
+    on:SetText(Tr("on"))
+    castBy:SetText(Tr("Cast by"))
+    local function Shape()
+        local _, _, g = Cur()
+        return DA.ShapeOf(g or {})
+    end
+    local unit = Pick(90, function()
+            local _, _, g = Cur()
+            return Options.AuraUnitItems(g or {}, nil, (Shape()))
+        end,
+        function() return (Shape()) end,
+        function(v) RowEdit(function(g) g.unit = v end) end,
+        "On unit", "Who carries the aura: a buff on you, a debuff on your target, or another unit.")
+    local auraType = Pick(90, function() return { { value = "buff", text = "Buff" }, { value = "debuff", text = "Debuff" } } end,
+        function() local _, _, g = Cur() return (g and g.auraType) or "buff" end,
+        function(v)
+            RowEdit(function(g)
+                -- keep the unit it watches now, moved off one this type cannot match on
+                local u = DA.ShapeOf(g)
+                g.auraType = v
+                if not Options.AuraUnitAllowed(g, u, v) then u = "target" end
+                g.unit = u
+            end)
+        end)
+    local caster = Pick(110, function() return Options.AURA_CASTER_ITEMS end,
+        function()
+            local _, _, c = Shape()
+            return c or "any"
+        end,
+        function(v)
+            RowEdit(function(g)
+                g.caster = (v ~= "any") and v or nil
+                g.ownOnly = nil
+            end)
+        end)
+
+    -- an Automatic bar: the one power it is for
+    local forDD = Pick(120, function()
+            local r, _, g = Cur()
+            return r and ForItems(r, g.power) or {}
+        end,
+        function()
+            local _, _, g = Cur()
+            return (g and g.power ~= nil) and g.power or "all"
+        end,
+        function(v) Edit(function(C, r, i) C.SetRow(r, i, "power", (v ~= "all") and v or nil) end) end,
+        "For", "The power this trigger holds on. All powers: whatever power the bar shows.")
+
+    -- Follow my rank (ranked realms)
+    local fol = Part(AT.MakeCheckbox(w))
+    local folFs = Part(Words(w, 12, COL.ink))
+    folFs:SetText(Tr("Follow my rank"))
+    folFs:SetPoint("LEFT", fol, "RIGHT", 6, 0)
+    local function Follows()
+        local _, _, g = Cur()
+        if not g then return true end
+        if GroupOf(g) == "aura" then return g.followRank ~= false end
+        return g.follow ~= false
+    end
+    fol:SetScript("OnClick", function()
+        local _, _, g = Cur()
+        if not g then return end
+        AT.CloseDropdown()
+        local v = not Follows()
+        if GroupOf(g) == "aura" then
+            RowEdit(function(x) if v then x.followRank = nil else x.followRank = false end end)
+        else
+            Edit(function(C, r, i) C.SetRow(r, i, "follow", v) end)
+        end
+    end)
+    fol:SetScript("OnEnter", function(self) self:SetHover(true) end)
+    fol:SetScript("OnLeave", function(self) self:SetHover(false) end)
+    AT.Tooltip(fol, "Follow my rank", function()
+        local _, _, g = Cur()
+        return GroupOf(g) == "aura" and Options.FOLLOW_RANK_DESC
+            or "Follows the rank of each spell you know, so a newly trained rank keeps working."
+    end)
+
+    -- where a row is now: a list or a value box can outlive an order change
+    local function Place(r, g)
+        for i, x in ipairs(List(r)) do if x == g then return i end end
+        return nil
+    end
+    -- the list a field or a green button opens; a pick goes to the row it was
+    -- opened for
+    local function OpenSpells(b)
+        local r, _, g = Cur()
+        if not (r and XU) then return end
+        local have = {}
+        for _, sid in ipairs(g.rowSpells or {}) do have[sid] = true end
+        XU.OpenSpellList(owner, b, r, w._key .. ":spell", have, function(sid)
+            local i = Place(r, g)
+            if i then Keep(r, function() CRm().AddSpell(r, i, sid) end) end
+        end, Relay)
+    end
+    local function OpenAuras(b, replace)
+        local r, _, g = Cur()
+        if not (r and XU) then return end
+        local have = {}
+        for _, sid in ipairs(Store.AuraIDList(g)) do have[sid] = true end
+        XU.OpenAuraList(owner, b, r, w._key .. (replace and ":aura" or ":auras"), have, function(ids)
+            local i = Place(r, g)
+            if i then Own(r) end
+            local cur = i and CRm().MutRow(r, i)
+            if not cur then return end
+            if replace then
+                Options.SetAuraSpellIDs(cur, ids)
+            else
+                for _, id in ipairs(ids) do Options.AddAuraSpellID(cur, id) end
+            end
+            CRm().Touched(r)
+        end, Relay)
+    end
+    local function OpenConds(b)
+        local r, _, g = Cur()
+        if not (r and XU) then return end
+        local cats, list = {}, {}
+        for _, c in ipairs(NS.Conditions and NS.Conditions.CATEGORIES or {}) do cats[c.id] = c.text end
+        for _, it in ipairs(RSO.CondItems(r, g.cond)) do
+            list[#list + 1] = { sid = it.value, name = it.text, cat = Tr(cats[it.cat] or "") }
+        end
+        XU.OpenCondList(owner, b, r, w._key .. ":cond", list, function(key)
+            local i = Place(r, g)
+            if i then Keep(r, function() CRm().SetRow(r, i, "cond", key) end) end
+        end, Relay)
+    end
+
+    -- handles for the tests
+    w.parts, w.rule, w.val, w.units, w.kind, w.dd = parts, rule, val, units, kind, dd
+    w.unit, w.auraType, w.caster, w.forDD, w.fol = unit, auraType, caster, forDD, fol
+    w.chips, w.add, w.caps, w.Follows = chips, add, caps, Follows
+
+    -- Lays the open row's lines pw wide; returns their height, 0 with no row.
+    function w:Lay(r, key, pw)
+        if self._key ~= key or self._rid ~= (r and r.id) then
+            -- an open value box belongs to the row it was typed for
+            if val.eb:HasFocus() then
+                self._laying = true
+                val.eb:ClearFocus()
+                self._laying = nil
+            end
+            self._key, self._rid = key, r and r.id
+        end
+        local g = r and RSO.RowOf(r, key)
+        for _, f in ipairs(parts) do f:Hide() end
+        if not g then
+            self:Hide()
+            return 0
+        end
+        local group = GroupOf(g)
+        local spells = g.rowSpells or {}
+        local auras = (group == "aura") and Store.AuraIDList(g) or {}
+        local forPower = ForPower(r)
+        local ranked = NS.IsForever == true and (group == "spell" or group == "aura")
+        -- the captions the row needs, one column for all
+        local words = { state = Tr("WHILE"), forP = Upper(Tr("For")), named = Upper(Tr(#spells > 1 and "Spells" or "Spell")),
+            aura = Tr("AURA"), kind = Upper(Tr("Aura type")) }
+        local capW = 60
+        local capFs = Cap(1)
+        for k, t in pairs(words) do
+            if (k ~= "forP" or forPower) and (k ~= "named" or group == "spell")
+                and ((k ~= "aura" and k ~= "kind") or group == "aura") then
+                capFs:SetText(t)
+                capW = math.max(capW, W(capFs) + 10)
+            end
+        end
+        local X0, limit = CAP_X + capW, pw - 4
+        local x, y, line = X0, 0, 0
+        capN = 0
+        local function Line(cap)
+            line = line + 1
+            x, y = X0, (line == 1) and 0 or (y + H)
+            capN = capN + 1
+            local fs = Cap(capN)
+            fs:SetText(cap)
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", self, "TOPLEFT", CAP_X, -(y + H / 2))
+            fs:Show()
+        end
+        -- the next control on this line, on a new one where it would pass the end
+        local function At(f, cw, gap)
+            if x > X0 and x + cw > limit then x, y = X0, y + H end
+            f:ClearAllPoints()
+            f:SetPoint("LEFT", self, "TOPLEFT", x, -(y + H / 2))
+            f:Show()
+            x = x + cw + gap
+        end
+        local room = limit - X0
+        -- picks joined by "or", then the green button
+        local function Picks(list, off)
+            for j, name in ipairs(list) do
+                local ch = Chip(j)
+                ch.fs:SetText(name)
+                ch._off = function() off(j) end
+                local cw = math.min(W(ch.fs) + 31, room)
+                ch.fs:SetWidth(cw - 31 + 1)
+                ch:SetWidth(cw)
+                At(ch, cw, 6)
+                if j < #list then
+                    local jn = Join(j)
+                    jn:SetText(Tr("or"))
+                    At(jn, W(jn), 6)
+                end
+            end
+        end
+        local function Add(text, title, open)
+            add.fs:SetText(Tr(text))
+            add._title, add._open = title, open
+            local cw = W(add.fs) + 20
+            add:SetWidth(cw)
+            At(add, cw, 6)
+        end
+        local function Tick(gap)
+            if not ranked then return end
+            x = x + gap
+            fol:SetOn(Follows())
+            local fw = 18 + 6 + W(folFs)
+            At(fol, fw, 0)
+            folFs:Show()
+        end
+
+        Line(words.state)
+        if group == "power" then
+            At(power, W(power), 5)
+            At(rule, Fit(rule, room), 8)
+            if g.when ~= "full" then
+                At(val, 84, 8)
+                if not val.eb:HasFocus() then val.eb:SetText(tostring(g.value or 0)) end
+                At(units, Fit(units, room), 0)
+            end
+        elseif group == "cond" then
+            if g.cond then
+                Picks({ RSO.CondName(g.cond) }, function()
+                    RowEdit(function(cur) cur.cond = nil end)
+                end)
+            else
+                Add("+ Pick a condition", "Add a condition", OpenConds)
+            end
+        else
+            At(kind, Fit(kind, room), 0)
+        end
+        if group == "spell" then
+            Line(words.named)
+            local names = {}
+            for j, sid in ipairs(spells) do names[j] = SpellName(sid) end
+            Picks(names, function(j) Edit(function(C, rr, i) C.RemoveSpell(rr, i, j) end) end)
+            if #spells < CRm().MaxSpells() then
+                Add(#spells > 0 and "+ Or..." or "+ Pick a spell", "Add a spell", OpenSpells)
+            end
+            if not forPower then Tick(10) end
+        elseif group == "aura" then
+            Line(words.aura)
+            if #auras <= 1 then
+                dd._open = function(b) OpenAuras(b, true) end
+                dd._full = auras[1] and SpellName(auras[1]) or nil
+                dd.name:SetText(auras[1] and SpellName(auras[1]) or Tr("Pick an aura"))
+                local ink = auras[1] and COL.ink or COL.faint
+                dd.name:SetTextColor(ink[1], ink[2], ink[3])
+                dd.art:SetShown(auras[1] ~= nil)
+                if auras[1] and XU then dd.art:SetTexture(XU.SpellTex(auras[1])) end
+                dd.name:ClearAllPoints()
+                dd.name:SetPoint("LEFT", auras[1] and 24 or 8, 0)
+                dd.name:SetPoint("RIGHT", -20, 0)
+                local dw = math.min(math.max(170, W(dd.name) + (auras[1] and 44 or 28)), room)
+                dd:SetWidth(dw)
+                At(dd, dw, 8)
+            else
+                local names = {}
+                for j, sid in ipairs(auras) do names[j] = SpellName(sid) end
+                Picks(names, function(j)
+                    local ids = {}
+                    for k, sid in ipairs(auras) do if k ~= j then ids[#ids + 1] = sid end end
+                    RowEdit(function(cur) Options.SetAuraSpellIDs(cur, ids) end)
+                end)
+            end
+            -- "on" and its unit stay together
+            local uw = Fit(unit, room)
+            local ow = W(on)
+            if x > X0 and x + ow + 6 + uw > limit then x, y = X0, y + H end
+            At(on, ow, 6)
+            At(unit, uw, 8)
+            if #auras > 0 then Add("+ Or...", "Add an aura", function(b) OpenAuras(b, false) end) end
+            Line(words.kind)
+            At(auraType, Fit(auraType, room), 10)
+            local cw, tw = Fit(caster, room), W(castBy)
+            if x > X0 and x + tw + 6 + cw > limit then x, y = X0, y + H end
+            At(castBy, tw, 6)
+            At(caster, cw, 0)
+            if not forPower then Tick(10) end
+        end
+        if forPower then
+            Line(words.forP)
+            At(forDD, Fit(forDD, room), 0)
+            Tick(16)
+        end
+        local h = y + H
+        self:SetSize(pw, h)
+        if edge then
+            edge:Lay()
+            edge:Color(COL.line, { b = true, l = true, r = true })
+        end
+        self:Show()
+        return h
+    end
+
+    -- the search: what the strip can hold, whichever trigger is open
+    row._adSearch = function()
+        local out = { "State", "Value", "In power units", "Add a spell", "Condition", RSO.AURA_IDS, "Aura type", "On unit", "Cast by" }
+        if ForPower(Rec()) then out[#out + 1] = "For" end
+        if NS.IsForever == true then out[#out + 1] = "Follow my rank" end
+        return out
+    end
+    local NEEDS = { ["Value"] = "power", ["In power units"] = "power", ["Add a spell"] = "spell", ["Condition"] = "cond",
+        [RSO.AURA_IDS] = "aura", ["Aura type"] = "aura", ["On unit"] = "aura", ["Cast by"] = "aura",
+        ["Follow my rank"] = "spell" }
+    -- a hit opens the first trigger that has it, or + Add a trigger
+    row._adRevealFor = function(label)
+        local r = Rec()
+        if not r then return end
+        local secs = Options.ui.barSec
+        local open = RSO.RowOf(r, secs.Effects)
+        local need = NEEDS[label]
+        if open and (need == nil or GroupOf(open) == need) then return end
+        for i, g in ipairs(List(r)) do
+            if (need == nil or GroupOf(g) == need) and (need ~= "power" or g.when ~= "full") then
+                secs.Effects = RSO.Key(i)
+                RSO.sel[r.id] = i
+                return
+            end
+        end
+        Options.BarEffects.picking = true
+    end
+    return w
+end
+
+-- Preview as, on the preview's own line at the left: the power an Automatic
+-- bar's preview and list show. Made by the bar preview (UI\AD_Options.lua).
+-- Lay places it from x on, without its words where they would pass room;
+-- returns where it ends, nil while it is not shown.
+function RSO.MakePreviewAs(band, owner, ctx, Relay)
+    local AT = NS.AT
+    local COL = AT.COL
+    local p = {}
+    local lbl = band:CreateFontString(nil, "OVERLAY")
+    lbl:SetFont(AT.FONT, 11, "")
+    lbl:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+    lbl:SetText(Tr("Preview as"))
+    lbl:Hide()
+    local function Items()
+        local r = ctx()
+        local out = {}
+        for _, it in ipairs((r and ForPower(r)) and Powers(r) or {}) do
+            out[#out + 1] = { value = it.value, text = it.text }
+        end
+        return out
+    end
+    local dd = AT.MakeDropdown(owner, band, nil, Items, PreviewPower, function(v)
+        local C, r = CRm(), ctx()
+        if not (C and r) then return end
+        C.previewPower, RSO.pvId = v, r.id
+        if NS.Bars.PreviewRepaint then NS.Bars.PreviewRepaint() end
+        Relay()
+    end)
+    AT.Tooltip(dd, "Preview as", "The power the preview and the list show. A trigger for another power is dimmed.")
+    dd:Hide()
+    p.label, p.dd = lbl, dd
+    function p:Shown()
+        local r = ctx()
+        return RSO.Open() and ForPower(r) and #Powers(r) > 0
+    end
+    function p:Lay(x, y, room)
+        local on = self:Shown() == true
+        dd:SetShown(on)
+        lbl:Hide()
+        if not on then return nil end
+        dd.Refresh()
+        dd:SetWidth(math.max(92, dd:GetWidth() or 0))
+        local dx = x + math.ceil(StrW(lbl)) + 5
+        if room and dx + (dd:GetWidth() or 92) > room then
+            dx = x
+        else
+            lbl:ClearAllPoints()
+            lbl:SetPoint("LEFT", band, "TOPLEFT", x, y)
+            lbl:Show()
+        end
+        dd:ClearAllPoints()
+        dd:SetPoint("LEFT", band, "TOPLEFT", dx, y)
+        return dx + (dd:GetWidth() or 92)
+    end
+    RSO.previewAs = p
+    return p
+end
+
+-- The open trigger's effect pages: Fill color, Text color, Cost mark and Glow,
+-- and Normal's own two. One set of rows, each shown on its effect's tab.
 -- vis: the block's own gate. owner: the window the dropdown lists open on.
 function Options.ResStateRows(pg, ctx, vis, owner)
     local AT = NS.AT
     local COL = AT.COL
     local Store = NS.Store
-    local DA = NS.DriverAura
-    local BGO = Options.BarGlowOptions
+    local BX = Options.BarEffects
     local ET = Options.EditorTabs
     local function Rec()
         local r = ctx()
         return (r and r.barKind == "resource" and not r._adMulti and CRm()) and r or nil
     end
-    local function Rows()
-        local r = Rec()
-        return r and CRm().List(r) or {}
+    local function Key()
+        local ui = Options.ui
+        return ui and ui.barSec and ui.barSec.Effects
     end
-    -- a table row is the open trigger's i-th row; Raw is its place in the saved list
-    local function Raw(i) return RSO.Slot(Rows(), RSO.View(), i) end
-    local function Row(i)
-        local k = Raw(i)
-        return k and Rows()[k] or nil
-    end
-    local function Seen() return RSO.CountIn(Rows(), RSO.View()) end
-    local function PowerView() return RSO.View() == "Power" end
-    -- the open row, kept inside the open trigger; its pick is left alone, so
-    -- coming back to a trigger finds it
+    -- the open row and its place
     local function Sel()
         local r = Rec()
         if not r then return nil end
-        return RSO.Near(Rows(), RSO.View(), RSO.sel[r.id] or 1)
+        return RSO.RowOf(r, Key())
     end
-    local function SelRow()
-        local s = Sel()
-        return s and Rows()[s] or nil, s
-    end
-    -- an edit, then the page again at once (the store's refresh comes a frame later)
     local function Edit(fn)
         local r = Rec()
-        if r then fn(CRm(), r) end
+        local _, i = Sel()
+        if r and i and i > 0 then Keep(r, function() fn(CRm(), r, i) end) end
         AT.LayoutPage(pg)
     end
-    -- the open row's aura pick, written on the row itself (a look's own copy)
-    local function AuraEdit(fn)
-        local r, s = Rec(), Sel()
-        local g = r and s and CRm().MutRow(r, s)
-        if not g then return end
-        fn(g)
-        CRm().Touched(r)
-        AT.LayoutPage(pg)
+    local function Indexing()
+        local S = Options.Search
+        return S ~= nil and S.indexing == true
     end
-    local function Kind(r) return r and r.when or "enough" end
-    local function IsSpell(w) return CRm() ~= nil and CRm().SPELL[w] == true end
-    local function IsAura(w) return w == "up" or w == "missing" end
-    -- found by the search; the jump lands on the table. view: the trigger it
-    -- lands on (the table is one set of rows drawn for all three)
-    local function Stamp(row, field, label, view)
-        local base = vis
-        if view then base = function() return vis() and RSO.View() == view end end
-        row._adMeta = { family = "bar", section = "rescolors", field = field, def = { label = label }, baseVis = base }
-    end
-    local maxR = (CRm() and CRm().MaxRows()) or 12
-    -- a pause point between rows: the window builds in slices
-    local function Pause() if Options.BuildYield then Options.BuildYield() end end
-    -- the largest value a power row takes
-    local function UnitMax()
-        local r = Rec()
-        local K = NS.Bars.Kit
-        local e = r and K and K.live[r.id]
-        local mx = e and NS.Bars.PlainMax and NS.Bars.PlainMax(e)
-        return (mx and mx > 1) and math.floor(mx) or 200
-    end
-    -- the editor's section and the power tag on its title
-    local edSec, tag
-
-    -- The table
-
-    AT.RowDesc(pg, RSO.NOTE, 20, function() return vis() and not PowerView() and Seen() > 0 end)
-    -- Power draws its header and Normal even with no row yet
-    local function TableVis() return vis() and Rec() ~= nil and (PowerView() or Seen() > 0) end
-    local C, GAP = RSO.COLS, RSO.GAP
-    -- each cell's right edge, from the row's right
-    local right, powerRight = {}, {}
-    do
-        local x = 8
-        for _, k in ipairs({ "remove", "glow", "mark", "text", "fill", "power" }) do
-            right[k] = x
-            x = x + C[k].w + GAP
-            if k == "fill" then RSO.LABEL_RIGHT = x end
-        end
-        RSO.LABEL_RIGHT_FOR = x
-        -- Power: no cost mark, the arrows between Glow and the x
-        x = 8
-        for _, k in ipairs({ "remove", "move", "glow", "text", "fill", "power" }) do
-            powerRight[k] = x
-            x = x + C[k].w + GAP
-        end
-        RSO.POWER_RIGHT = powerRight
-    end
-    -- the state words end at the first cell: For on an Automatic bar, else Fill
-    local function LabelRight(on) return on and RSO.LABEL_RIGHT_FOR or RSO.LABEL_RIGHT end
-    local function Cell(row, k)
-        local f = CreateFrame("Frame", nil, row)
-        f:SetSize(C[k].w, 24)
-        f:SetPoint("RIGHT", row, "RIGHT", -right[k], 0)
-        row._cells = row._cells or {}
-        row._cells[k] = f
-        return f
-    end
-    -- a row's cells on Power's columns or the other triggers'
-    local function LayCells(row, power)
-        if row._power == power then return end
-        row._power = power
-        local at = power and powerRight or right
-        for k, f in pairs(row._cells) do
-            if at[k] then f:SetPoint("RIGHT", row, "RIGHT", -at[k], 0) end
-        end
-    end
-    -- a cell this row has no look for: a dash that says why
-    local function Dash(cell, title, body)
-        local f = CreateFrame("Frame", nil, cell)
-        f:SetSize(18, 22)
-        f:SetPoint("LEFT", 0, 0)
-        local fs = f:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(AT.FONT, 12, "")
-        fs:SetPoint("LEFT", 0, 0)
-        fs:SetTextColor(COL.line2[1], COL.line2[2], COL.line2[3])
-        fs:SetText("-")
-        AT.Tooltip(f, title, body)
-        return f
-    end
-    local function Faint(parent, size)
-        local fs = parent:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(AT.FONT, size or 10, "")
-        fs:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-        fs:SetWordWrap(false)
-        return fs
-    end
-
-    -- the picked power is the bar's it was picked on, while By State shows
-    local function KeepPick()
-        local C2 = CRm()
-        if not (C2 and C2.previewPower ~= nil) then return end
-        local r = Rec()
-        if not (r and RSO.pvId == r.id and RSO.Open() and vis() and ForPower(r)) then RSO.ClearPreview() end
-    end
-
-    -- Preview as: the power the table and the preview show, a chip per power
-    local pv = AT.AddRow(pg, 26, function()
-        local r = Rec()
-        return vis() and Seen() > 0 and ForPower(r) and #Powers(r) > 0
-    end)
-    do
-        -- on the first line's middle: more powers than fit wrap under the chips
-        local lbl = pv:CreateFontString(nil, "OVERLAY")
-        lbl:SetFont(AT.FONT, 11, "")
-        lbl:SetPoint("TOPLEFT", 10, -7)
-        lbl:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-        lbl:SetText(Tr("Preview as"))
-        local chips = {}
-        local function Paint(b)
-            local on, hot = b._on, b._hot
-            local bg = on and COL.sel or COL.well
-            local e = (on or hot) and COL.arc or COL.line2
-            local ink = on and COL.ink or COL.dim
-            b:SetBackdropColor(bg[1], bg[2], bg[3], 1)
-            b:SetBackdropBorderColor(e[1], e[2], e[3], 1)
-            b.fs:SetTextColor(ink[1], ink[2], ink[3])
-        end
-        local function Chip(j)
-            if chips[j] then return chips[j] end
-            local b = CreateFrame("Button", nil, pv, "BackdropTemplate")
-            b:SetHeight(20)
-            AT.Skin(b, COL.well, COL.line2)
-            local box = b:CreateTexture(nil, "ARTWORK")
-            box:SetTexture(AT.WHITE)
-            box:SetVertexColor(0, 0, 0, 1)
-            box:SetSize(10, 10)
-            box:SetPoint("LEFT", 9, 0)
-            b.sq = b:CreateTexture(nil, "OVERLAY")
-            b.sq:SetTexture(AT.WHITE)
-            b.sq:SetSize(8, 8)
-            b.sq:SetPoint("CENTER", box, "CENTER", 0, 0)
-            b.fs = b:CreateFontString(nil, "OVERLAY")
-            b.fs:SetFont(AT.FONT, 11, "")
-            b.fs:SetPoint("LEFT", box, "RIGHT", 6, 0)
-            b.fs:SetWordWrap(false)
-            b:SetScript("OnEnter", function() b._hot = true Paint(b) end)
-            b:SetScript("OnLeave", function() b._hot = false Paint(b) end)
-            b:SetScript("OnClick", function()
-                local C2, r = CRm(), Rec()
-                if not (C2 and r) then return end
-                AT.CloseDropdown()
-                C2.previewPower, RSO.pvId = b._pt, r.id
-                if NS.Bars.PreviewRepaint then NS.Bars.PreviewRepaint() end
-                AT.LayoutPage(pg)
-            end)
-            chips[j] = b
-            return b
-        end
-        pv._sync = function()
-            KeepPick()
+    -- the open trigger (Normal when own) is on effect fx's tab; the search
+    -- walks every one
+    local function On(fx, own)
+        return function()
             local r = Rec()
-            local list = (r and ForPower(r)) and Powers(r) or {}
-            local cur = PreviewPower()
-            local x0 = 10 + math.ceil(StrW(lbl)) + 12
-            local maxW = math.max(x0 + 160, (pv:GetWidth() or 0) - 8)
-            local x, y, lines = x0, 0, 1
-            for j = 1, math.max(#list, #chips) do
-                local it = list[j]
-                if it then
-                    local b = Chip(j)
-                    b._pt, b._on = it.value, it.value == cur
-                    b.fs:SetText(Tr(it.text or ""))
-                    local c = it.color or { 1, 1, 1 }
-                    b.sq:SetVertexColor(c[1], c[2], c[3], 1)
-                    local w = math.ceil(StrW(b.fs)) + 34
-                    b:SetWidth(w)
-                    if x > x0 and x + w > maxW then
-                        x, y, lines = x0, y + 24, lines + 1
+            if not (r and vis()) then return false end
+            if Indexing() then return true end
+            local at = RSO.At(Key())
+            if at == nil or (at == 0) ~= (own == true) then return false end
+            return BX.FxOpen(r, Key()) == fx
+        end
+    end
+    -- Found by the search under its own name. A hit opens the first trigger
+    -- that has the effect; with none, the tabs' row flashes: + Add effect is there.
+    local function Stamp(row, field, label, gate, fx, own)
+        row._adMeta = { family = "bar", section = "rescolors", field = field, def = { label = label }, baseVis = gate,
+            reveal = function()
+                local r = Rec()
+                if not r then return end
+                local secs = Options.ui.barSec
+                local key = own and RSO.NORMAL or nil
+                if not own then
+                    local list = List(r)
+                    local _, at = Sel()
+                    if at and at > 0 and HasFx(r, at, fx) then key = Key() end
+                    for i = 1, #list do
+                        if not key and HasFx(r, i, fx) then key = RSO.Key(i) end
                     end
-                    b:ClearAllPoints()
-                    b:SetPoint("TOPLEFT", pv, "TOPLEFT", x, -3 - y)
-                    x = x + w + 6
-                    Paint(b)
-                    b:Show()
-                elseif chips[j] then
-                    chips[j]:Hide()
                 end
-            end
-            local h = 2 + lines * 24
-            if pv._h ~= h then
-                pv._h = h
-                pv:SetHeight(h)
-            end
-        end
-    end
-
-    local head = AT.AddRow(pg, 22, TableVis)
-    local forHead, stateHead, markHead
-    do
-        stateHead = Faint(head)
-        stateHead:SetPoint("LEFT", 44, 0)
-        stateHead:SetText(Upper(Tr("State")))
-        local words = { fill = "Fill", text = "Text", mark = "Cost mark", glow = "Glow" }
-        for k, word in pairs(words) do
-            local h = Faint(head)
-            h:SetPoint("LEFT", Cell(head, k), "LEFT", 0, 0)
-            h:SetText(Upper(Tr(word)))
-            if k == "mark" then markHead = h end
-        end
-        forHead = Faint(head)
-        forHead:SetPoint("LEFT", Cell(head, "power"), "LEFT", 0, 0)
-        forHead:SetText(Upper(Tr("For")))
-    end
-    Stamp(head, "resStates", "How the bar looks in each state", "Power")
-    -- the open row follows the trigger into the preview
-    local function SyncPreview()
-        local C2 = CRm()
-        if not C2 then return end
-        local r = Rec()
-        local want = (r and RSO.Open() and vis()) and Sel() or nil
-        local wantId = want and r.id or nil
-        if C2.previewSel ~= want or C2.previewSelId ~= wantId then
-            C2.previewSel, C2.previewSelId = want, wantId
-            if NS.Bars.PreviewRepaint then NS.Bars.PreviewRepaint() end
-        end
-    end
-    -- the editor's section names the open row, and on an Automatic bar tags its
-    -- power; Power has no State row, so the header carries this
-    local function SyncTitle()
-        local g = SelRow()
-        local t = edSec and edSec.title
-        if not (g and t) then return end
-        local words = RSO.Label(g)
-        t:SetText(edSec.boxed and words or Upper(words))
-        local r = Rec()
-        local on = ForPower(r)
-        if on then
-            tag.fs:SetText(Tr((g.power ~= nil) and (PowerInfo(r, g.power)) or RSO.FOR_ALL))
-            tag:SetWidth(math.ceil(StrW(tag.fs)) + 10)
-        end
-        tag:SetShown(on)
-    end
-    head._sync = function()
-        forHead:SetShown(ForPower(Rec()))
-        local power = PowerView()
-        if head._power ~= power then
-            LayCells(head, power)
-            stateHead:SetPoint("LEFT", power and 10 or 44, 0)
-            stateHead:SetText(Upper(Tr(power and "Power" or "State")))
-        end
-        markHead:SetShown(not power)
-        KeepPick()
-        SyncPreview()
-        SyncTitle()
-    end
-
-    Pause()
-    -- the bar's own look, the Power table's first line
-    local normal = AT.AddRow(pg, 30, function() return vis() and Rec() ~= nil and PowerView() end)
-    do
-        local line = normal:CreateTexture(nil, "ARTWORK")
-        line:SetTexture(AT.WHITE)
-        line:SetVertexColor(COL.line[1], COL.line[2], COL.line[3], 1)
-        line:SetPoint("BOTTOMLEFT", 4, 0)
-        line:SetPoint("BOTTOMRIGHT", -4, 0)
-        local lbl = normal:CreateFontString(nil, "OVERLAY")
-        lbl:SetFont(AT.FONT, 13, "")
-        lbl:SetPoint("LEFT", 10, 0)
-        lbl:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
-        lbl:SetText(Tr("Normal"))
-        local fillCell = Cell(normal, "fill")
-        local sub = Faint(normal, 11)
-        sub:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
-        sub:SetPoint("RIGHT", fillCell, "LEFT", -8, 0)
-        sub:SetJustifyH("LEFT")
-        sub:SetText(Tr("the bar's own colors"))
-        local fillW = Faint(normal, 11)
-        fillW:SetPoint("LEFT", fillCell, "LEFT", 0, 0)
-        fillW:SetText(Tr("own"))
-        -- an Automatic bar: the fill the previewed power shows
-        local sw = AT.MakeSwatch(fillCell, 40, 16)
-        sw:SetPoint("LEFT", 0, 0)
-        sw:EnableMouse(false)
-        sw:Hide()
-        local textW = Faint(normal, 11)
-        textW:SetPoint("LEFT", Cell(normal, "text"), "LEFT", 0, 0)
-        LayCells(normal, true)
-        normal._sync = function()
-            line:SetHeight(AT.Hairline(normal))
-            local r = Rec()
-            local follow = r and Store.Resolve(r, "rescolors", "resTextFill") == true
-            textW:SetText(Tr(follow and "fill" or "own"))
-            local on = ForPower(r)
-            local cr, cg, cb, ca
-            if on then
-                local pt = PreviewPower()
-                local name, c = PowerInfo(r, pt)
-                local byPower = Store.Resolve(r, "resource", "usePowerColor") ~= false
-                sub:SetText(byPower and Tr("the power color, %s"):format(Tr(name)) or Tr("the fill color"))
-                if NS.Bars.FillColorOf then cr, cg, cb, ca = NS.Bars.FillColorOf(r, pt) end
-                if cr == nil and c then cr, cg, cb, ca = c[1], c[2], c[3], 1 end
-                if cr ~= nil then sw:SetColor({ cr, cg, cb }, ca or 1) end
-            else
-                sub:SetText(Tr("the bar's own colors"))
-            end
-            fillW:SetShown(not (on and cr ~= nil))
-            sw:SetShown(on and cr ~= nil)
-        end
-    end
-    -- the search's "Value": the values sit on Power's rows, under this one
-    Stamp(normal, "resStateValue", "Value", "Power")
-
-    for i = 1, maxR do
-        Pause()
-        local row = AT.AddRow(pg, 30, function() return vis() and Row(i) ~= nil end)
-        -- a pick made now acts on the row it was made on, whatever the view is by then
-        local function Open(k)
-            local r = Rec()
-            if r and k then RSO.sel[r.id] = k end
-        end
-        -- the open row: a raised fill and an accent edge
-        local openFill = row:CreateTexture(nil, "BACKGROUND", nil, 1)
-        openFill:SetTexture(AT.WHITE)
-        openFill:SetVertexColor(COL.btn[1], COL.btn[2], COL.btn[3], 0.5)
-        openFill:SetPoint("TOPLEFT", 4, 0)
-        openFill:SetPoint("BOTTOMRIGHT", -4, 0)
-        local edge = row:CreateTexture(nil, "ARTWORK")
-        edge:SetTexture(AT.WHITE)
-        edge:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
-        edge:SetPoint("TOPLEFT", 4, 0)
-        edge:SetPoint("BOTTOMLEFT", 4, 0)
-        edge:SetWidth(2)
-        -- move up, move down
-        local function Arrow(dir, x)
-            local b = CreateFrame("Button", nil, row)
-            b:SetSize(16, 22)
-            b:SetPoint("LEFT", x, 0)
-            local ch = AT.MakeChevron(b)
-            ch:SetPoint("CENTER", 0, 0)
-            ch:SetDir(dir)
-            b._ch = ch
-            b:SetScript("OnClick", function()
-                local r, k = Rec(), Raw(i)
-                if r and k then RSO.MoveInView(CRm(), r, RSO.View(), k, (dir == "up") and -1 or 1) end
-                AT.CloseDropdown()
-                AT.LayoutPage(pg)
-            end)
-            AT.Tooltip(b, (dir == "up") and "Move up" or "Move down",
-                (dir == "up") and "Wins over the rows below it." or nil)
-            return b
-        end
-        local up, down = Arrow("up", 8), Arrow("down", 24)
-        -- the state's words: a click opens the row
-        local pick = CreateFrame("Button", nil, row)
-        pick:SetPoint("LEFT", 44, 0)
-        pick:SetPoint("RIGHT", row, "RIGHT", -RSO.LABEL_RIGHT, 0)
-        pick._right = RSO.LABEL_RIGHT
-        pick:SetHeight(26)
-        local lbl = pick:CreateFontString(nil, "OVERLAY")
-        lbl:SetFont(AT.FONT, 13, "")
-        lbl:SetPoint("LEFT", 0, 0)
-        lbl:SetPoint("RIGHT", 0, 0)
-        lbl:SetJustifyH("LEFT")
-        lbl:SetWordWrap(false)
-        pick:SetScript("OnClick", function()
-            Open(Raw(i))
-            AT.CloseDropdown()
-            AT.LayoutPage(pg)
-        end)
-        AT.Tooltip(pick, "State", function() return RSO.Label(Row(i)) end)
-
-        -- Power's own cells: the rule, the value and its unit
-        local rule = AT.MakeDropdown(owner, row, RSO.RULE_W,
-            function() return RSO.RULES end,
-            function()
-                local g = Row(i)
-                return g and g.when or "below"
-            end,
-            function(v) Edit(function(S, r) S.SetRow(r, Raw(i), "when", v) end) end)
-        rule:SetPoint("LEFT", 10, 0)
-        local function PutValue(v)
-            local g, k = Row(i), Raw(i)
-            if not (g and k and v) then return end
-            local top = g.units and math.max(2, UnitMax() - 1) or 99
-            v = math.max(1, math.min(top, v))
-            Edit(function(S, r) S.SetRow(r, k, "value", v) end)
-        end
-        local dec = AT.MakeSmallButton(row, "-", 20)
-        dec:SetPoint("LEFT", rule, "RIGHT", 6, 0)
-        local box = CreateFrame("EditBox", nil, row, "BackdropTemplate")
-        box:SetSize(RSO.VALUE_W, 20)
-        AT.Skin(box, COL.well)
-        box:SetFont(AT.FONT, 11, "")
-        box:SetJustifyH("CENTER")
-        box:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
-        box:SetAutoFocus(false)
-        box:SetPoint("LEFT", dec, "RIGHT", 2, 0)
-        local inc = AT.MakeSmallButton(row, "+", 20)
-        inc:SetPoint("LEFT", box, "RIGHT", 2, 0)
-        local unit = Faint(row, 11)
-        unit:SetPoint("LEFT", inc, "RIGHT", 4, 0)
-        dec:SetScript("OnClick", function()
-            local g = Row(i)
-            if g then PutValue((g.value or 0) - RSO.VALUE_STEP) end
-        end)
-        inc:SetScript("OnClick", function()
-            local g = Row(i)
-            if g then PutValue((g.value or 0) + RSO.VALUE_STEP) end
-        end)
-        box:SetScript("OnEnterPressed", function(self)
-            local v = tonumber(self:GetText())
-            self:ClearFocus()
-            PutValue(v)
-        end)
-        box:SetScript("OnEscapePressed", function(self)
-            self:ClearFocus()
-            AT.LayoutPage(pg)
-        end)
-        AT.Tooltip(box, "Value", "A percent of the bar, or power with In power units on.")
-        row._adValueBox = box
-
-        -- For: the power the row holds on, edged in its colour
-        local forCell = Cell(row, "power")
-        local forChip = CreateFrame("Frame", nil, forCell, "BackdropTemplate")
-        forChip:SetHeight(16)
-        forChip:SetPoint("LEFT", 0, 0)
-        AT.Skin(forChip, { 0, 0, 0, 0 }, COL.line2)
-        forChip:EnableMouse(true)
-        local forFs = forChip:CreateFontString(nil, "OVERLAY")
-        forFs:SetFont(AT.FONT, 10, "")
-        forFs:SetPoint("LEFT", 6, 0)
-        forFs:SetPoint("RIGHT", -6, 0)
-        forFs:SetJustifyH("LEFT")
-        forFs:SetWordWrap(false)
-        AT.Tooltip(forChip, "For", function()
-            local g = Row(i)
-            if not g then return nil end
-            if g.power == nil then return "Holds on every power." end
-            return Tr("Holds only while the bar shows %s."):format(Tr((PowerInfo(Rec(), g.power))))
-        end)
-
-        -- fill and texts: a swatch, "keep" while the row leaves the bar's own
-        local function ColorCell(key)
-            local cell = Cell(row, key)
-            local sw = AT.MakeSwatch(cell, 40, 16)
-            sw:SetPoint("LEFT", 0, 0)
-            sw:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-            local keep = Faint(sw, 9)
-            keep:SetPoint("CENTER", 0, 0)
-            keep:SetText(Tr("keep"))
-            local dash = (key == "fill")
-                and Dash(cell, "Fill color", "An aura row colors one continuous fill, four rows at most: not pips, runes or essence.")
-                or Dash(cell, "Text color", "An aura row cannot color the texts.")
-            sw:SetScript("OnClick", function(_, button)
-                local r, k = Rec(), Raw(i)
-                local g = k and Rows()[k]
-                if not (r and g) then return end
-                if button == "RightButton" then
-                    AT.CloseDropdown()
-                    Edit(function(S, rec) S.SetRow(rec, k, key, false) end)
+                BX.picking = false
+                if key then
+                    secs.Effects = key
+                    RSO.sel[r.id] = RSO.At(key)
+                    RSO.PickFx(r, key, fx)
                     return
                 end
-                PickColor(g[key], true, function(v)
-                    Edit(function(S, rec) S.SetRow(rec, k, key, v) end)
+                if #List(r) == 0 then BX.picking = true return end
+                if RSO.At(Key()) == 0 then secs.Effects = RSO.Key(1) end
+                C_Timer.After(0, function()
+                    if BX.fxRow and BX.fxRow:IsVisible() then Options.Search.Flash(BX.fxRow) end
                 end)
-            end)
-            AT.Tooltip(sw, (key == "fill") and "Fill color" or "Text color", (key == "fill")
-                and "Click to pick the fill color while this row holds. Right-click to keep the bar's own."
-                or "Click to pick the texts color while this row holds. Right-click to keep the bar's own.")
-            return { sw = sw, keep = keep, dash = dash, cell = cell }
-        end
-        local fillC, textC = ColorCell("fill"), ColorCell("text")
+            end }
+    end
+    -- a pause point between rows: the window builds in slices
+    local function Pause() if Options.BuildYield then Options.BuildYield() end end
 
-        -- the cost mark: spell rows
-        local markCell = Cell(row, "mark")
-        local mark = AT.MakeCheckbox(markCell)
-        mark:SetPoint("LEFT", 0, 0)
-        local markDash = Dash(markCell, "Cost mark", "Only a spell row has a cost to mark.")
-        mark:SetScript("OnClick", function()
-            local g, k = Row(i), Raw(i)
-            if not g then return end
-            AT.CloseDropdown()
-            Edit(function(S, rec) S.SetRow(rec, k, "mark", not g.mark) end)
-        end)
-        mark:SetScript("OnEnter", function() mark:SetHover(true) end)
-        mark:SetScript("OnLeave", function() mark:SetHover(false) end)
-        AT.Tooltip(mark, "Cost mark", "A mark where each spell's cost is met. It shows with Tick marks on (Appearance > Ticks).")
-
-        -- the glow: off, or its style
-        local glowCell = Cell(row, "glow")
-        local glow = AT.MakeDropdown(owner, glowCell, C.glow.w,
-            function()
-                local r, g = Rec(), Row(i)
-                -- no row: Off, the word its field reads
-                if not (r and g) then return { RSO.GLOWS[1] } end
-                local max = (NS.Schema and NS.Schema.BAR_GLOW_SLOTS) or 3
-                -- a bar draws three glows: a fourth row can only stay off
-                if not g.glow and CRm().GlowCount(r) >= max then return { RSO.GLOWS[1] } end
-                return RSO.GLOWS
-            end,
-            function()
-                local g = Row(i)
-                return (g and type(g.glow) == "table") and (g.glow.style or "pixel") or "off"
-            end,
-            function(v)
-                local k = Raw(i)
-                -- the picked glow's color and tuning sit in the row's editor
-                Open(k)
-                Edit(function(S, rec)
-                    if v == "off" then
-                        S.SetGlow(rec, k, "on", false)
-                    else
-                        S.SetGlow(rec, k, "on", true)
-                        S.SetGlow(rec, k, "style", v)
-                    end
-                end)
-            end)
-        glow:SetPoint("LEFT", 0, 0)
-
-        local remove = AT.MakeQuietButton(Cell(row, "remove"), "x", C.remove.w)
-        remove:SetPoint("LEFT", 0, 0)
-        remove:SetScript("OnClick", function()
-            local r, k = Rec(), Raw(i)
-            AT.CloseDropdown()
-            if r and k and CRm().RemoveRow(r, k) and (RSO.sel[r.id] or 1) > k then RSO.sel[r.id] = RSO.sel[r.id] - 1 end
-            AT.LayoutPage(pg)
-        end)
-        AT.Tooltip(remove, "Remove", "Removes this state.")
-
-        -- Power: the rule and value lead, the arrows sit by the x, and a click
-        -- on the empty row opens it
-        local function LayRow(power)
-            if row._power == power then return end
-            LayCells(row, power)
-            up:ClearAllPoints()
-            down:ClearAllPoints()
-            if power then
-                down:SetPoint("RIGHT", row, "RIGHT", -powerRight.move, 0)
-                up:SetPoint("RIGHT", down, "LEFT", 0, 0)
-                pick:SetPoint("LEFT", 0, 0)
-                pick:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-                pick:SetFrameLevel(row:GetFrameLevel())
-                pick._right = nil
-            else
-                up:SetPoint("LEFT", 8, 0)
-                down:SetPoint("LEFT", 24, 0)
-                pick:SetPoint("LEFT", 44, 0)
-                pick:SetFrameLevel(row:GetFrameLevel() + 1)
-            end
-        end
-
-        row._sync = function()
-            local r, g = Rec(), Row(i)
-            if not (r and g) then return end
-            local k = Raw(i)
-            local power = PowerView()
-            LayRow(power)
-            local open = Sel() == k
-            openFill:SetShown(open)
-            edge:SetShown(open)
-            local ink = open and COL.arc or COL.ink
-            lbl:SetTextColor(ink[1], ink[2], ink[3])
-            lbl:SetText(RSO.Label(g))
-            lbl:SetShown(not power)
-            local n = Seen()
-            up:SetShown(i > 1)
-            down:SetShown(i < n)
-            local on = ForPower(r)
-            local lr = LabelRight(on)
-            if not power and pick._right ~= lr then
-                pick._right = lr
-                pick:SetPoint("RIGHT", row, "RIGHT", -lr, 0)
-            end
-            rule:SetShown(power)
-            if power then rule.Refresh() end
-            local valued = power and g.when ~= "full"
-            dec:SetShown(valued)
-            box:SetShown(valued)
-            inc:SetShown(valued)
-            unit:SetShown(valued)
-            if valued then
-                if not box:HasFocus() then box:SetText(tostring(g.value or 0)) end
-                unit:SetText(g.units and Tr("pts") or "%")
-            end
-            markCell:SetShown(not power)
-            forCell:SetShown(on)
-            if on then
-                local name, c
-                if g.power ~= nil then name, c = PowerInfo(r, g.power) end
-                forFs:SetText(Tr(name or RSO.FOR_ALL))
-                local ink = name and COL.ink or COL.dim
-                forFs:SetTextColor(ink[1], ink[2], ink[3])
-                local e = c or COL.line2
-                forChip:SetBackdropBorderColor(e[1], e[2], e[3], 1)
-                forChip:SetWidth(math.min(C.power.w, math.ceil(StrW(forFs)) + 12))
-            end
-            row:SetAlpha((on and g.power ~= nil and g.power ~= PreviewPower()) and RSO.DIM or 1)
-            local w = Kind(g)
-            local S = NS.Schema
-            local auraFillOK = S and S.ResColorsOK and S.ResColorsOK(r)
-            -- the fifth aura row on would have no lane of its own
-            local fillOK = not IsAura(w) or (auraFillOK and (g.fill ~= nil or RSO.AuraFills(Rows(), k) < 4))
-            for key, cc in pairs({ fill = fillC, text = textC }) do
-                local ok = (key == "fill") and fillOK or not IsAura(w)
-                local c = g[key]
-                cc.sw:SetShown(ok)
-                cc.dash:SetShown(not ok)
-                if ok then
-                    if type(c) == "table" then
-                        cc.sw:SetColor(c, c[4] or 1)
-                        cc.sw.tex:Show()
-                        cc.keep:Hide()
-                    else
-                        cc.sw.tex:Hide()
-                        cc.keep:Show()
-                    end
-                end
-            end
-            local spell = IsSpell(w)
-            mark:SetShown(spell)
-            markDash:SetShown(not spell)
-            if spell then mark:SetOn(g.mark == true) end
-            glow.Refresh()
-        end
-        if i == 1 then
-            Stamp(fillC.sw, "resStateFill", "Fill color", "Power")
-            Stamp(row, "resStateRow", "State", "Power")
-        end
-    end
-
-    -- Add a state: the pick, then the button, under the table's STATE column
-    -- (where the state names start), so the new row's place reads at once and
-    -- no label leaves a gap before the column of the toggle below. Power has
-    -- no pick: its rule is on the row.
-    Pause()
-    local add = AT.AddRow(pg, 32, function()
-        return vis() and Rec() ~= nil and #Rows() < maxR and #RSO.AddItems(RSO.View()) > 0
-    end)
-    do
-        local dd = AT.MakeDropdown(owner, add, 220,
-            function() return RSO.AddItems(RSO.View()) end,
-            function() return RSO.AddKind(RSO.View()) end,
-            function(v) RSO.addKinds[RSO.View()] = v end)
-        dd:SetPoint("LEFT", 44, 0)
-        -- an Automatic bar: the power the new row is for, the previewed one
-        -- until picked
-        local function AddFor()
-            local r, pt = Rec(), PreviewPower()
-            if RSO.addFor ~= nil and r and RSO.addForId == r.id then return RSO.addFor end
-            for _, it in ipairs(Powers(r)) do
-                if it.value == pt then return pt end
-            end
-            return "all"
-        end
-        local forWord = add:CreateFontString(nil, "OVERLAY")
-        forWord:SetFont(AT.FONT, 11, "")
-        forWord:SetPoint("LEFT", dd, "RIGHT", 8, 0)
-        forWord:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
-        forWord:SetText(Tr("for"))
-        local forDD = AT.MakeDropdown(owner, add, 120,
-            function() return ForItems(Rec()) end,
-            AddFor,
-            function(v)
-                local r = Rec()
-                RSO.addFor, RSO.addForId = v, r and r.id
-            end)
-        forDD:SetPoint("LEFT", forWord, "RIGHT", 8, 0)
-        local btn = AT.MakeGoButton(add, "+ Add state", 96)
-        btn:SetPoint("LEFT", dd, "RIGHT", 8, 0)
-        btn:SetScript("OnClick", function()
-            AT.CloseDropdown()
-            local r = Rec()
-            local pw = nil
-            if ForPower(r) then
-                local v = AddFor()
-                if v ~= "all" then pw = v end
-            end
-            local n = r and CRm().AddRow(r, RSO.AddKind(RSO.View()), pw)
-            if n then RSO.sel[r.id] = n end
-            AT.LayoutPage(pg)
-        end)
-        add._sync = function()
-            local power = PowerView()
-            dd:SetShown(not power)
-            if not power then dd.Refresh() end
-            local on = ForPower(Rec())
-            forWord:SetShown(on)
-            forDD:SetShown(on)
-            if on then forDD.Refresh() end
-            local at = (power and "power" or "state") .. (on and "for" or "")
-            if btn._at ~= at then
-                btn._at = at
-                forWord:ClearAllPoints()
-                if power then forWord:SetPoint("LEFT", 10, 0) else forWord:SetPoint("LEFT", dd, "RIGHT", 8, 0) end
-                btn:ClearAllPoints()
-                if on then
-                    btn:SetPoint("LEFT", forDD, "RIGHT", 8, 0)
-                elseif power then
-                    btn:SetPoint("LEFT", 10, 0)
-                else
-                    btn:SetPoint("LEFT", dd, "RIGHT", 8, 0)
-                end
-            end
-        end
-        Stamp(add, "resStateAdd", "Add a state", "Power")
-    end
-    Pause()
-    -- the texts and the fill's colour, together
-    local function FollowVis() return vis() and Rec() ~= nil and PowerView() end
-    local follow = AT.RowToggle(pg, "Texts take the bar's color",
-        function()
-            local r = Rec()
-            return r ~= nil and Store.Resolve(r, "rescolors", "resTextFill") == true
-        end,
-        function(v)
-            local r = Rec()
-            if r then Store.SetOverride(r, "rescolors", "resTextFill", v and true or false) end
-            AT.LayoutPage(pg)
-        end,
-        FollowVis,
-        "The resource texts wear the fill's color, the bar's own or a row's. A row's own text color wins.")
-    follow._adMeta = { family = "bar", section = "rescolors", field = "resTextFill",
-        def = NS.Schema.bar.rescolors.fields.resTextFill,
-        baseVis = function() return vis() and RSO.View() == "Power" end }
-
-    -- The open row's editor
-
-    Pause()
-    -- the open row colours the fill of a bar with a gradient: it can bring the end colour
-    local function HasEnd()
-        local r, g = Rec(), SelRow()
-        return r ~= nil and g ~= nil and type(g.fill) == "table" and CRm().EndsOK(r)
-    end
-    -- Power's rule and value are on the row: a row with nothing left to tune has no editor
-    local edVis = function()
-        local g = SelRow()
-        if not (vis() and g ~= nil) then return false end
-        if not PowerView() then return true end
-        return ForPower(Rec()) or g.when ~= "full" or type(g.glow) == "table" or HasEnd()
-    end
-    AT.Section(pg, "State", { visibleFn = edVis })
-    edSec = pg._curSection
-    local spellVis = function()
-        local g = SelRow()
-        return edVis() and g ~= nil and IsSpell(Kind(g))
-    end
-    local auraVis = function()
-        local g = SelRow()
-        return edVis() and g ~= nil and IsAura(Kind(g))
-    end
-    local valueVis = function()
-        local g = SelRow()
-        local w = Kind(g)
-        return edVis() and g ~= nil and (w == "below" or w == "above")
-    end
-    local glowVis = function()
-        local g = SelRow()
-        return edVis() and g ~= nil and type(g.glow) == "table"
-    end
-
-    local whenRow = AT.RowDropdown(pg, owner, "State",
-        function() return Kind((SelRow())) end,
-        function(v) Edit(function(S, r) S.SetRow(r, Sel(), "when", v) end) end,
-        function()
-            local cur = Kind((SelRow()))
-            local S = NS.Schema
-            local v = RSO.VIEWS[RSO.View()] or {}
-            local out = {}
-            for _, it in ipairs(RSO.KINDS) do
-                -- a row stays in its trigger
-                local ok = v[it.value] == true
-                if ok and it.value == "up" then ok = S.BarGlowAuraOK(false) end
-                if ok and it.value == "missing" then ok = S.BarGlowAuraOK(true) end
-                -- no aura engine here: no aura choice, unless it is the one saved
-                if ok or it.value == cur then out[#out + 1] = it end
-            end
-            return out
-        end,
-        function() return edVis() and not PowerView() and RSO.View() ~= "Conditions" end)
-    AT.Tooltip(whenRow, "State",
-        "Enough power: you could pay its cost now. Usable: the game would let you cast it. Ready: off cooldown.")
-    if edSec and edSec.title then
-        tag = CreateFrame("Frame", nil, edSec.band or edSec.hit or pg, "BackdropTemplate")
-        tag:SetHeight(14)
-        AT.Skin(tag, { 0, 0, 0, 0 }, COL.focus)
-        tag.fs = tag:CreateFontString(nil, "OVERLAY")
-        tag.fs:SetFont(AT.FONT, 9, "")
-        tag.fs:SetPoint("CENTER", 0, 0)
-        tag.fs:SetTextColor(COL.arc[1], COL.arc[2], COL.arc[3])
-        tag:SetPoint("LEFT", edSec.title, "RIGHT", 8, 0)
-        tag:Hide()
-    end
-    Stamp(whenRow, "resStateWhen", "State", "Spells")
-    -- the title hides with its section: the tag goes with it; a trigger with
-    -- no row draws no header, so the preview lets go of the row here too
-    RSO.after[pg] = function()
-        if tag and tag:IsShown() and not edSec.title:IsShown() then tag:Hide() end
-        SyncPreview()
-    end
-
-    Pause()
-    -- an Automatic bar: the power the open row holds on
-    local forRow = AT.RowDropdown(pg, owner, "For",
-        function()
-            local g = SelRow()
-            return (g and g.power ~= nil) and g.power or "all"
-        end,
-        function(v) Edit(function(S, r) S.SetRow(r, Sel(), "power", (v ~= "all") and v or nil) end) end,
-        function() return ForItems(Rec(), (SelRow() or {}).power) end,
-        function() return edVis() and ForPower(Rec()) end)
-    AT.Tooltip(forRow, "For", "The power this row holds on. All powers: whatever power the bar shows.")
-    -- as wide as State's above it: the two read as one pair
-    do
-        local forDD, whenDD = forRow._colCtrl, whenRow._colCtrl
-        local function Match()
-            local w = whenDD:GetWidth() or 0
-            if w > (forDD:GetWidth() or 0) then forDD:SetWidth(w) end
-        end
-        local forSync = forRow._sync
-        forRow._sync = function()
-            forSync()
-            Match()
-        end
-        forDD:HookScript("OnClick", function()
-            Match()
-            local l = AT.openDropdown
-            if l and l._owner == forDD then l:SetWidth(forDD:GetWidth()) end
-        end)
-    end
-
-    -- a condition row's one condition (stance, form, combat...)
-    local condVis = function()
-        local g = SelRow()
-        return edVis() and g ~= nil and CRm().COND[Kind(g)] == true
-    end
-    local condRow = AT.RowDropdown(pg, owner, "Condition",
-        function() local g = SelRow() return g and g.cond end,
-        function(v) Edit(function(S, r) S.SetRow(r, Sel(), "cond", v) end) end,
-        function() local g = SelRow() return RSO.CondItems(Rec(), g and g.cond) end,
-        condVis)
-    AT.Tooltip(condRow, "Condition", "The row holds while this is true, such as a stance or a form.")
-    Stamp(condRow, "resStateCond", "Condition", "Conditions")
-
-    Pause()
-    -- a spell row's spells: one chip each, a click takes it away
-    local chips = AT.AddRow(pg, 30, spellVis)
-    do
-        local lbl = AT.RowLabel(chips, "Spells")
-        -- the section's measured column: the page pins this marker there (its
-        -- middle on the row's middle, the row's height tall, so its top is the
-        -- row's), and the chips and the empty note ride on it like every other
-        -- control
-        local col = CreateFrame("Frame", nil, chips)
-        col:SetSize(1, 30)
-        col:SetPoint("LEFT", chips._ctrlX, 0)
-        chips._colCtrl = col
-        local none = Faint(chips, 11)
-        none:SetPoint("LEFT", col, "LEFT", 0, 0)
-        none:SetText(Tr("No spell yet: add one below."))
-        local btns = {}
-        chips._sync = function()
-            local g = SelRow()
-            local list = (g and g.rowSpells) or {}
-            none:SetShown(#list == 0)
-            local _, _, _, x0 = col:GetPoint(1)
-            x0 = tonumber(x0) or chips._ctrlX
-            local maxW = math.max(160, (chips:GetWidth() or 0) - x0 - 12)
-            local x, y, lines = 0, 0, 1
-            for j = 1, math.max(#list, #btns) do
-                local b = btns[j]
-                if j <= #list then
-                    if not b then
-                        b = AT.MakeQuietButton(chips, "", 60)
-                        b:SetScript("OnClick", function()
-                            AT.CloseDropdown()
-                            Edit(function(S, r) S.RemoveSpell(r, Sel(), j) end)
-                        end)
-                        AT.Tooltip(b, "Remove this spell", "The row holds for any spell left in it.")
-                        btns[j] = b
-                    end
-                    b.fs:SetText(SpellName(list[j]) .. "  x")
-                    local w = math.ceil((b.fs:GetStringWidth() or 40) + 16)
-                    b:SetWidth(w)
-                    if x > 0 and x + w > maxW then
-                        x, y, lines = 0, y + 26, lines + 1
-                    end
-                    b:ClearAllPoints()
-                    b:SetPoint("TOPLEFT", col, "TOPLEFT", x, -4 - y)
-                    b:Show()
-                    x = x + w + 6
-                elseif b then
-                    b:Hide()
-                end
-            end
-            local h = 4 + lines * 26
-            if #list == 0 then h = 30 end
-            col:SetHeight(h)
-            if chips._h ~= h then
-                chips._h = h
-                chips:SetHeight(h)
-            end
-            lbl:ClearAllPoints()
-            lbl:SetPoint("TOPLEFT", 10, -9)
-        end
-    end
-    local function SpellAdd(v)
-        local id = BGO and BGO.ParseSpell(v) or tonumber(v)
-        if not id then return end
-        Edit(function(S, r) S.AddSpell(r, Sel(), id) end)
-    end
-    Pause()
-    local addSpell
-    addSpell = AT.RowInput(pg, "Add a spell", function() return "" end,
-        function(v)
-            SpellAdd(v)
-            if addSpell._colCtrl then addSpell._colCtrl:SetText("") end
-        end,
-        function()
-            local g = SelRow()
-            return spellVis() and #((g and g.rowSpells) or {}) < ((CRm() and CRm().MaxSpells()) or 8)
-        end,
-        "Type the spell's name and click it below, or type its ID and press Enter. Any of the row's spells counts.",
-        "name or ID")
-    Pause()
-    if BGO and BGO.SpellSuggest then
-        local Suggest = BGO.SpellSuggest(pg, function() return addSpell._visibleFn() end,
-            function()
-                local eb = addSpell._colCtrl
-                return eb and eb:GetText() or ""
-            end,
-            function(id)
-                Edit(function(S, r) S.AddSpell(r, Sel(), id) end)
-                if addSpell._colCtrl then addSpell._colCtrl:SetText("") end
-            end)
-        if addSpell._colCtrl then
-            addSpell._colCtrl:HookScript("OnTextChanged", function(_, userInput)
-                if userInput then Suggest(false) end
-            end)
-        end
-        addSpell._adSuggest = Suggest
-    end
-    addSpell._adCommit = SpellAdd
-    Stamp(addSpell, "resStateSpell", "Add a spell", "Spells")
-    Pause()
-    AT.RowToggle(pg, "Follow my rank",
-        function()
-            local g = SelRow()
-            return g == nil or g.follow ~= false
-        end,
-        function(v) Edit(function(S, r) S.SetRow(r, Sel(), "follow", v) end) end,
-        function() return spellVis() and NS.IsForever == true end,
-        "Follows the rank of each spell you know, so a newly trained rank keeps working.")
-
-    -- an aura row's aura: the aura bar's Tracking rows on the row
-    local function IDsText()
-        local g = SelRow()
-        return g and table.concat(Store.AuraIDList(g), ", ") or ""
-    end
-    local function AuraCommit(v)
-        local ids = Options.ParseSpellIDs(v)
-        if #ids == 0 or table.concat(ids, ", ") == IDsText() then return end
-        AuraEdit(function(g) Options.SetAuraSpellIDs(g, ids) end)
-    end
-    Pause()
-    local idRow = AT.RowInput(pg, RSO.AURA_IDS, IDsText, AuraCommit, auraVis,
-        "Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them counts.",
-        "e.g. 102560, 390414")
-    local function AuraAdd(v)
-        local r, s = Rec(), Sel()
-        local g = r and s and CRm().MutRow(r, s)
-        if not g then return end
-        if Options.AddAuraSpellID(g, v) then CRm().Touched(r) end
-        if idRow._colCtrl then idRow._colCtrl:SetText(IDsText()) end
-        AT.LayoutPage(pg)
-    end
-    -- a name typed after the IDs already in the box is what is searched
-    local function Typed()
-        local eb = idRow._colCtrl
-        local t = eb and eb:GetText() or ""
-        if t:find("%a") then t = t:gsub("^[%d%s,;]+", "") end
-        return t
-    end
-    Pause()
-    local AuraSuggest = Options.AuraSuggestPanel and Options.AuraSuggestPanel(pg, auraVis, Typed, AuraAdd,
-        false, nil, true)
-    if AuraSuggest and idRow._colCtrl then
-        idRow._colCtrl:HookScript("OnTextChanged", function(_, userInput)
-            if userInput then AuraSuggest(false) end
-        end)
-    end
-    idRow._adCommit, idRow._adAdd, idRow._adSuggest = AuraCommit, AuraAdd, AuraSuggest
-    Stamp(idRow, "resStateAura", RSO.AURA_IDS, "Auras")
-    Pause()
-    AT.RowToggle(pg, "Follow my rank",
-        function()
-            local g = SelRow()
-            return g == nil or g.followRank ~= false
-        end,
-        function(v) AuraEdit(function(g) if v then g.followRank = nil else g.followRank = false end end) end,
-        function() return auraVis() and NS.IsForever == true end,
-        Options.FOLLOW_RANK_DESC)
-    Pause()
-    AT.RowDropdown(pg, owner, "Aura type",
-        function()
-            local g = SelRow()
-            return (g and g.auraType) or "buff"
-        end,
-        function(v)
-            AuraEdit(function(g)
-                -- keep the unit it watches now, moved off one this type cannot match on
-                local unit = DA.ShapeOf(g)
-                g.auraType = v
-                if not Options.AuraUnitAllowed(g, unit, v) then unit = "target" end
-                g.unit = unit
-            end)
-        end,
-        function() return { { value = "buff", text = "Buff" }, { value = "debuff", text = "Debuff" } } end,
-        auraVis)
-    Pause()
-    local unitRow = AT.RowDropdown(pg, owner, "On unit",
-        function() return (DA.ShapeOf((SelRow()) or {})) end,
-        function(v) AuraEdit(function(g) g.unit = v end) end,
-        function()
-            local g = SelRow() or {}
-            return Options.AuraUnitItems(g, nil, (DA.ShapeOf(g)))
-        end,
-        auraVis)
-    AT.Tooltip(unitRow, "On unit", "Who carries the aura: a buff on you, a debuff on your target, or another unit.")
-    Pause()
-    AT.RowDropdown(pg, owner, "Cast by",
-        function()
-            local _, _, caster = DA.ShapeOf((SelRow()) or {})
-            return caster or "any"
-        end,
-        function(v)
-            AuraEdit(function(g)
-                g.caster = (v ~= "any") and v or nil
-                g.ownOnly = nil
-            end)
-        end,
-        function() return Options.AURA_CASTER_ITEMS end,
-        auraVis)
-
-    -- a power row's value counts a percent, or power units over the bar's maximum
-    local function Units()
-        local g = SelRow()
-        return g ~= nil and g.units == true
-    end
-    Pause()
-    AT.RowToggle(pg, "In power units",
-        function() return Units() end,
-        function(v) Edit(function(S, r) S.SetRow(r, Sel(), "units", v) end) end,
-        valueVis, "The value counts power (45 energy, 2000 mana) instead of a percent of the bar.")
-
-    -- the gradient's end under the row's fill: "keep" while it leaves the bar's
-    -- own; a first pick starts at the fill, so the bar turns one color
-    Pause()
-    local endRow = AT.AddRow(pg, 30, function() return edVis() and HasEnd() end)
-    do
-        local lbl = AT.RowLabel(endRow, "Gradient end color")
-        local sw = AT.MakeSwatch(endRow, 40, 16)
-        sw:SetPoint("LEFT", endRow._ctrlX, 0)
+    -- a colour of the open row. keep: unset shows "keep" (the bar's own stays);
+    -- from: the colour a first pick starts at
+    local function Swatch(label, key, gate, tip, keep, from)
+        Pause()
+        local row = AT.AddRow(pg, AT.LAY.rowH, gate)
+        local lbl = AT.RowLabel(row, label)
+        local sw = AT.MakeSwatch(row, 40, 16)
+        sw:SetPoint("LEFT", row._ctrlX, 0)
+        local none = sw:CreateFontString(nil, "OVERLAY")
+        none:SetFont(AT.FONT, 9, "")
+        none:SetPoint("CENTER", 0, 0)
+        none:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+        none:SetText(keep and Tr("keep") or "")
         sw:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        local keep = Faint(sw, 9)
-        keep:SetPoint("CENTER", 0, 0)
-        keep:SetText(Tr("keep"))
-        sw:SetScript("OnClick", function(_, button)
-            local g, k = SelRow()
+        sw:SetScript("OnClick", function(_, btn)
+            local g = Sel()
             if not g then return end
-            local function Set(v) Edit(function(S, r) S.SetRow(r, k, "grad", v) end) end
-            if button == "RightButton" then
-                AT.CloseDropdown()
-                Set(false)
-                return
-            end
-            PickColor(g.grad, true, Set, g.fill)
+            AT.CloseDropdown()
+            local function set(v) Edit(function(C, r, i) C.SetRow(r, i, key, v) end) end
+            if btn == "RightButton" then set(false) return end
+            PickColor(g[key], true, set, from and g[from] or nil)
         end)
-        AT.Tooltip(sw, "Gradient end color",
-            "Click to pick the gradient's end color while this row holds. Right-click to keep the bar's own.")
-        endRow._colLabel, endRow._colCtrl = lbl, sw
-        endRow._sync = function()
-            local g = SelRow()
-            local c = g and g.grad
+        AT.Tooltip(sw, label, tip)
+        row._sync = function()
+            local g = Sel()
+            local c = g and g[key]
             local has = type(c) == "table"
             if has then sw:SetColor(c, c[4] or 1) end
             sw.tex:SetShown(has)
-            keep:SetShown(not has)
+            none:SetShown(not has)
+            -- a longer word for "keep" widens its box
+            sw:SetWidth((keep and not has) and math.max(40, math.ceil(none:GetStringWidth()) + 10) or 40)
         end
-        endRow._swatch = sw
+        row._colLabel, row._colCtrl = lbl, sw
+        return row
     end
-    Stamp(endRow, "resStateEnd", "Gradient end color", "Power")
 
-    -- the row's glow: its colour and gate, then the tuning in a fold
+    -- Fill color
+    local fillOn = On("fill")
+    local fillRow = Swatch("Color", "fill", fillOn,
+        "Click to pick the fill color while it holds. Right-click takes it off this trigger.")
+    Stamp(fillRow, "resStateFill", "Fill color", fillOn, "fill")
+    local endOn = function()
+        local r = Rec()
+        return fillOn() and (Indexing() or CRm().EndsOK(r))
+    end
+    local endRow = Swatch("Gradient end color", "grad", endOn,
+        "Click to pick the gradient's end color while it holds. Right-click to keep the bar's own.", true, "fill")
+    Stamp(endRow, "resStateEnd", "Gradient end color", endOn, "fill")
+
+    -- Text color
+    local textOn = On("text")
+    local textRow = Swatch("Color", "text", textOn,
+        "Click to pick the text color while it holds. Right-click takes it off this trigger.")
+    Stamp(textRow, "resStateText", "Text color", textOn, "text")
+
+    -- Cost mark
+    Pause()
+    local markOn = On("mark")
+    local markRow = AT.RowDesc(pg, "Icon, size and side: Appearance > Ticks.", 24, markOn)
+    AT.Tooltip(markRow, "Cost mark", "A mark where each spell's cost is met. It shows with Tick marks on (Appearance > Ticks).")
+    Stamp(markRow, "resStateMark", "Cost mark", markOn, "mark")
+
+    -- Glow: its style, colour and gate, then the tuning in a fold
+    local glowOn = On("glow")
     local function GlowGet(key, dflt)
-        local g = SelRow()
+        local g = Sel()
         local v = g and type(g.glow) == "table" and g.glow[key]
         if v == nil then
             local f = NS.Schema.RES_GLOW_KEYS[key]
@@ -1546,34 +1348,39 @@ function Options.ResStateRows(pg, ctx, vis, owner)
         if v == nil then v = dflt end
         return v
     end
-    local function GlowSet(key, v) Edit(function(S, r) S.SetGlow(r, Sel(), key, v) end) end
+    local function GlowSet(key, v) Edit(function(C, r, i) C.SetGlow(r, i, key, v) end) end
+    local function Style()
+        local g = Sel()
+        return (g and type(g.glow) == "table" and g.glow.style) or "pixel"
+    end
     Pause()
-    local gcol = AT.RowColor(pg, "Glow color",
+    local styleRow = AT.RowDropdown(pg, owner, "Style", Style,
+        function(v) if v ~= Style() then GlowSet("style", v) end end,
+        function() return RSO.GLOWS end, glowOn)
+    Stamp(styleRow, "resStateGlow", "Glow", glowOn, "glow")
+    Pause()
+    local gcol = AT.RowColor(pg, "Color",
         function()
-            local g = SelRow()
-            local c = g and type(g.glow) == "table" and g.glow.color
-            return c or NS.Schema.bar.glows.fields.barGlowColor.d
+            local g = Sel()
+            return g and GlowColor(g) or NS.Schema.bar.glows.fields.barGlowColor.d
         end,
         function(c) GlowSet("color", { c[1], c[2], c[3], c[4] or 1 }) end,
-        glowVis, { alpha = true })
-    Stamp(gcol, "resStateGlowColor", "Glow color", "Power")
+        glowOn, { alpha = true })
+    Stamp(gcol, "resStateGlowColor", "Glow color", glowOn, "glow")
     Pause()
     AT.RowToggle(pg, "Glow only in combat",
         function() return GlowGet("combat", false) == true end,
         function(v) GlowSet("combat", v) end,
-        glowVis, "The glow waits for combat; out of combat the bar shows without it.")
+        glowOn, "The glow waits for combat; out of combat the bar shows without it.")
     Pause()
     local fold = ET and ET.NewFold(pg, "resStateGlow", "glow", ctx)
     local function Tuning(label, key, lo, hi, step, fmt, when)
         Pause()
         local gate = function()
-            if not glowVis() then return false end
-            local g = SelRow()
-            local style = (g and g.glow and g.glow.style) or "pixel"
-            return when == nil or when == style
+            return glowOn() and (when == nil or Indexing() or when == Style())
         end
-        local rowVis = fold and fold:Add(glowVis, gate, function()
-            local g = SelRow()
+        local rowVis = fold and fold:Add(glowOn, gate, function()
+            local g = Sel()
             return g ~= nil and type(g.glow) == "table" and g.glow[key] ~= nil
         end) or gate
         AT.RowSlider(pg, label, function() return GlowGet(key, lo) end,
@@ -1590,7 +1397,96 @@ function Options.ResStateRows(pg, ctx, vis, owner)
     Tuning("X offset", "xo", gf.barGlowXOffset.min, gf.barGlowXOffset.max, 1)
     Tuning("Y offset", "yo", gf.barGlowYOffset.min, gf.barGlowYOffset.max, 1)
 
-    -- the preview follows the sub-tab as it opens and closes
+    -- Normal: the bar's own fill, set with its other colours, and what its
+    -- texts wear
+    Pause()
+    local own = AT.AddRow(pg, AT.LAY.rowH, On("fill", true))
+    do
+        local lbl = AT.RowLabel(own, "Color")
+        local sw = AT.MakeSwatch(own, 40, 16)
+        sw:SetPoint("LEFT", own._ctrlX, 0)
+        local where = own:CreateFontString(nil, "OVERLAY")
+        where:SetFont(AT.FONT, 11, "")
+        where:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+        where:SetPoint("LEFT", sw, "RIGHT", 10, 0)
+        where:SetText(Tr("set on Appearance > Fill & Colors"))
+        sw:SetScript("OnClick", function()
+            local ui = Options.ui
+            AT.CloseDropdown()
+            ui.barTab, ui.barSec.Appearance = "Appearance", "Fill & Colors"
+            AT.LayoutPage(pg)
+            if NS.Bars.PreviewRepaint then NS.Bars.PreviewRepaint() end
+        end)
+        AT.Tooltip(sw, "Fill color", "Click to go to it.")
+        own._colLabel, own._colCtrl = lbl, sw
+        own._sync = function()
+            local r = Rec()
+            if not r then return end
+            local c = OwnFill(r)
+            sw:SetColor(c, c[4])
+            -- the words wrap where the pane is too narrow for them, the row as tall
+            local room, _, _, _, x = AT.RowRoom(own), sw:GetPoint(1)
+            room = (room or 0) - (tonumber(x) or 0) - 40 - 10 - 4
+            where:SetWidth(0)
+            local wrap = room > 40 and StrW(where) > room
+            where:SetWordWrap(wrap)
+            where:SetJustifyH("LEFT")
+            if wrap then where:SetWidth(room) end
+            local h = AT.LAY.rowH
+            if wrap then h = math.max(h, math.ceil(where:GetStringHeight() or 0) + 8) end
+            if own._h ~= h then
+                own._h = h
+                own:SetHeight(h)
+            end
+        end
+        own._adSearch = function() return {} end
+    end
+    Pause()
+    local followOn = On("text", true)
+    local follow = AT.RowToggle(pg, "Texts take the bar's color",
+        function()
+            local r = Rec()
+            return r ~= nil and Store.Resolve(r, "rescolors", "resTextFill") == true
+        end,
+        function(v)
+            local r = Rec()
+            if r then Store.SetOverride(r, "rescolors", "resTextFill", v and true or false) end
+        end,
+        followOn, "The resource texts wear the fill's color, the bar's own or a trigger's. A trigger's own text color wins.")
+    Stamp(follow, "resTextFill", "Texts take the bar's color", followOn, "text", true)
+    follow._adMeta.def = NS.Schema.bar.rescolors.fields.resTextFill
+
+    -- the open trigger follows into the preview, which wears its look
+    local function SyncPreview()
+        local C = CRm()
+        if not C then return end
+        local r = Rec()
+        local _, at = Sel()
+        local want = (r and RSO.Open() and at and at > 0) and at or nil
+        local wantId = want and r.id or nil
+        if C.previewSel ~= want or C.previewSelId ~= wantId then
+            C.previewSel, C.previewSelId = want, wantId
+            if NS.Bars.PreviewRepaint then NS.Bars.PreviewRepaint() end
+        end
+    end
+    -- the picked power belongs to the bar it was picked on, while its triggers show
+    local function KeepPick()
+        local C = CRm()
+        if not (C and C.previewPower ~= nil) then return end
+        local r = Rec()
+        if not (r and RSO.pvId == r.id and RSO.Open() and ForPower(r)) then RSO.ClearPreview() end
+    end
+    RSO.after[pg] = function()
+        KeepPick()
+        SyncPreview()
+        local p = RSO.previewAs
+        if p and p.shown ~= p:Shown() then
+            p.shown = p:Shown()
+            if Options.PaintBarPreview then Options.PaintBarPreview() end
+        end
+    end
+
+    -- the preview follows the triggers as they open and close
     local G = NS.Bars and NS.Bars.Glow
     if G and not RSO.wrapped then
         RSO.wrapped = true
@@ -1608,7 +1504,6 @@ function Options.ResStateRows(pg, ctx, vis, owner)
             local open = RSO.Open()
             if open ~= RSO.lastOpen then
                 RSO.lastOpen = open
-                -- a picked power is for By State only
                 if not open then RSO.ClearPreview() end
                 if G and G.PreviewSync then G.PreviewSync() end
             end

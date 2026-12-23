@@ -206,8 +206,16 @@ local function ResolveList(L, rec)
     L.list, L.tracked = list, tracked
 end
 
+-- A window curve's opacity for the cooldown's time left.
+local function Window(dur, c)
+    if not NS.Caps then return dur:EvaluateRemainingDuration(c) end
+    local a = NS.Caps.Left(dur, c)
+    if a == nil then return 0 end
+    return a
+end
+
 local function NewCurve()
-    local c = C_CurveUtil.CreateCurve()
+    local c = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve()
     if c.SetType and Enum and Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Linear) end
     return c
 end
@@ -471,7 +479,7 @@ local function PaintSlot(L, i, a, sStart, sDur, now)
         if not NS.SinkOK or NS.SinkOK(R) then m.bar:SetValue(R) end
         Paint(L, m, a.icon, k == 0 and L.col.now or L.col.later, (k > 0 and L.badgeOn) and ("+" .. k) or nil)
         SetWindow(c, lo, hi)
-        m:SetAlpha(dur:EvaluateRemainingDuration(c))
+        m:SetAlpha(Window(dur, c))
         m:Show()
     end
     for k = n + 2, #S.rulers do S.rulers[k]:Hide() end
@@ -488,7 +496,7 @@ local function PaintSlot(L, i, a, sStart, sDur, now)
     far.bar:SetMinMaxValues(0, 1)
     far.bar:SetValue(1)
     SetWindow(S.farCurve, (n + 1) * sDur - e, BIG)
-    far:SetAlpha(dur:EvaluateRemainingDuration(S.farCurve))
+    far:SetAlpha(Window(dur, S.farCurve))
     far:Show()
 end
 

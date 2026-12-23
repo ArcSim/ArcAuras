@@ -901,6 +901,10 @@ function Driver.HolderGateOn(rec, k, f)
     local suf = tostring(k)
     if Store.Resolve(rec, "auraActive", "activeGlow" .. suf) ~= true then return false end
     local when = Store.Resolve(rec, "auraActive", "activeGlowWhen" .. suf)
+    if when == "parts" and Store.Resolve(rec, "auraActive", "activeGlowCombatOnly" .. suf) == true
+        and not GlowsForCombat() then
+        return false
+    end
     if SlotAny(rec, k) then return Driver.GatePlainAny(rec, k, f) == true end
     if when ~= "parts" then return false end
     return Driver.GlowGateHolds(rec, k, f) == true
@@ -2343,19 +2347,14 @@ function Driver.MissLaneSync(f, rec, combat)
     if SyncEntryAlpha then SyncEntryAlpha(e) end
 end
 
--- The holder's own glows of the gated slots (Driver.HolderGateOn): a host
--- each, at the level an aura icon's Always glows take, over the aura's button.
-function Driver.ApplyGateGlows(e)
-    local f, rec = e and e.holder, e and e.rec
-    if not (f and rec) then return end
+-- The holder's own glows of the gated slots, a host each; gated: the slots, or
+-- none; rise: their base level over the holder's; force: shown whatever holds.
+local function PaintGates(f, rec, gated, w, h, rise, force)
     local hosts = f._adGateGlows
-    if not (e.gated or hosts) then return end
-    local live = not e.off and not e.parked
-    local o = AuraButtonOpts(e)
     local lvl = f:GetFrameLevel()
     if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then lvl = nil end
     for k = 2, GlowSlots() do
-        local want = live and e.gated ~= nil and e.gated[k] == true and Driver.HolderGateOn(rec, k, f)
+        local want = gated and gated[k] == true and (force or Driver.HolderGateOn(rec, k, f))
         local host = hosts and hosts[k]
         if want and not host then
             hosts = hosts or {}
@@ -2366,17 +2365,82 @@ function Driver.ApplyGateGlows(e)
             hosts[k] = host
         end
         if host then
-            host._adLevel = lvl and (lvl + Factory.AURA_LADDER.button + (e.lift or 0) + 1 + Factory.Rise(rec))
-            Factory.SetAuraButtonGlow(host, rec, want == true, o.w, o.h, 1, k)
+            host._adLevel = lvl and (lvl + rise)
+            Factory.SetAuraButtonGlow(host, rec, want == true, w, h, 1, k)
         end
     end
+end
+
+-- Those glows (Driver.HolderGateOn) at the level an aura icon's Always glows
+-- take, over the aura's button.
+function Driver.ApplyGateGlows(e)
+    local f, rec = e and e.holder, e and e.rec
+    if not (f and rec) then return end
+    -- its aura switched off: the icon draws them alone
+    if e.off then return Driver.GateSync(f, rec) end
+    if not (e.gated or f._adGateGlows) then return end
+    local o = AuraButtonOpts(e)
+    PaintGates(f, rec, not e.parked and e.gated or nil, o.w, o.h,
+        Factory.AURA_LADDER.button + (e.lift or 0) + 1 + Factory.Rise(rec))
+end
+
+-- The same on an icon with no aura on it: its own repaints drive them, at the
+-- level its state glows take. Its slots are read once per restyle
+-- (Factory.ApplyStyle clears f._adGated).
+Driver.plainGated = {}
+local function PlainSize(f)
+    local w, h = f:GetWidth(), f:GetHeight()
+    if type(w) ~= "number" or (issecretvalue and issecretvalue(w)) or w <= 0 then w = 36 end
+    if type(h) ~= "number" or (issecretvalue and issecretvalue(h)) or h <= 0 then h = w end
+    return w, h
+end
+function Driver.PlainGates(f, rec)
+    local gated = f._adGated
+    if gated == nil then
+        gated = false
+        -- one that waits on an aura has nothing to follow without it
+        for k in pairs(Driver.GatedSlots(rec) or {}) do
+            if Store.Resolve(rec, "auraActive", "activeGlowWhen" .. k) == "parts" then
+                gated = gated or {}
+                gated[k] = true
+            end
+        end
+        f._adGated = gated
+        f._adGateSig = nil
+        -- a combat edge walks these (Glow only in combat)
+        Driver.plainGated[f] = gated and rec or nil
+        if not gated and f._adGateGlows then
+            local w, h = PlainSize(f)
+            PaintGates(f, rec, nil, w, h, 0)
+        end
+    end
+    if not gated then return end
+    local sig = 0
+    if not Factory.GlowHidden(f) then
+        for k in pairs(gated) do
+            if Driver.HolderGateOn(rec, k, f) then sig = sig + 2 ^ k end
+        end
+    end
+    if sig == f._adGateSig then return end
+    f._adGateSig = sig
+    local w, h = PlainSize(f)
+    PaintGates(f, rec, sig > 0 and gated or nil, w, h, Factory.Rise(rec))
+end
+
+-- The options preview: the open trigger's glow (slot k) while it is on, or none.
+function Driver.PreviewGate(f, rec, k)
+    if k and Store.Resolve(rec, "auraActive", "activeGlow" .. k) ~= true then k = nil end
+    if not (k or f._adGateGlows) then return end
+    local w, h = PlainSize(f)
+    PaintGates(f, rec, k and { [k] = true } or nil, w, h, Factory.AURA_LADDER.button + 1 + Factory.Rise(rec), true)
 end
 
 -- After the icon's state was written (Factory.SetState) or a condition its
 -- gates name moved: repaint its waiting Missing glows when their answer turned.
 function Driver.GateSync(f, rec)
     local e = rec and entries[rec.id]
-    if not (e and e.gated and e.holder == f) then return end
+    if not (e and e.holder == f) or e.off then return Driver.PlainGates(f, rec) end
+    if not e.gated then return end
     local sig = 0
     for k in pairs(e.gated) do
         if GateOK(e, k) then sig = sig + 2 ^ k end
@@ -3104,6 +3168,7 @@ local function OnCombatEdge(state)
         end
         Driver.ApplyGateGlows(entry)
     end
+    for f, rec in pairs(Driver.plainGated) do Driver.GateSync(f, rec) end
 end
 
 Events.On("PLAYER_REGEN_DISABLED", "adaura_glow", function() OnCombatEdge(true) end)

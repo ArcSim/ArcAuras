@@ -27,6 +27,7 @@ local function SpellTex(sid)
     if issecretvalue and issecretvalue(t) then t = nil end
     return t or 134400
 end
+XU.SpellTex = SpellTex
 
 -- the cooldown icons of the record's layout, one row per spell name (its own
 -- spell left out), in name order
@@ -95,7 +96,8 @@ function XU.Filter(list, text)
     if text == "" then return list end
     local out = {}
     for _, e in ipairs(list) do
-        if e.name:lower():find(text, 1, true) or tostring(e.sid) == text then out[#out + 1] = e end
+        if e.name:lower():find(text, 1, true) or tostring(e.sid) == text
+            or (e.cat and e.cat:lower():find(text, 1, true)) then out[#out + 1] = e end
     end
     return out
 end
@@ -148,16 +150,16 @@ local function Pop(owner)
     none:SetFont(AT.FONT, 12, "")
     none:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
     none:SetPoint("TOPLEFT", cap, "BOTTOMLEFT", 0, -6)
+    none:SetWidth(XU.POP_W - 20)
+    none:SetJustifyH("LEFT")
     pop.none = none
     eb:SetScript("OnTextChanged", function(self)
         hint:SetShown((self:GetText() or "") == "")
         if pop.Fill then pop.Fill() end
     end)
     eb:SetScript("OnEscapePressed", function() pop:Hide() end)
-    eb:SetScript("OnEnterPressed", function(self)
-        if pop.onEnter then return pop.onEnter() end
-        local id = XU.Resolve(self:GetText())
-        if id and pop.onPick then pop.onPick(id) end
+    eb:SetScript("OnEnterPressed", function()
+        if pop.onEnter then pop.onEnter() end
     end)
     pop:SetScript("OnHide", function()
         eb:ClearFocus()
@@ -207,37 +209,54 @@ local function ListRow(i)
     return rw
 end
 
--- Opens the list under the field b for slot k of r.
-function XU.OpenPicker(owner, b, r, k, Relay)
+-- Opens the list under the field b. o: rid and k name what it picks for (a
+-- second click on that field shuts it), all its rows { sid, name, cat }, cap
+-- the words over them, empty / miss the words with no row at all or none left.
+-- pick(sid) takes a row; enter(text, first) what Enter does. find(text, show):
+-- rows from beyond the list for a typed text, show(rows, words) now or later,
+-- under capFound (already translated); have[sid] leaves a row out.
+function XU.OpenList(owner, b, o, Relay)
     local p = Pop(owner)
-    if p:IsShown() and p.k == k and p.rid == r.id then
+    if p:IsShown() and p.k == o.k and p.rid == o.rid then
         p:Hide()
         return
     end
     AT.CloseDropdown()
-    p.k, p.rid, p.conds, p.onEnter = k, r.id, nil, nil
-    local aura = NS.ExtTriggers.Kind(r, k) == "aura"
-    local all = aura and XU.LayoutAuras(r) or XU.LayoutSpells(r)
-    p.cap:SetText(Tr(aura and "AURAS IN THIS LAYOUT" or "COOLDOWNS IN THIS LAYOUT"))
+    p.k, p.rid, p.conds = o.k, o.rid, o.conds
+    local all, first = o.all, nil
+    local more, words, asked, turn = nil, nil, "", 0
     p.onPick = function(sid)
-        local rr = Store.Get(p.rid)
-        if rr and aura then
-            Set(rr, p.k, "Spell", sid)
-        elseif rr then
-            XU.SetSpell(rr, p.k, sid)
-        end
+        o.pick(sid)
         p:Hide()
         if Relay then Relay() end
     end
-    function p.Fill()
-        local list = XU.Filter(all, p.eb:GetText())
+    p.onEnter = function()
+        if o.enter then return o.enter(p.eb:GetText(), first) end
+        if first then p.onPick(first.sid) end
+    end
+    local function Draw(text)
+        local list = XU.Filter(all, text)
+        if more then
+            local out, seen = {}, {}
+            for _, from in ipairs({ list, more }) do
+                for _, e in ipairs(from) do
+                    if not seen[e.sid] and not (o.have and o.have[e.sid]) then
+                        seen[e.sid] = true
+                        out[#out + 1] = e
+                    end
+                end
+            end
+            list = out
+        end
+        first = list[1]
+        p.cap:SetText(more and o.capFound or Tr(o.cap))
         local w = XU.POP_W - 16
         for i, e in ipairs(list) do
             local rw = ListRow(i)
             rw.sid = e.sid
-            rw.art:SetTexture(SpellTex(e.sid))
+            rw.art:SetTexture(not o.conds and SpellTex(e.sid) or nil)
             rw.name:SetText(e.name)
-            rw.id:SetText(tostring(e.sid))
+            rw.id:SetText(e.cat or tostring(e.sid))
             rw:ClearAllPoints()
             rw:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -(i - 1) * XU.LIST_ROW_H)
             rw:SetWidth(w - (#list > XU.LIST_ROWS and (AT.ScrollW + 4) or 0))
@@ -249,11 +268,28 @@ function XU.OpenPicker(owner, b, r, k, Relay)
         p.host:SetHeight(math.max(1, shown * XU.LIST_ROW_H))
         p.host:SetShown(shown > 0)
         p.none:SetShown(shown == 0)
-        local empty = aura and "No aura icons in this layout" or "No other cooldown icons in this layout"
-        p.none:SetText(#all == 0 and Tr(empty) or Tr("None match: press Enter to use it"))
-        local listH = shown > 0 and shown * XU.LIST_ROW_H or 18
+        p.none:SetText(words or Tr((#all == 0 and not more) and o.empty or o.miss))
+        local listH = shown > 0 and shown * XU.LIST_ROW_H or math.max(18, math.ceil(p.none:GetStringHeight() or 0) + 6)
         p:SetHeight(8 + 22 + 8 + 12 + 4 + listH + 8)
         p.host:UpdateScroll()
+    end
+    function p.Fill()
+        local text = (p.eb:GetText() or ""):match("^%s*(.-)%s*$")
+        if o.find and text ~= asked then
+            asked, more, words = text, nil, nil
+            turn = turn + 1
+            local mine, late = turn, false
+            if text ~= "" then
+                o.find(text, function(rows, say)
+                    -- an answer to an older text, or to a list opened before
+                    if mine ~= turn or p.k ~= o.k or p.rid ~= o.rid then return end
+                    more, words = rows, say
+                    if late and p:IsShown() then Draw(asked) end
+                end)
+            end
+            late = true
+        end
+        Draw(text)
     end
     p:SetWidth(XU.POP_W)
     p:ClearAllPoints()
@@ -265,6 +301,101 @@ function XU.OpenPicker(owner, b, r, k, Relay)
     p:Show()
     AT.openDropdown = p
     p.eb:SetFocus()
+end
+
+-- Opens the list under the field b for slot k of r.
+function XU.OpenPicker(owner, b, r, k, Relay)
+    local aura = NS.ExtTriggers.Kind(r, k) == "aura"
+    local rid = r.id
+    local function pick(sid)
+        local rr = Store.Get(rid)
+        if rr and aura then
+            Set(rr, k, "Spell", sid)
+        elseif rr then
+            XU.SetSpell(rr, k, sid)
+        end
+    end
+    XU.OpenList(owner, b, { rid = rid, k = k, all = aura and XU.LayoutAuras(r) or XU.LayoutSpells(r),
+        cap = aura and "AURAS IN THIS LAYOUT" or "COOLDOWNS IN THIS LAYOUT",
+        empty = aura and "No aura icons in this layout" or "No other cooldown icons in this layout",
+        miss = "None match: press Enter to use it",
+        pick = pick,
+        enter = function(text)
+            local id = XU.Resolve(text)
+            if id then pop.onPick(id) end
+        end }, Relay)
+end
+
+-- how many found rows a list draws
+XU.FOUND = 40
+
+-- The spells a trigger can take: the layout's cooldowns, then the spellbook by
+-- a typed name; Enter takes a typed name or ID the list lacks.
+function XU.OpenSpellList(owner, b, r, k, have, pick, Relay)
+    local BGO = Options.BarGlowOptions
+    local all = {}
+    for _, e in ipairs(XU.LayoutSpells(r)) do if not have[e.sid] then all[#all + 1] = e end end
+    XU.OpenList(owner, b, { rid = r.id, k = k, all = all, have = have, pick = pick,
+        cap = "COOLDOWNS IN THIS LAYOUT", capFound = Options.ResStateOptions.Upper(Tr("Spells")),
+        empty = "No other cooldown icons in this layout",
+        miss = "Nothing in your spellbook has that name: its spell ID still works",
+        find = function(text, show)
+            local out = {}
+            for _, e in ipairs(NS.SpellCatalog and NS.SpellCatalog.Search(text, XU.FOUND) or {}) do
+                out[#out + 1] = { sid = e.spellID, name = e.name }
+            end
+            show(out)
+        end,
+        enter = function(text, first)
+            local id = BGO and BGO.ParseSpell(text) or XU.Resolve(text)
+            if not id and (text or "") ~= "" and first then id = first.sid end
+            if id then pop.onPick(id) end
+        end }, Relay)
+end
+
+-- The auras a trigger can take: the layout's aura icons, then the game's own
+-- list by a typed name; Enter takes every ID typed. pick(ids).
+function XU.OpenAuraList(owner, b, r, k, have, pick, Relay)
+    local SN = NS.SpellNames
+    local all = {}
+    for _, e in ipairs(XU.LayoutAuras(r)) do if not have[e.sid] then all[#all + 1] = e end end
+    XU.OpenList(owner, b, { rid = r.id, k = k, all = all, have = have,
+        cap = "AURAS IN THIS LAYOUT", capFound = Options.ResStateOptions.Upper(Tr("Auras")),
+        empty = "No aura icons in this layout", miss = "No spell has that name",
+        pick = function(sid) pick({ sid }) end,
+        find = function(text, show)
+            if not text:find("%a") and not text:find("[\128-\255]") then
+                local out = {}
+                for _, id in ipairs(Options.ParseSpellIDs(text)) do
+                    local nm = NS.ExtTriggers.SpellName(id)
+                    if nm then out[#out + 1] = { sid = id, name = nm } end
+                end
+                show(out)
+                return
+            end
+            if not SN then return end
+            SN.Search(text, function(state, results, pct)
+                if state == "short" then
+                    show({}, Tr("Keep typing: at least 3 letters of the name"))
+                elseif state == "loading" then
+                    show({}, Tr("Reading the game's spell list (once): %d%%"):format(pct or 0))
+                else
+                    local out = {}
+                    for i = 1, math.min(#results, XU.FOUND) do
+                        out[i] = { sid = results[i].pick, name = results[i].name }
+                    end
+                    show(out)
+                end
+            end)
+        end,
+        enter = function(text, first)
+            local ids = Options.ParseSpellIDs(text or "")
+            if not ids[1] then ids[1] = XU.Resolve(text) or ((text or "") ~= "" and first and first.sid) or nil end
+            if not ids[1] then return end
+            pick(ids)
+            pop:Hide()
+            if Relay then Relay() end
+        end }, Relay)
 end
 
 -- a spell picked: a spell with no charges never recharges
@@ -315,66 +446,16 @@ end
 -- Opens the condition list under b for slot k of r: a field to filter it,
 -- ten rows at most before it scrolls; Enter takes the first one shown.
 function XU.OpenConds(owner, b, r, k, Relay)
-    local p = Pop(owner)
-    if p:IsShown() and p.k == k and p.rid == r.id and p.conds then
-        p:Hide()
-        return
-    end
-    AT.CloseDropdown()
-    p.k, p.rid, p.conds = k, r.id, true
-    local all = XU.CondList(r, k)
-    p.cap:SetText(Tr("CONDITIONS"))
-    p.onPick = function(key)
-        local rr = Store.Get(p.rid)
-        if rr and type(key) == "string" then XU.AddCond(rr, p.k, key) end
-        p:Hide()
-        if Relay then Relay() end
-    end
-    local shownList = all
-    function p.Fill()
-        local text = (p.eb:GetText() or ""):lower()
-        local list = {}
-        for _, e in ipairs(all) do
-            if text == "" or e.name:lower():find(text, 1, true) or e.cat:lower():find(text, 1, true) then list[#list + 1] = e end
-        end
-        shownList = list
-        local w = XU.POP_W - 16
-        for i, e in ipairs(list) do
-            local rw = ListRow(i)
-            rw.sid = e.sid
-            rw.art:SetTexture(nil)
-            rw.name:SetText(e.name)
-            rw.id:SetText(e.cat)
-            rw:ClearAllPoints()
-            rw:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -(i - 1) * XU.LIST_ROW_H)
-            rw:SetWidth(w - (#list > XU.LIST_ROWS and (AT.ScrollW + 4) or 0))
-            rw:Show()
-        end
-        for i = #list + 1, #p.rows do p.rows[i]:Hide() end
-        local shown = math.min(#list, XU.LIST_ROWS)
-        p.content:SetSize(w, math.max(1, #list * XU.LIST_ROW_H))
-        p.host:SetHeight(math.max(1, shown * XU.LIST_ROW_H))
-        p.host:SetShown(shown > 0)
-        p.none:SetShown(shown == 0)
-        p.none:SetText(Tr("None match"))
-        local listH = shown > 0 and shown * XU.LIST_ROW_H or 18
-        p:SetHeight(8 + 22 + 8 + 12 + 4 + listH + 8)
-        p.host:UpdateScroll()
-    end
-    p.onEnter = function()
-        local e = shownList[1]
-        if e then p.onPick(e.sid) end
-    end
-    p:SetWidth(XU.POP_W)
-    p:ClearAllPoints()
-    p:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
-    p.eb:SetText("")
-    p.Fill()
-    p.host:SetVerticalScroll(0)
-    XU.Lift(p, owner, b)
-    p:Show()
-    AT.openDropdown = p
-    p.eb:SetFocus()
+    local rid = r.id
+    XU.OpenCondList(owner, b, r, k, XU.CondList(r, k), function(key)
+        local rr = Store.Get(rid)
+        if rr and type(key) == "string" then XU.AddCond(rr, k, key) end
+    end, Relay)
+end
+-- the same list over any set of conditions: { sid = key, name, cat }
+function XU.OpenCondList(owner, b, r, k, list, pick, Relay)
+    XU.OpenList(owner, b, { rid = r.id, k = k, conds = true, all = list, cap = "CONDITIONS",
+        empty = "None match", miss = "None match", pick = pick }, Relay)
 end
 
 -- The rows: SPELL [its field] Follow my rank, or AURA [its field] on [unit]

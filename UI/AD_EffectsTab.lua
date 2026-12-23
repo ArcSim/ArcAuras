@@ -529,7 +529,7 @@ local function AllCards(r)
     local E = ET()
     local out = {}
     local CT = NS.CombinedTriggers
-    local combos = (CT and CT.On(r)) and CT.Slots(r) or {}
+    local combos = (CT and CT.Takes(r)) and CT.Slots(r) or {}
     for _, st in ipairs(States(r)) do
         out[#out + 1] = { key = st.key, st = st, kind = st.overlay and "aura" or "state" }
         for i, e in ipairs(E.LooksOf(r, st)) do
@@ -565,7 +565,7 @@ EF.AllCards = AllCards
 -- the effects a card can have, in tab order
 local function Allowed(r, c)
     if c.isWhile then return {} end
-    if c.i then return { "look" } end
+    if c.i then return EF.LookGlowKeys(r, c.st) and { "look", "glow" } or { "look" } end
     local st, out = c.st, {}
     if st.combo then
         -- a combined trigger: its look where it can be drawn exactly, its glow
@@ -593,13 +593,43 @@ local function KeyOn(r, key)
     return E.FxLit(r, key)
 end
 
+-- The glow an own look lights: the state's own that are on, else its first
+-- one. Nil where a look can only turn the state's glows off.
+function EF.LookGlowKeys(r, st)
+    local has = ET().LookCols(r, st)
+    if not has.glow or has.glowOff then return nil end
+    local lit = {}
+    for _, k in ipairs(has.glow) do
+        if KeyOn(r, k) then lit[#lit + 1] = k end
+    end
+    if #lit == 0 then lit[1] = has.glow[1] end
+    return lit
+end
+local function LookGlows(r, c)
+    return c.look.glow == true and EF.LookGlowKeys(r, c.st) ~= nil
+end
+-- an own look's opacity, grey or tint does something: not the state's, copied
+local function LookSays(r, c)
+    local look, as = c.look, ET().LookCopy(r, c.st, true)
+    if type(look.alpha) == "number" and (look.alpha < 1 or look.alpha ~= (as.alpha or 1)) then return true end
+    if look.grey == true or look.tint == true then return true end
+    return (look.grey == false and as.grey == true) or (look.tint == false and as.tint == true)
+end
+-- a card's effect blocks: a state's, or the glow its own look lights
+local function CardKeys(r, c, fx)
+    if c.i then return fx == "glow" and EF.LookGlowKeys(r, c.st) or {} end
+    return KeysOf(r, c.st, fx)
+end
+
 -- the card has that effect: it does something, or it was added or shown
 function EF.Has(r, c, fx)
     if c.isWhile then return false end
     -- a count state's rule is its first tab, always there
     if c.isCount and fx == "when" then return true end
+    if c.i and fx == "glow" then return LookGlows(r, c) end
     if Added(r, c.key, fx) then return true end
-    if c.i then return fx == "look" end
+    -- an own look with a glow alone has no Look tab until one is added
+    if c.i then return fx == "look" and (not LookGlows(r, c) or LookSays(r, c)) end
     local st = c.st
     if fx == "look" then
         local rule = RULES[st.key]
@@ -657,11 +687,15 @@ local function OrderOn(r)
     return DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(r) == true
 end
 EF.OrderOn = OrderOn
-local function Movable(c)
-    if c.i or c.isWhile then return false end
-    if c.key == "overlay" or (c.isCount and c.count.base == "stacks") then return true end
+-- The order's key for a card, or nil: a state's, and for its own looks and
+-- combined triggers their state's, listed itself or not.
+local function OrderKey(c)
+    if c.isWhile then return nil end
+    local key = (c.i and c.st.key) or c.under or c.key
+    if key == "overlay" or (c.isCount and c.count.base == "stacks") then return key end
     local DA = NS.DriverAura
-    return DA ~= nil and DA.ORDER_SPELL_KEYS ~= nil and DA.ORDER_SPELL_KEYS[c.key] == true
+    if DA ~= nil and DA.ORDER_SPELL_KEYS ~= nil and DA.ORDER_SPELL_KEYS[key] == true then return key end
+    return nil
 end
 local function InBlock(k) return k == "overlay" or k:find("^stacks") ~= nil end
 -- the listed movable keys, top first: the stored order, then each new one in
@@ -669,9 +703,10 @@ local function InBlock(k) return k == "overlay" or k:find("^stacks") ~= nil end
 local function OrderKeys(r, cards)
     local have, order = {}, {}
     for _, c in ipairs(cards) do
-        if Movable(c) then
-            have[c.key] = true
-            order[#order + 1] = c.key
+        local k = OrderKey(c)
+        if k and not have[k] then
+            have[k] = true
+            order[#order + 1] = k
         end
     end
     -- a spell state not placed yet goes where today's rules put it
@@ -780,11 +815,26 @@ function EF.Cards(r)
     return sorted
 end
 
+-- an own look by its card's key: its state, its place and the state's looks
+local function LookByKey(r, key)
+    local stKey, i = key:match("^(.-)#(%d+)$")
+    if not stKey then return nil end
+    for _, st in ipairs(States(r)) do
+        if st.key == stKey then return st, tonumber(i), ET().LooksOf(r, st) end
+    end
+end
+
 -- seq: the pass's order when the caller has it (a list pass asks per arrow)
 function EF.CanMove(r, key, dir, seq)
     local XT = NS.ExtTriggers
     local k = XT and XT.SlotOf(key)
     if k then return XT.CanMove(r, k, dir) end
+    -- an own look passes its state's other looks, then the whole state moves
+    local st, i, list = LookByKey(r, key)
+    if st then
+        if list[i + ((dir == "up") and -1 or 1)] then return true end
+        key = st.key
+    end
     return OrderOn(r) and MoveSeq(seq or OrderKeys(r, EF.Cards(r)), key, dir) ~= nil
 end
 -- one step up or down the list; the order is written whole
@@ -792,6 +842,20 @@ function EF.Move(r, key, dir)
     local XT = NS.ExtTriggers
     local k = XT and XT.SlotOf(key)
     if k then return XT.Move(r, k, dir) end
+    local st, i, list = LookByKey(r, key)
+    if st then
+        local j = i + ((dir == "up") and -1 or 1)
+        local idx = list[j] and ET().LookAt(list[i])
+        if idx then
+            ET().LookMove(r, idx, j - i)
+            -- the open look stays open at its new place
+            local was, now = EF.LookKey(st.key, i), EF.LookKey(st.key, j)
+            local open = EF.Picked(r)
+            if open == was then EF.Pick(r, now) elseif open == now then EF.Pick(r, was) end
+            return true
+        end
+        key = st.key
+    end
     if not OrderOn(r) then return false end
     local seq = MoveSeq(OrderKeys(r, EF.Cards(r)), key, dir)
     if not seq then return false end
@@ -871,6 +935,17 @@ end
 function EF.PickedLook(r)
     local st, i = EF.PickedState(r)
     if st and i then return st, i end
+end
+
+-- What the preview lights for the open card: true for an own look's glow (its
+-- state's lane), and the slot of a trigger on plain parts alone.
+function EF.PreviewGlow(r)
+    local c = r and EF.OpenCard(r)
+    if not c or c.isWhile or r.kind == "aura" then return nil end
+    if c.i then return (c.look.glow == true and EF.LookGlowKeys(r, c.st) ~= nil) or nil end
+    local k = c.st and c.st.combo
+    if k and Store.Resolve(r, "auraActive", "activeGlowWhen" .. k) == "parts" then return nil, k end
+    return nil
 end
 
 -- Gates for the tab's other rows: a state card (or that one) or the fade
@@ -1039,13 +1114,13 @@ function EF.Chips(r, c)
                     if p.alpha then Chip("look", Tr("Opacity") .. " " .. Pct(p.alpha)) end
                     if p.grey then Chip("look", Tr("Grey out")) end
                     if p.tint then Chip("look", Tr("Tint"), nil, p.tint) end
-                    if p.glow then Chip("glow", Tr("Glow"), p.glow) end
+                    if p.glow and not EF.Has(r, c, "glow") then Chip("glow", Tr("Glow"), p.glow) end
                 end
             end
         elseif fx == "glow" then
-            for _, k in ipairs(KeysOf(r, c.st, "glow")) do
+            for _, k in ipairs(CardKeys(r, c, "glow")) do
                 local def = E.KeyDef(r, k)
-                if def and KeyOn(r, k) then Chip("glow", GlowWords(r, def), GlowColor(r, def)) end
+                if def and (c.i or KeyOn(r, k)) then Chip("glow", GlowWords(r, def), GlowColor(r, def)) end
             end
         elseif fx == "sound" then
             for _, k in ipairs(KeysOf(r, c.st, "sound")) do
@@ -1099,10 +1174,10 @@ function EF.Summary(r, c, fx)
         if p.alpha then t[#t + 1] = Pct(p.alpha) end
         if p.grey then t[#t + 1] = Tr("grey") end
         if p.tint then t[#t + 1] = Tr("tint") end
-        if p.glow then t[#t + 1] = Tr("glow") end
+        if p.glow and not EF.Has(r, c, "glow") then t[#t + 1] = Tr("glow") end
         return #t > 0 and table.concat(t, ", ") or Tr("as it comes")
     end
-    local keys = KeysOf(r, c.st, fx)
+    local keys = CardKeys(r, c, fx)
     local first
     for _, k in ipairs(keys) do
         local def = E.KeyDef(r, k)
@@ -1319,6 +1394,17 @@ end
 -- icon starts as it is
 function EF.AddFx(r, c, fx)
     local E = ET()
+    if c.i then
+        -- an own look: its cells to set, or its state's glow lit by it
+        if fx == "glow" then
+            local idx = E.LookAt(c.entry)
+            if idx then E.LookSet(r, idx, "glow", true) end
+        else
+            SetAdded(r, c.key, fx, true)
+        end
+        EF.PickTab(r, c, fx)
+        return
+    end
     SetAdded(r, c.key, fx, true)
     EF.PickTab(r, c, fx)
     if fx == "look" then
@@ -1368,7 +1454,16 @@ function EF.RemoveFx(r, c, fx)
     end
     if c.i then
         local idx = E.LookAt(c.entry)
-        if idx then E.LookRemove(r, idx) end
+        if not idx then return end
+        if fx == "glow" then
+            E.LookSet(r, idx, "glow", false)
+        elseif LookGlows(r, c) then
+            -- its glow stays: the cells back to the state's own
+            local as = E.LookCopy(r, c.st)
+            for _, f in ipairs({ "alpha", "grey", "tint", "tintColor" }) do E.LookSet(r, idx, f, as[f]) end
+        else
+            E.LookRemove(r, idx)
+        end
         return
     end
     local st = c.st
@@ -1418,7 +1513,9 @@ function EF.RemoveCard(r, c)
             C.Clear(r, "showWhen")
         end
     elseif c.i then
-        EF.RemoveFx(r, c, "look")
+        local idx = ET().LookAt(c.entry)
+        if idx then ET().LookRemove(r, idx) end
+        SetAdded(r, c.key, "look", nil)
     else
         -- a count state: its rule back to any, the state off with its effects
         if c.isCount then Reset(r, c.count.section, c.count.rule) end
@@ -1501,11 +1598,12 @@ end
 -- the colour an effect shows in: a glow its own, the others fixed
 local function FxInk(r, c, fx)
     if fx == "glow" then
-        for _, k in ipairs(KeysOf(r, c.st, "glow")) do
+        local keys = CardKeys(r, c, "glow")
+        for _, k in ipairs(keys) do
             local def = ET().KeyDef(r, k)
             if def and KeyOn(r, k) then return GlowColor(r, def) end
         end
-        local k = KeysOf(r, c.st, "glow")[1]
+        local k = keys[1]
         local def = k and ET().KeyDef(r, k)
         return def and GlowColor(r, def) or COL.arc
     end
@@ -1591,19 +1689,22 @@ end
 EF.WrapLines = WrapLines
 
 -- A row's chips flow like words: a chip's words wrap at its spaces, two
--- lines at most, the chips that would need a third folded into one "+N".
+-- lines at most (most), the chips past them folded into one "+N". A bare chip
+-- is words with no glyph, one with an edge keeps whole in its own box.
 -- measure(text) gives a chip text's width. Returns the pieces ({ chip, text,
 -- line, x, lead }: lead is the glyph's room on a chip's first piece, a
 -- "+N" box's padding), the lines used and the chips left out.
 EF.CHIP_LEAD, EF.CHIP_GAP, EF.MORE_PAD = 12, 9, 4
-local function FlowChips(list, textW, measure)
+local function FlowChips(list, textW, measure, most)
+    most = most or 2
     local function Lay(chips)
         local pieces, line, x = {}, 1, 0
         for _, c in ipairs(chips) do
-            local lead = c.more and EF.MORE_PAD or EF.CHIP_LEAD
-            local tail = c.more and EF.MORE_PAD or 0
+            local boxed = c.more or c.edge
+            local lead = boxed and EF.MORE_PAD or c.bare and 0 or EF.CHIP_LEAD
+            local tail = boxed and EF.MORE_PAD or 0
             local words = {}
-            if c.more then words[1] = c.text else for wd in c.text:gmatch("%S+") do words[#words + 1] = wd end end
+            if boxed then words[1] = c.text else for wd in c.text:gmatch("%S+") do words[#words + 1] = wd end end
             local seg
             for i, wd in ipairs(words) do
                 if i == 1 then
@@ -1630,7 +1731,7 @@ local function FlowChips(list, textW, measure)
         return pieces, (#chips > 0) and line or 0
     end
     local pieces, lines = Lay(list)
-    if lines <= 2 then return pieces, lines, 0 end
+    if lines <= most then return pieces, lines, 0 end
     local shown = {}
     for i = 1, #list do shown[i] = list[i] end
     repeat
@@ -1639,7 +1740,7 @@ local function FlowChips(list, textW, measure)
         for i = 1, #shown do all[i] = shown[i] end
         all[#all + 1] = { more = true, text = "+" .. (#list - #shown) }
         pieces, lines = Lay(all)
-    until lines <= 2 or #shown == 0
+    until lines <= most or #shown == 0
     return pieces, lines, #list - #shown
 end
 EF.FlowChips = FlowChips
@@ -1894,7 +1995,13 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
         local r, card, CT = Rec(), w._card, NS.CombinedTriggers
         if not (r and card and card.st and CT) then return end
         if card.st.combo then
-            CT.SetAny(r, card.st.combo, v == "any")
+            -- with no aura part, All of is an own look of its state again
+            local open = v ~= "any" and CT.BackToLook(r, card.st.combo)
+            if open then
+                EF.Pick(r, type(open) == "table" and EF.LookKey(open.state, open.n) or open)
+            else
+                CT.SetAny(r, card.st.combo, v == "any")
+            end
         elseif card.i and v == "any" then
             -- an own look always needs its state: Any of makes it a combined trigger
             local idx, look = ET().LookAt(card.entry)
@@ -2091,7 +2198,7 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
         local state = c and c.st and not c.i and not combo and not c.isCount and not c.isWhile and c.st.key
         local takes = state and CT and ((CT.On(r) and CT.GLOW_PRE[state] ~= nil)
             or (OL and OL.Offered and OL.Offered(r, OL.StateKey(r.kind, state))))
-        if not (one and c and CT and ((combo and CT.On(r)) or (c.i and OL) or takes)) then
+        if not (one and c and CT and ((combo and CT.Takes(r)) or (c.i and OL) or takes)) then
             self:Hide()
             return 0
         end
@@ -2121,8 +2228,8 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
             parts[1] = { text = CT.StateWord(r, c.st.key) }
         end
         local x = 10 + Measure(cap) + 10
-        -- the pick while there is something to join (a combined trigger or a look)
-        local joinable = #parts > 1 and (combo ~= nil or c.i ~= nil)
+        -- the pick while there is something to join and Any of can be drawn
+        local joinable = #parts > 1 and (combo ~= nil or (c.i ~= nil and CT.CanAny(r, c.st.key, c.look)))
         mode:SetShown(joinable)
         if joinable then
             mode:ClearAllPoints()
@@ -2383,7 +2490,7 @@ function EF.Build(pg, ctx, vis, owner, under)
         rw._card, rw._lay, rw._on = c, L, on
         -- the order's arrows on a row that can move, clear of the scroll strip
         -- the aura anchors the order: it never moves
-        local arrows = (OrderOn(r) and Movable(c) and c.key ~= "overlay") or EF.ExtMovable(r, c)
+        local arrows = (OrderOn(r) and not c.under and OrderKey(c) ~= nil and c.key ~= "overlay") or EF.ExtMovable(r, c)
         local ax = -(4 + (EF.scrolls and STRIP or 0))
         for _, b in ipairs({ rw._up, rw._dn }) do
             b:SetShown(arrows)
@@ -2566,16 +2673,10 @@ function EF.Build(pg, ctx, vis, owner, under)
             local c = head._card
             if not (r and c and c.i) then return end
             AT.CloseDropdown()
-            local n = #E.LooksOf(r, c.st)
-            if c.i + dir < 1 or c.i + dir > n then return end
-            local idx = E.LookAt(c.entry)
-            if idx then E.LookMove(r, idx, dir) end
-            -- the look it was stays open at its new place
-            if EF.Picked(r) == c.key then EF.Pick(r, EF.LookKey(c.st.key, c.i + dir)) end
-            Relay()
+            if EF.Move(r, c.key, dir) then Relay() end
         end
-        head._up:SetScript("OnClick", function() Move(-1) end)
-        head._dn:SetScript("OnClick", function() Move(1) end)
+        head._up:SetScript("OnClick", function() Move("up") end)
+        head._dn:SetScript("OnClick", function() Move("down") end)
     end
     EF.headArrows = Arrows
 
@@ -2603,16 +2704,18 @@ function EF.Build(pg, ctx, vis, owner, under)
         head._name:SetText(name .. (rule ~= "" and ("|cff" .. AT.Hex(COL.arc) .. rule .. "|r") or ""))
         head._when:SetText(when)
         local right = pw - 9 - trm:GetWidth() - 8
-        local arrows = c.i ~= nil
+        -- an own look's arrows, while it can go anywhere
+        local canUp = c.i ~= nil and EF.CanMove(r, c.key, "up")
+        local canDn = c.i ~= nil and EF.CanMove(r, c.key, "down")
+        local arrows = canUp or canDn
         if arrows then
             Arrows()
             head._dn:ClearAllPoints()
             head._dn:SetPoint("RIGHT", trm, "LEFT", -8, 0)
             head._up:ClearAllPoints()
             head._up:SetPoint("RIGHT", head._dn, "LEFT", -3, 0)
-            local n = #E.LooksOf(r, c.st)
-            head._up:SetAlpha(c.i == 1 and 0.45 or 1)
-            head._dn:SetAlpha(c.i == n and 0.45 or 1)
+            head._up:SetAlpha(canUp and 1 or 0.45)
+            head._dn:SetAlpha(canDn and 1 or 0.45)
             right = right - (17 + 3 + 17 + 8)
         end
         if head._up then
@@ -2963,10 +3066,19 @@ function EF.Build(pg, ctx, vis, owner, under)
     -- the defs an effect's panel lays, in the board's order
     local function PanelDefs(r, c, fx)
         Fixed()
-        if c.i then return { ownD1 } end
+        local out = {}
+        if c.i then
+            if fx ~= "glow" then return { ownD1 } end
+            -- the state's glow settings, which its looks share
+            local keys = EF.LookGlowKeys(r, c.st) or {}
+            for _, k in ipairs(keys) do
+                local def = E.KeyDef(r, k)
+                if def then out[#out + 1] = Wrap(def, fx, #keys == 1) end
+            end
+            return out
+        end
         if c.isCount and fx == "when" then return { CountDefs(c.count) } end
         local st = c.st
-        local out = {}
         if fx == "look" then
             local rule = RULES[st.key]
             if rule then return { rule } end
@@ -3126,7 +3238,8 @@ function EF.Build(pg, ctx, vis, owner, under)
             accent:SetWidth(3 * AT.Hairline(ed))
             accent:SetVertexColor(fxc[1], fxc[2], fxc[3], 1)
             rm._fx = picked
-            rm:SetWords(c.i and Tr("Remove look") or (Tr("Remove") .. " " .. Tr(FX_WORD[picked]):lower()))
+            rm:SetWords((c.i and picked == "look") and Tr("Remove look")
+                or (Tr("Remove") .. " " .. Tr(FX_WORD[picked]):lower()))
             -- a count state's rule tab: no Remove (the rule goes with the trigger)
             rm:SetShown(picked ~= "when")
             -- the head strip: the effect in words (wrapping where the panel is

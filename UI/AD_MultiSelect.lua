@@ -20,6 +20,9 @@ Options.MultiSelect = M
 M.SELECTABLE = { group = true, groupicon = true, reminder = true, bar = true, freeicon = true }
 -- what a record keeps to itself: never edited over several at once
 M.PER_ITEM_TABS = { Tracking = true, Triggers = true, Position = true, ["Load Conditions"] = true }
+-- ... except an icon's Position tab, for its Mouse box: the place and the size
+-- on it are marked perItem
+M.SHARED_TABS = { icon = { Position = true } }
 
 local ICON_WORD = { spell = "cooldown", aura = "aura", item = "item", trinket = "trinket", timer = "custom",
     totem = "totem", ammo = "ammo", enchant = "enchant", stance = "stance" }
@@ -321,10 +324,11 @@ end
 
 -- the tabs every record has, in the first record's order, less the per-item
 -- ones; cached per selection (the lists cost a block walk per record)
-local function Intersect(lists)
+local function Intersect(lists, fam)
     local out = {}
+    local shared = M.SHARED_TABS[fam] or {}
     for _, t in ipairs(lists[1] or {}) do
-        local every = not M.PER_ITEM_TABS[t]
+        local every = shared[t] or not M.PER_ITEM_TABS[t]
         for i = 2, #lists do
             local has = false
             for _, x in ipairs(lists[i]) do
@@ -358,7 +362,7 @@ local function TabsOf(px, fam, listFn, keep)
         if r then lists[#lists + 1] = listFn(r) end
     end
     local out = {}
-    for _, t in ipairs(Intersect(lists)) do
+    for _, t in ipairs(Intersect(lists, fam)) do
         if keep(px, t) then out[#out + 1] = t end
     end
     c[fam] = out
@@ -616,13 +620,13 @@ function M.MoveItems()
     local items = { { value = 0, text = "Pick a place..." } }
     local recs = M.Records()
     if #recs == 0 then return items end
-    local iconsOnly = true
+    local iconsOnly, remindersOnly = true, true
     for _, r in ipairs(recs) do
-        if r.type ~= "icon" then
-            iconsOnly = false
-            break
-        end
+        if r.type ~= "icon" then iconsOnly = false end
+        if r.type ~= "reminder" then remindersOnly = false end
     end
+    -- a reminder lives in its group: no place takes it on its own
+    if remindersOnly then return { { value = 0, text = "Reminders move with their group" } } end
     for _, lay in ipairs(Store.Layouts()) do
         local allHere = true
         for _, r in ipairs(recs) do
@@ -681,23 +685,24 @@ local function Land(kind, id)
     end
 end
 
--- Moves the selection to a picked place and lands on that place. Returns how
--- many moved, or nil for a bad pick.
+-- Moves the selection to a picked place and lands there once something moved.
+-- Returns how many did, or nil for a bad pick.
 function M.Move(value)
     local kind, id, target = PickTarget(value)
     if not target then return nil end
     local moved = Store.MoveMany(M.ids, target)
-    Land(kind, id)
+    if #moved > 0 then Land(kind, id) end
     return #moved
 end
 
 -- Copies the selection into a picked place, the originals left where they
--- are, and lands on that place. Returns how many copies, or nil for a bad pick.
+-- are, and lands there once there is a copy. Returns how many copies, or nil
+-- for a bad pick.
 function M.Copy(value)
     local kind, id, target = PickTarget(value)
     if not target then return nil end
     local copies = Store.CopyMany(M.ids, target)
-    Land(kind, id)
+    if #copies > 0 then Land(kind, id) end
     return #copies
 end
 

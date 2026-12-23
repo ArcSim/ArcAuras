@@ -38,6 +38,16 @@ function CT.On(rec)
         and D ~= nil and D.MissingGlowOK ~= nil and D.MissingGlowOK(rec) == true
 end
 
+-- An icon that takes a trigger on plain parts alone (Any of): drawn on the
+-- icon itself, so it needs no aura on it.
+function CT.Plain(rec)
+    local D = DA()
+    return rec ~= nil and rec.type == "icon" and not (rec._adMulti or rec._adDefaults or rec._adLayoutTier)
+        and Schema.OWN_LOOK_STATE_KINDS ~= nil and Schema.OWN_LOOK_STATE_KINDS[rec.kind] == true
+        and D ~= nil and D.PlainGates ~= nil
+end
+function CT.Takes(rec) return CT.On(rec) or CT.Plain(rec) end
+
 local function List(rec, field, k)
     local D = DA()
     local l = D and D.GateList and D.GateList(Get(rec, field, k))
@@ -54,10 +64,12 @@ end
 -- The slots that are combined triggers: a Missing glow that waits on parts.
 function CT.Slots(rec)
     local out = {}
+    -- one that waits on the aura only while the icon has one
+    local aura = CT.On(rec)
     for k = 2, Slots() do
         local st = CT.Parts(rec, k)
         local when = Get(rec, "activeGlowWhen", k)
-        if st[1] and CT.Lit(rec, k) and (when == "missing" or when == "always" or when == "parts") then
+        if st[1] and CT.Lit(rec, k) and (when == "parts" or (aura and (when == "missing" or when == "always"))) then
             out[#out + 1] = k
         end
     end
@@ -361,13 +373,26 @@ function CT.FromLook(rec, stKey, index, look, aura)
     return k
 end
 
+-- An own look can become Any of: it has a glow, a grey out or a tint to carry,
+-- nothing a combined trigger has no place for (an opacity of its own, or the
+-- state's grey or tint taken off), and there is a slot.
+function CT.CanAny(rec, stKey, look)
+    if not (CT.Takes(rec) and CT.GLOW_PRE[stKey] and type(look) == "table") then return false end
+    if not (look.glow == true or look.grey == true or look.tint == true) then return false end
+    local st, ET = StateEntry(rec, stKey)
+    if not (st and ET and ET.LookCopy) then return false end
+    local as = ET.LookCopy(rec, st, true)
+    if look.alpha ~= nil and look.alpha ~= (as.alpha or 1) then return false end
+    if (look.grey == false and as.grey == true) or (look.tint == false and as.tint == true) then return false end
+    return CT.FreeSlot(rec) ~= nil
+end
+
 -- An own look switched to Any of: a combined trigger with no aura part (its
--- state stops being required), carrying its glow, grey and tint. A look with
--- an opacity of its own stays (a combined trigger has none). Returns the slot.
+-- state stops being required), carrying its glow, grey and tint. Returns the
+-- slot, or nil where it can't be one (CT.CanAny).
 function CT.FromLookAny(rec, stKey, index, look)
-    if not (CT.On(rec) and CT.GLOW_PRE[stKey] and type(look) == "table") or look.alpha ~= nil then return nil end
+    if not CT.CanAny(rec, stKey, look) then return nil end
     local k = CT.FreeSlot(rec)
-    if not k then return nil end
     CT.Clear(rec, k)
     local pre = CT.GLOW_PRE[stKey]
     for _, p in ipairs(STYLE) do
@@ -393,6 +418,17 @@ function CT.FromLookAny(rec, stKey, index, look)
     local OL = NS.OwnLooks
     if OL and OL.Remove and index then OL.Remove(rec, index) end
     return k
+end
+
+-- All of on a trigger with no aura part: an own look of its state again.
+-- Returns the card to open, or nil: it has an aura part, or its state's own
+-- glow is on, whose settings the look would share.
+function CT.BackToLook(rec, k)
+    local base = CT.Parts(rec, k)[1]
+    local pre = base and CT.GLOW_PRE[base]
+    if not pre or CT.AuraPart(rec, k) ~= nil then return nil end
+    if Store.Resolve(rec, "states", pre .. "Glow") == true then return nil end
+    return CT.Dissolve(rec, k)
 end
 
 -- The aura's x on a combined trigger: while Any of, or with no other way to

@@ -170,6 +170,15 @@ function Store.Init()
         Store.KeepStackTimeOff()
         DB.stackTimeKept = true
     end
+    -- Moving a Bar Group to another layout used to leave its bars behind, and
+    -- the cleanup below then drops them from its list: once per saved table,
+    -- bars still listed follow their group.
+    if not DB.barsFollowed then
+        for _, g in pairs(DB.records) do
+            if type(g) == "table" and g.type == "group" and Store.IsBarGroup(g) then Store.BringBars(g) end
+        end
+        DB.barsFollowed = true
+    end
     Store.AdoptSmartGear()
     Store.Normalize()
 end
@@ -1067,6 +1076,20 @@ local function EnsureUids()
     for _, id in ipairs(ids) do
         local r = DB.records[id]
         if not r.uid then r.uid = NewUid(taken) end
+    end
+    -- rec.pack: the uid of the layout (or lone group) it came in with, so an
+    -- update takes away its own pack's items only. A record from before this
+    -- was kept came with its container when both carry the same import time.
+    Store.ForgetBarGroups()
+    for _, id in ipairs(ids) do
+        local r = DB.records[id]
+        if r.imported == nil then
+            r.pack = nil
+        elseif not ValidUid(r.pack) then
+            local lay = Store.LayoutOf(r)
+            local g = (r.groupId and DB.records[r.groupId]) or (r.type == "bar" and Store.BarGroupOf(id)) or nil
+            r.pack = (lay and lay.imported == r.imported and lay.uid) or (g and g.imported == r.imported and g.uid) or r.uid
+        end
     end
 end
 Store.ValidUid = ValidUid
@@ -2149,7 +2172,7 @@ function Store.SetBarShape(rec, shape, written)
 end
 
 -- Mouse tiers: an icon frame's mouse behavior is the icon's own tri-state, then
--- its group's, its layout's, then the two addon settings. "inherit" (the
+-- its group's, its layout's, then the addon settings. "inherit" (the
 -- default everywhere) defers to the tier above.
 local function MouseTri(rec, field)
     if not rec then return nil end
@@ -2157,6 +2180,19 @@ local function MouseTri(rec, field)
     if v == "on" then return true end
     if v == "off" then return false end
     return nil
+end
+
+-- An on / off mouse setting of an icon through its tiers; Settings last, on
+-- while nothing is set there.
+function Store.MouseOn(rec, field)
+    local grp = rec.groupId and DB.records[rec.groupId] or nil
+    local lid = rec.layoutId or (grp and grp.layoutId)
+    local lay = lid and DB.records[lid] or nil
+    local on = MouseTri(rec, field)
+    if on == nil then on = MouseTri(grp, field) end
+    if on == nil then on = MouseTri(lay, field) end
+    if on == nil then on = Store.GetSetting(field) ~= false end
+    return on
 end
 
 -- The tooltip through the same tiers: "on" (while you play), "edit" (only
@@ -2180,15 +2216,7 @@ end
 
 -- tips: a tooltip while you play
 function Store.MouseFor(rec)
-    local grp = rec.groupId and DB.records[rec.groupId] or nil
-    local lid = rec.layoutId or (grp and grp.layoutId)
-    local lay = lid and DB.records[lid] or nil
-    local tips = Store.TipMode(rec) == "on"
-    local thru = MouseTri(rec, "clickThrough")
-    if thru == nil then thru = MouseTri(grp, "clickThrough") end
-    if thru == nil then thru = MouseTri(lay, "clickThrough") end
-    if thru == nil then thru = Store.GetSetting("clickThrough") ~= false end
-    return tips, thru
+    return Store.TipMode(rec) == "on", Store.MouseOn(rec, "clickThrough")
 end
 
 -- Push model
@@ -6958,7 +6986,8 @@ function Store.Delete(id, packDrop)
         for _, mid in ipairs(rec.members or {}) do
             local child = DB.records[mid]
             if child then
-                if child.type == "group" then
+                -- a Bar Group's bars are the layout's own members
+                if child.type == "group" and not Store.IsBarGroup(child) then
                     for _, iid in ipairs(child.members or {}) do
                         DB.records[iid] = nil
                     end
@@ -7014,6 +7043,27 @@ function Store.MoveBar(barId, groupId, index)
     barGroupOf = nil
     Store.Dirty("tree")
     return true
+end
+
+-- A Bar Group's bars sit on its layout beside it, so they follow it there,
+-- listed right after it in its order.
+function Store.BringBars(group)
+    local dest = Store.Get(group.layoutId)
+    if not (dest and dest.type == "layout" and type(dest.members) == "table") then return end
+    local at = #dest.members
+    for i, mid in ipairs(dest.members) do
+        if mid == group.id then at = i break end
+    end
+    for _, bid in ipairs(type(group.members) == "table" and group.members or {}) do
+        local bar = DB.records[bid]
+        if bar and bar.type == "bar" and bar.layoutId ~= dest.id then
+            local src = Store.Get(bar.layoutId)
+            if src then removeFrom(src.members, bid) end
+            bar.layoutId = dest.id
+            at = at + 1
+            table.insert(dest.members, at, bid)
+        end
+    end
 end
 
 -- Moves an icon into a group (destGroupId, optional cell {row, col}) or to a
@@ -7275,7 +7325,7 @@ local function CloneRecord(rec, map, made)
     c.wheelKey = nil
     -- a copy is the player's own new item: its own ID, from no pack
     c.uid = NewUid()
-    c.imported = nil
+    c.imported, c.pack = nil, nil
     c.packGone = nil
     map[rec.id] = c.id
     made[#made + 1] = c
@@ -7303,6 +7353,22 @@ local function CloneIcons(group, gc, map, made)
     if gc.stacks ~= nil then
         RemapStacks(gc, map)
         Store.CleanStacks(gc)
+    end
+end
+
+-- clone every bar of the Bar Group `group` onto `layout`, listed in its clone
+-- `gc` in the same order
+local function CloneBars(group, gc, layout, map, made)
+    gc.members = {}
+    for _, bid in ipairs(group.members or {}) do
+        local bar = DB.records[bid]
+        if bar and bar.type == "bar" then
+            local bc = CloneRecord(bar, map, made)
+            bc.layoutId = layout.id
+            DB.records[bc.id] = bc
+            layout.members[#layout.members + 1] = bc.id
+            gc.members[#gc.members + 1] = bc.id
+        end
     end
 end
 
@@ -7345,17 +7411,7 @@ function Store.Duplicate(id)
         if not layout then return nil end
         copy.pos = Nudge(rec.pos, 24, -24)
         if Store.IsBarGroup(rec) then
-            -- a Bar Group's bars are copied onto the layout with it
-            copy.members = {}
-            for _, bid in ipairs(rec.members or {}) do
-                local bar = DB.records[bid]
-                if bar and bar.type == "bar" then
-                    local bc = CloneRecord(bar, map, made)
-                    DB.records[bc.id] = bc
-                    layout.members[#layout.members + 1] = bc.id
-                    copy.members[#copy.members + 1] = bc.id
-                end
-            end
+            CloneBars(rec, copy, layout, map, made)
         else
             CloneIcons(rec, copy, map, made)
         end
@@ -7398,7 +7454,7 @@ end
 -- the end when nil (an unknown beforeId, or the record itself, also appends).
 -- This is the writer behind the rail's drop line: a reorder inside one layout,
 -- or a landing in another at that exact spot. Groups and bars keep pos,
--- settings and members; an icon becomes a free icon there at its old offset (a
+-- settings and members (a Bar Group's bars come along); an icon becomes a free icon there at its old offset (a
 -- group icon has none, so it takes the free-icon default).
 function Store.PlaceInLayout(id, layoutId, beforeId)
     local rec, dest = Store.Get(id), Store.Get(layoutId)
@@ -7428,6 +7484,7 @@ function Store.PlaceInLayout(id, layoutId, beforeId)
         end
     end
     table.insert(dest.members, at, id)
+    if Store.IsBarGroup(rec) then Store.BringBars(rec) end
     Store.Dirty("tree")
     return true
 end
@@ -7448,10 +7505,16 @@ function Store.MoveToLayout(id, layoutId)
     return Store.PlaceInLayout(id, layoutId, nil)
 end
 
+-- a bar whose Bar Group is in the set goes where the group goes
+local function RidesBarGroup(rec, set)
+    local bg = rec.type == "bar" and Store.BarGroupOf(rec.id)
+    return bg ~= nil and bg ~= false and set[bg.id] == true
+end
+
 -- Moves a selection at once (UI\AD_MultiSelect.lua): target = { layoutId }
 -- puts each record free in that layout as Move to does, { groupId } puts
--- icons into that group (Store.GroupTakes decides). An icon whose group is in
--- the set rides with its group and is not moved on its own; a layout or a
+-- icons into that group (Store.GroupTakes decides). An icon or a bar whose
+-- group is in the set rides with it and is not moved on its own; a layout or a
 -- reminder never moves. Returns the ids moved and the ids refused.
 function Store.MoveMany(ids, target)
     local set, moved, refused = {}, {}, {}
@@ -7460,7 +7523,7 @@ function Store.MoveMany(ids, target)
         local rec = DB.records[id]
         local ok = false
         if rec and (rec.type == "group" or rec.type == "bar" or rec.type == "icon") then
-            if rec.type == "icon" and rec.groupId and set[rec.groupId] then
+            if (rec.type == "icon" and rec.groupId and set[rec.groupId]) or RidesBarGroup(rec, set) then
                 ok = nil
             elseif target.groupId then
                 ok = Store.MoveIcon(id, target.groupId)
@@ -7475,8 +7538,8 @@ end
 
 -- Copies a selection at once (UI\AD_MultiSelect.lua's Copy and Duplicate):
 -- target = { layoutId } / { groupId } as MoveMany, or nil for each copy
--- beside its original as Store.Duplicate makes it. A group brings its icons
--- (an icon or reminder whose group is in the set rides with that copy); a
+-- beside its original as Store.Duplicate makes it. A group brings its icons or
+-- bars (one whose group is in the set rides with that copy); a
 -- layout never copies, a reminder only beside its original. One id map over
 -- the whole set, so anchors and chain rules between selected records re-point
 -- to the copies. A copy that lands where its original lives takes " copy" and
@@ -7508,7 +7571,7 @@ function Store.CopyMany(ids, target)
         local rec = DB.records[id]
         local t = rec and rec.type
         local ok = false
-        if (t == "icon" or t == "reminder") and rec.groupId and set[rec.groupId] then
+        if rec and (((t == "icon" or t == "reminder") and rec.groupId and set[rec.groupId]) or RidesBarGroup(rec, set)) then
             ok = nil
         elseif t == "group" or t == "bar" or t == "icon" or t == "reminder" then
             local home, same = Home(rec)
@@ -7519,7 +7582,11 @@ function Store.CopyMany(ids, target)
                 if t == "group" then
                     c.layoutId = home.id
                     if same then c.pos = Nudge(rec.pos, 24, -24) end
-                    CloneIcons(rec, c, map, made)
+                    if Store.IsBarGroup(rec) then
+                        CloneBars(rec, c, home, map, made)
+                    else
+                        CloneIcons(rec, c, map, made)
+                    end
                 elseif t == "bar" then
                     c.layoutId = home.id
                     if same then c.pos = Nudge(rec.pos, 0, -22) end
@@ -8057,6 +8124,7 @@ function Store.Export(ids, keep)
             rec.uid = NewUid(taken)
         end
         local cp = CopyDeep(rec)
+        cp.pack = nil
         -- a name that is just its spell's or item's: the importing client
         -- names it in its own language (Store.LocalizeName)
         if type(rec.name) == "string" and Store.LocalName(rec) == rec.name then cp.nameAuto = true end
@@ -8170,6 +8238,31 @@ local function DecodeString(text)
     return payload
 end
 
+-- Each record of a string with its outermost container there: its layout, else
+-- its group (a Bar Group lists its bars), else itself. Also the Bar Group of
+-- each bar, by the string's own ids.
+local function PackRoots(recs)
+    local byId, box, out = {}, {}, {}
+    for _, r in ipairs(recs) do
+        if type(r) == "table" and r.id ~= nil then byId[r.id] = r end
+    end
+    for _, r in pairs(byId) do
+        if r.type == "group" and Store.IsBarGroup(r) then
+            for _, mid in ipairs(type(r.members) == "table" and r.members or {}) do
+                if byId[mid] and byId[mid].type == "bar" then box[mid] = r end
+            end
+        end
+    end
+    for _, r in ipairs(recs) do
+        local top = type(r) == "table" and r or nil
+        for _ = 1, top and 2 or 0 do
+            top = byId[top.layoutId or false] or byId[top.groupId or false] or box[top.id or false] or top
+        end
+        if top then out[r] = top end
+    end
+    return out, box
+end
+
 function Store.Import(text, targetLayoutId, opts)
     local payload, err = DecodeString(text)
     if not payload then return nil, err end
@@ -8205,6 +8298,10 @@ function Store.Import(text, targetLayoutId, opts)
             rec.imported = at
             DropPersonal(rec)
         end
+    end
+    -- a copy belongs to no pack, so no update takes it away
+    for rec, top in pairs((PackRoots(payload.records))) do
+        rec.pack = copied[rec] and rec.uid or top.uid
     end
     for _, rec in ipairs(payload.records) do
         if type(rec) == "table" and rec.id ~= nil and VALID[rec.type] then
@@ -8506,6 +8603,7 @@ local function PartSlice(rec, part, uidOf)
         end
     end
     if part == "position" then
+        out[".barGroup"] = rec.barGroup
         out[".pos"], out[".gpos"] = rec.pos, rec.gpos
         out[".groupId"], out[".layoutId"] = rec.groupId, rec.layoutId
     elseif part == "arrange" and type(rec.members) == "table" then
@@ -8537,8 +8635,9 @@ end
 
 -- A copy of an incoming record whose links read as local ids: anchors, rules,
 -- its container (one not in the string reads as the player's own, since an
--- update cannot move it there), members through their uids.
-local function LocalView(inc, loc, map)
+-- update cannot move it there), members through their uids. A bar's Bar Group
+-- (barBox: the string's, by bar) reads the same way, as `barGroup` on the copy.
+local function LocalView(inc, loc, map, barBox)
     local v = CopyDeep(inc)
     DropPersonal(v)
     RemapAnchors(v, map, false)
@@ -8550,6 +8649,13 @@ local function LocalView(inc, loc, map)
         v.groupId, v.layoutId = loc.groupId, loc.layoutId
     elseif (inc.groupId ~= nil and v.groupId == nil) or (inc.layoutId ~= nil and v.layoutId == nil) then
         v.groupId, v.layoutId = loc.groupId, loc.layoutId
+    end
+    if loc.type == "bar" then
+        local box = barBox and barBox[inc.id]
+        local bg = Store.BarGroupOf(loc.id)
+        if box or inc.layoutId == nil or map[inc.layoutId] == nil then
+            v.barGroup = (box and map[box.id]) or (bg and bg.id) or nil
+        end
     end
     return v
 end
@@ -8585,7 +8691,8 @@ function Store.PlanUpdate(text)
         incUid[r.id] = r.uid
     end
     local at = tonumber(payload.at)
-    local plan = { payload = payload, items = {}, gone = {}, map = map,
+    local roots, barBox = PackRoots(inc)
+    local plan = { payload = payload, items = {}, gone = {}, map = map, roots = roots, barBox = barBox,
         at = (at and at >= 0) and math.floor(at) or 0, made = payload.made,
         newer = Store.NewerMaker(payload.made), otherGame = Store.OtherGame(payload),
         info = Store.CleanPackInfo(payload.info), uids = inUids,
@@ -8604,7 +8711,7 @@ function Store.PlanUpdate(text)
         local item = { inc = r, loc = loc, name = r.name, type = r.type, parts = {} }
         if loc then
             plan.matched = plan.matched + 1
-            local view = LocalView(r, loc, map)
+            local view = LocalView(r, loc, map, barBox)
             -- the local side read as an export of it would read (the maker's
             -- own items inherit what their string carries baked in)
             local mine = loc
@@ -8614,6 +8721,8 @@ function Store.PlanUpdate(text)
                 local carried = lay and layIn[lay.id]
                 if lay and not carried then BakeLook(mine, loc) end
                 BakeDefaults(mine, loc, carried and lay or nil)
+                local bg = loc.type == "bar" and Store.BarGroupOf(loc.id)
+                mine.barGroup = bg and bg.id or nil
             end
             -- a container's order counts only the members it holds on both
             -- sides (one kept elsewhere by the player is not a change)
@@ -8673,13 +8782,14 @@ function Store.PlanUpdate(text)
         end
     end
     -- the pack's own items the string no longer has, inside what it matched
+    -- (one that came in with another string is not the pack's)
     local seen = {}
     for _, item in ipairs(plan.items) do
         local loc = item.loc
         if loc and (loc.type == "layout" or loc.type == "group") then
             for _, mid in ipairs(loc.members or {}) do
                 local m = DB.records[mid]
-                if m and not seen[mid] and m.imported ~= nil and not inUids[m.uid] then
+                if m and not seen[mid] and m.imported ~= nil and m.pack == loc.pack and not inUids[m.uid] then
                     seen[mid] = true
                     plan.gone[#plan.gone + 1] = m
                 end
@@ -8723,6 +8833,27 @@ local function Place(loc, view)
     else
         loc.pos = CopyDeep(view.pos)
     end
+end
+
+-- Puts a bar in a Bar Group (on its layout first) where the string lists it:
+-- after the nearest bar before it that is there, else before the nearest after.
+local function JoinBarGroup(bar, g, order, map)
+    if Store.BarGroupOf(bar.id) == g or not Store.BarGroupTakes(g, bar) then return end
+    if bar.layoutId ~= g.layoutId and not Store.MoveToLayout(bar.id, g.layoutId) then return end
+    local at, here, index = {}, 1, nil
+    for i, mid in ipairs(g.members) do at[mid] = i end
+    for i, iid in ipairs(order) do
+        if map[iid] == bar.id then here = i end
+    end
+    for i = here - 1, 1, -1 do
+        local k = at[map[order[i]] or false]
+        if k then index = k + 1 break end
+    end
+    for i = here + 1, index and 0 or #order do
+        local k = at[map[order[i]] or false]
+        if k then index = k break end
+    end
+    Store.MoveBar(bar.id, g.id, index)
 end
 
 -- One part of a matched record, from its local view.
@@ -8833,7 +8964,8 @@ end
 -- Position), add (new items, on), remove (pack items the string dropped, on),
 -- skip = { [uid] = true } (items left alone), revive (items the player deleted
 -- from the pack come back, off), targetLayoutId (where new loose items land).
--- A group holding the player's own items is never removed. Returns { updated,
+-- A group the pack dropped stays, as the player's, while it holds their own
+-- items or one the string still has. Returns { updated,
 -- added, removed, target, undo = the layout its undo is kept under }.
 function Store.ApplyUpdate(plan, opts)
     opts = opts or {}
@@ -8877,6 +9009,9 @@ function Store.ApplyUpdate(plan, opts)
         rec.id = map[a.item.inc.id]
         if ValidUid(rec.uid) and not taken[rec.uid] then taken[rec.uid] = true else rec.uid = NewUid(taken) end
         rec.imported = plan.at
+        local top = plan.roots[a.item.inc]
+        local tl = top ~= a.item.inc and DB.records[map[top.id] or false]
+        rec.pack = tl and (tl.pack or tl.uid) or rec.uid
         DropPersonal(rec)
         RemapAnchors(rec, map, false)
         RemapRules(rec, map, false)
@@ -8902,11 +9037,35 @@ function Store.ApplyUpdate(plan, opts)
         end
         res.added = res.added + 1
     end
+    -- a Bar Group lists its bars, a bar names no group: a new bar joins its
+    -- group here, one the player has does through Size & Position (below)
+    local function JoinBars(want)
+        for _, item in ipairs(plan.items) do
+            local g, order = DB.records[map[item.inc.id] or false], item.inc.members
+            if g and Store.IsBarGroup(g) and type(order) == "table" then
+                for _, iid in ipairs(order) do
+                    local bar = want[iid] and DB.records[map[iid] or false]
+                    if bar then JoinBarGroup(bar, g, order, map) end
+                end
+            end
+        end
+    end
+    local newBars, moveBars = {}, {}
+    for _, a in ipairs(adds) do newBars[a.item.inc.id] = true end
+    Store.ForgetBarGroups()
+    JoinBars(newBars)
     for _, item in ipairs(plan.items) do
         local loc = item.loc
         if loc and DB.records[loc.id] == loc then
             if item.status == "changed" and not (opts.skip and opts.skip[item.inc.uid]) then
-                local view = LocalView(item.inc, loc, map)
+                local view = LocalView(item.inc, loc, map, plan.barBox)
+                if loc.type == "bar" and parts.position and item.parts.position then
+                    if view.barGroup ~= nil then
+                        moveBars[item.inc.id] = true
+                    elseif Store.BarGroupOf(loc.id) then
+                        Store.MoveBar(loc.id, nil)
+                    end
+                end
                 local touched = false
                 for _, p in ipairs(Store.UPDATE_PARTS) do
                     if parts[p] and item.parts[p] then
@@ -8917,25 +9076,42 @@ function Store.ApplyUpdate(plan, opts)
                 if touched then res.updated = res.updated + 1 end
             end
             loc.imported = plan.at
+            local top = plan.roots[item.inc]
+            local tl = DB.records[map[top.id] or false]
+            loc.pack = (top.type == "layout" and tl and tl.uid) or loc.pack or (tl and tl.uid) or loc.uid
         end
     end
+    JoinBars(moveBars)
     if opts.remove ~= false then
         for _, m in ipairs(plan.gone) do
-            local keep = false
+            -- own: something the pack never had lives in it; held: something
+            -- the string still has (Size & Position off, or Keep mine)
+            local own, held, dropped = false, false, {}
             if m.type == "group" then
                 for _, mid in ipairs(m.members or {}) do
                     local r = DB.records[mid]
-                    if r and r.imported == nil then keep = true end
+                    if r and plan.uids[r.uid] then
+                        held = true
+                    elseif r and (r.imported == nil or r.pack ~= m.pack) then
+                        own = true
+                    elseif r then
+                        dropped[#dropped + 1] = mid
+                    end
                 end
             end
-            if not keep and m.type ~= "layout" and DB.records[m.id] == m then
+            if not (own or held) and m.type ~= "layout" and DB.records[m.id] == m then
                 -- the pack dropped it, the player did not: nothing to keep out
                 Store.Delete(m.id, true)
                 res.removed = res.removed + 1
-            elseif keep then
-                -- the pack let it go and the player's own items live in it:
-                -- it is theirs now, never offered for removal again
-                m.imported = nil
+            elseif own or held then
+                -- the pack let it go: it is the player's now, never offered for
+                -- removal again
+                m.imported, m.pack = nil, nil
+                -- with nothing of the player's in it, what the pack dropped goes
+                for _, mid in ipairs(own and {} or dropped) do
+                    Store.Delete(mid, true)
+                    res.removed = res.removed + 1
+                end
             end
         end
     end
@@ -9079,6 +9255,24 @@ function Store.KeepUndo(plan, res, before)
             touched[id] = true
         end
     end
+    -- a bar names no Bar Group: one the update only moved between them is kept too
+    local wasIn = {}
+    for id, old in pairs(before) do
+        if old.type == "group" and Store.IsBarGroup(old) then
+            for _, mid in ipairs(type(old.members) == "table" and old.members or {}) do wasIn[mid] = id end
+        end
+    end
+    Store.ForgetBarGroups()
+    for id, old in pairs(before) do
+        if old.type == "bar" and DB.records[id] and recs[id] == nil then
+            local bg = Store.BarGroupOf(id)
+            if wasIn[id] ~= (bg and bg.id or nil) then
+                recs[id] = old
+                touched[id] = true
+                n = n + 1
+            end
+        end
+    end
     if n == 0 and #added == 0 then return nil end
     local key = UndoKey(plan, res)
     if not key then return nil end
@@ -9153,10 +9347,18 @@ function Store.UndoUpdate(layoutId)
         end
     end
     local res = { restored = 0, removed = 0, kept = 0 }
+    -- the bars each Bar Group lists before anything comes back
+    local listed, nowIn = {}, {}
+    for id, r in pairs(DB.records) do
+        if r.type == "group" and Store.IsBarGroup(r) then
+            listed[id] = type(r.members) == "table" and r.members or {}
+            for _, mid in ipairs(listed[id]) do nowIn[mid] = id end
+        end
+    end
     for id in pairs(addedSet) do
         local r = DB.records[id]
         if r and stays[id] then
-            r.imported = nil
+            r.imported, r.pack = nil, nil
             res.kept = res.kept + 1
         elseif r then
             DB.records[id] = nil
@@ -9189,6 +9391,33 @@ function Store.UndoUpdate(layoutId)
             end
         end
     end
+    -- A Bar Group that came back lists the bars it had, less any the update
+    -- never touched and the player has since put in another, then the bars they
+    -- put in it since. Any other Bar Group gives up the bars that went back.
+    local home = {}
+    for id in pairs(recs) do
+        local r = DB.records[id]
+        if r and r.type == "group" and Store.IsBarGroup(r) then
+            for _, mid in ipairs(type(r.members) == "table" and r.members or {}) do home[mid] = id end
+        end
+    end
+    for id, r in pairs(DB.records) do
+        if r.type == "group" and Store.IsBarGroup(r) then
+            local out = {}
+            if recs[id] ~= nil then
+                for _, mid in ipairs(type(r.members) == "table" and r.members or {}) do
+                    local k = nowIn[mid]
+                    local moved = recs[mid] == nil and k ~= nil and k ~= id and recs[k] == nil and DB.records[k] ~= nil
+                    if not moved then out[#out + 1] = mid end
+                end
+            end
+            for _, mid in ipairs(listed[id] or {}) do
+                local back = recs[mid] ~= nil and (home[mid] ~= nil or stays[id] or recs[id] ~= nil)
+                if not back and home[mid] ~= id then out[#out + 1] = mid end
+            end
+            r.members = out
+        end
+    end
     -- a container touched here lists exactly the records that point at it:
     -- its own order first, then the rest by id
     local kids = {}
@@ -9201,7 +9430,7 @@ function Store.UndoUpdate(layoutId)
     end
     local fix = {}
     for id, r in pairs(DB.records) do
-        if r.type == "layout" or r.type == "group" then
+        if r.type == "layout" or (r.type == "group" and not Store.IsBarGroup(r)) then
             if recs[id] ~= nil or stays[id] then
                 fix[id] = true
             else

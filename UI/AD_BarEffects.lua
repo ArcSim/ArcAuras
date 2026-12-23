@@ -21,6 +21,8 @@ BX.NAME_LH, BX.CHIP_LH, BX.CHIP_GAP_Y, BX.ROW_PAD_Y = 15, 14, 2, 7
 -- title strip, the head at its least, folder tabs (idle, open), a card's
 -- strip, the panel's inset, the room under a card's last row
 BX.STRIP_H, BX.HEAD_H, BX.TAB_H, BX.TAB_ON_H, BX.CARD_STRIP, BX.PAD, BX.CARD_FOOT = 22, 38, 23, 26, 26, 10, 6
+-- a resource bar's state: its head with a line under the name, its strip's first height
+BX.HEAD_H2, BX.STATE_H = 45, 60
 -- the page's 18 between sections: 10 under the head, none under the tab
 BX.GAP_FIX, BX.GAP_TAB = 8, 18
 BX.TAB = "Effects"
@@ -179,6 +181,24 @@ BX.TRIGGERS["xt:aura"] = { line = "While an aura is up or missing" }
 BX.TRIGGERS["xt:while"] = { line = "While a condition is true" }
 BX.TILE_NAME = { ["xt:spell"] = "A spell's cooldown", ["xt:aura"] = "An aura", ["xt:while"] = "A condition" }
 
+-- A resource bar's saved states are triggers of their own under one sub-tab
+-- (UI\AD_ResColorOptions.lua): their keys, "rs<n>" and "rsn", are its to answer for.
+local function RS(sub)
+    local O = Options.ResStateOptions
+    return O and O.At(sub) ~= nil and O or nil
+end
+local function HasStates(avail)
+    local O = Options.ResStateOptions
+    if not (O and avail) then return nil end
+    for _, s in ipairs(avail) do if s == O.SUB then return O end end
+    return nil
+end
+-- the sub-tab a trigger's sections are built under
+function BX.SubOf(sub)
+    local O = RS(sub)
+    return O and O.SUB or sub
+end
+
 -- where triggers take Fade when (it folds into a While trigger), the old
 -- While card keeps Full opacity when and the range rule as "Fade rules"
 local function Folded(r)
@@ -194,6 +214,8 @@ end
 
 -- a trigger's name and when as drawn: a slot's own words, else the sub-tab's
 function BX.Name(r, sub)
+    local O = RS(sub)
+    if O and r then return O.Name(r, sub) end
     local k = BX.XtSlot(sub)
     local XT = NS.ExtTriggers
     if k and XT and r then return XT.Label(r, k) end
@@ -201,6 +223,7 @@ function BX.Name(r, sub)
     return Tr(BX.TILE_NAME[sub] or sub)
 end
 function BX.WhenWords(r, sub)
+    if RS(sub) then return RS(sub).When(sub) end
     local k = BX.XtSlot(sub)
     local XT = NS.ExtTriggers
     if k and XT and r then return XT.When(r, k) end
@@ -222,14 +245,15 @@ function BX.IsListed(r, sub)
 end
 
 -- The listed triggers, the ones that can move in the bar's saved order (the
--- others keep their places)
+-- others keep their places). A resource bar's states come first, as saved.
 function BX.Listed(r, avail)
-    local out = {}
+    local O = HasStates(avail)
+    local out = O and O.Keys(r) or {}
     for _, s in ipairs(avail) do
-        if BX.IsListed(r, s) then out[#out + 1] = s end
+        if not (O and s == O.SUB) and BX.IsListed(r, s) then out[#out + 1] = s end
     end
     local ord = BX.Orderable(r, avail)
-    if #ord < 2 then return out end
+    if #ord < 2 or O then return out end
     local moves = {}
     for _, s in ipairs(ord) do moves[s] = true end
     local seq, k = Store.BarFxSeq(r, ord), 0
@@ -244,8 +268,15 @@ end
 
 -- Order: the triggers whose order changes the picture, top first in their
 -- default order. Only an aura stack bar's Time left and Stacks today: a time
--- band and a stack colour both paint its fill, the higher one wins.
+-- band and a stack colour both paint its fill, the higher one wins. And a
+-- resource bar's states, Normal always last.
 function BX.Orderable(r, avail)
+    local O = HasStates(avail)
+    if O and r and not r._adMulti then
+        local keys = O.Keys(r)
+        keys[#keys] = nil
+        return #keys > 1 and keys or {}
+    end
     if not r or r._adMulti or r.barKind ~= "aura" or r.barMode ~= "stack" then return {} end
     local have = {}
     if avail then for _, s in ipairs(avail) do have[s] = true end end
@@ -268,9 +299,20 @@ function BX.MoveSeq(r, sub, dir, avail)
     seq[i], seq[j] = seq[j], seq[i]
     return seq
 end
-function BX.CanMove(r, sub, dir, avail) return BX.MoveSeq(r, sub, dir, avail) ~= nil end
--- one step up or down; the order is written whole
-function BX.Move(r, sub, dir, avail)
+function BX.CanMove(r, sub, dir, avail)
+    if RS(sub) then return RS(sub).CanMove(r, sub, dir == "up" and -1 or 1) end
+    return BX.MoveSeq(r, sub, dir, avail) ~= nil
+end
+-- one step up or down; the order is written whole. secs: the open trigger
+-- stays the open one where its key is its place.
+function BX.Move(r, sub, dir, avail, secs)
+    local O = RS(sub)
+    if O then
+        if not BX.CanMove(r, sub, dir) then return false end
+        local open = O.Move(r, sub, dir == "up" and -1 or 1, secs and secs[BX.TAB])
+        if secs then secs[BX.TAB] = open end
+        return true
+    end
     local seq = BX.MoveSeq(r, sub, dir, avail)
     if not seq then return false end
     Store.SetOverride(r, "fill", "fxOrder", table.concat(seq, ","))
@@ -280,7 +322,8 @@ end
 
 -- Effects: Time left takes a fill color and a text color, Stacks its fill
 -- color. Every other trigger has one tab of its own and no effects to add.
-BX.FX_WORD = { fill = "Fill color", text = "Text color", look = "Look", alpha = "Opacity", glow = "Glow" }
+BX.FX_WORD = { fill = "Fill color", text = "Text color", look = "Look", alpha = "Opacity", glow = "Glow",
+    mark = "Cost mark" }
 -- a trigger slot's effects, their switches and the words on their strips
 BX.XT_FX = { { fx = "alpha", on = "AlphaOn" }, { fx = "fill", on = "FillOn" }, { fx = "glow", on = "Glow" } }
 BX.XT_STRIP = { alpha = "Opacity while it holds", fill = "Fill color while it holds", glow = "Glow while it holds" }
@@ -299,6 +342,7 @@ end
 BX.FX_OF = { ["Time left"] = { "fill", "text" }, ["Stacks"] = { "fill" } }
 -- the effects a trigger has, in tab order; nil for a trigger with one fixed tab
 function BX.Effects(r, sub)
+    if RS(sub) then return RS(sub).Effects(r, sub) end
     local k = BX.XtSlot(sub)
     if k then
         local out = {}
@@ -318,6 +362,7 @@ function BX.Effects(r, sub)
 end
 -- what + Add effect offers: the effects it can take and has not
 function BX.Missing(r, sub)
+    if RS(sub) then return RS(sub).Missing(r, sub) end
     local k = BX.XtSlot(sub)
     if k then
         local out, have = {}, {}
@@ -348,13 +393,23 @@ end
 function BX.FxOpen(r, sub)
     local list = BX.Effects(r, sub)
     if not list then return "look" end
-    local want = PickOf(r)[sub]
+    local O = RS(sub)
+    local want
+    if O then want = O.PickOf(r, sub) else want = PickOf(r)[sub] end
     for _, e in ipairs(list) do if e == want then return e end end
     return list[1]
 end
-function BX.PickFx(r, sub, fx) PickOf(r)[sub] = fx end
+function BX.PickFx(r, sub, fx)
+    if RS(sub) then return RS(sub).PickFx(r, sub, fx) end
+    PickOf(r)[sub] = fx
+end
 
 function BX.AddEffect(r, sub, fx)
+    if RS(sub) then
+        RS(sub).AddEffect(r, sub, fx)
+        BX.PickFx(r, sub, fx)
+        return
+    end
     local k = BX.XtSlot(sub)
     if k then
         for _, d in ipairs(BX.XT_FX) do
@@ -373,6 +428,10 @@ end
 -- Takes an effect off a trigger; its last one takes the trigger off the list
 -- (Stacks' fill color is its trigger). True when the trigger went.
 function BX.RemoveEffect(r, sub, fx, secs, avail)
+    if RS(sub) then
+        RS(sub).RemoveEffect(r, sub, fx)
+        return false
+    end
     -- a trigger slot keeps its place with no effect left
     local k = BX.XtSlot(sub)
     if k then
@@ -397,9 +456,10 @@ function BX.RemoveEffect(r, sub, fx, secs, avail)
 end
 
 function BX.Offered(r, avail)
-    local out = {}
+    local O = HasStates(avail)
+    local out = O and r and O.Offered(r) or {}
     for _, s in ipairs(avail) do
-        if not BX.IsListed(r, s) and not BX.XtSlot(s) then out[#out + 1] = s end
+        if not (O and s == O.SUB) and not BX.IsListed(r, s) and not BX.XtSlot(s) then out[#out + 1] = s end
     end
     -- a trigger on another spell or an aura, while a slot is free
     local XT = NS.ExtTriggers
@@ -418,14 +478,21 @@ BX.picking = false
 function BX.Normalize(r, avail, secs)
     -- an open picker belongs to the bar it opened on
     local who = r.id or r
-    if BX.pickFor ~= who then
+    local other = BX.pickFor ~= who
+    if other then
         BX.pickFor = who
         BX.picking = false
     end
     local cur = secs[BX.TAB]
     local known = false
     for _, s in ipairs(avail) do if s == cur then known = true end end
-    if known then
+    local O = HasStates(avail)
+    if O and (cur == O.SUB or not known) then
+        -- the place open on another bar means nothing here
+        if other or not O.Live(r, cur) then cur = O.Home(r) end
+        O.sel[who] = O.At(cur)
+        secs[BX.TAB] = cur
+    elseif known then
         ShownOf(r)[cur] = ShownOf(r)[cur] or (not BX.IsListed(r, cur)) or nil
     else
         cur = BX.Listed(r, avail)[1]
@@ -440,12 +507,18 @@ end
 function BX.Ensure(r, availFn, secs)
     local who = r.id or r
     local cur = secs[BX.TAB]
-    if cur ~= nil and BX.okFor == who and BX.okSub == cur then return end
+    if cur ~= nil and BX.okFor == who and BX.okSub == cur and (not RS(cur) or RS(cur).Live(r, cur)) then return end
     BX.Normalize(r, availFn(BX.TAB), secs)
     BX.okFor, BX.okSub = who, secs[BX.TAB]
 end
 
 function BX.Add(r, sub, secs)
+    local O = Options.ResStateOptions
+    if O and O.TILES[sub] then
+        secs[BX.TAB] = O.Add(r, sub) or secs[BX.TAB]
+        BX.picking = false
+        return
+    end
     local kind = type(sub) == "string" and sub:match("^xt:(%a+)$")
     if kind then
         -- on a free slot, on top, open, its list open
@@ -471,6 +544,10 @@ end
 
 -- Takes a trigger off the list: its switches off, nothing else forgotten.
 function BX.Remove(r, sub, secs, avail)
+    if RS(sub) then
+        secs[BX.TAB] = RS(sub).Remove(r, sub)
+        return
+    end
     ShownOf(r)[sub] = nil
     -- a trigger with rows and no switch: its own file clears them
     if BX.Def(sub).remove then BX.Def(sub).remove(r) end
@@ -483,13 +560,21 @@ function BX.Remove(r, sub, secs, avail)
     secs[BX.TAB] = BX.Listed(r, avail)[1]
 end
 
-function BX.Removable(sub) return BX.Def(sub).off ~= nil or BX.Def(sub).remove ~= nil end
+function BX.Removable(sub)
+    if RS(sub) then return RS(sub).At(sub) > 0 end
+    return BX.Def(sub).off ~= nil or BX.Def(sub).remove ~= nil
+end
 
 -- A trigger whose Remove deletes rows asks first; one that only switches off
 -- can be added back as it was.
--- A section of the open trigger's panel: titled, a card, or a block drawn with no title.
+-- A section of a trigger's panel: titled, a card, or a block drawn with no title.
+function BX.InPanel(sec, fxSec)
+    return sec ~= fxSec and (sec.boxed or sec.fxBlock or sec.card) and true or false
+end
+
+-- ... of the open trigger's
 function BX.IsBlock(sec, fxSec)
-    if sec == fxSec or not (sec.boxed or sec.fxBlock or sec.card) then return false end
+    if not BX.InPanel(sec, fxSec) then return false end
     return sec.box:IsShown() and (sec.visibleFn == nil or sec.visibleFn() == true)
 end
 
@@ -515,6 +600,7 @@ function BX.FixedGlyph(sub) return BX.Def(sub).tab == "When" and "when" or "look
 -- A trigger's chips in the list: each effect's glyph and word, then its steps
 -- with their colours. A trigger with one fixed tab shows that tab's word.
 function BX.ChipsOf(r, sub)
+    if RS(sub) then return RS(sub).Chips(r, sub) end
     local out = {}
     local list = BX.Effects(r, sub)
     if list then
@@ -533,6 +619,7 @@ end
 -- step recolours the whole bar (Time left: the shortest step, Stacks: the
 -- highest). A bar coloured by position keeps each cell's own colour.
 function BX.Cells(r, sub)
+    if RS(sub) then return RS(sub).Cells(r, sub) end
     local fill = R(r, "fill", "color") or COL.arc
     local out = {}
     if sub == "Time left" then
@@ -588,10 +675,12 @@ local function Font(parent, size, c)
 end
 
 -- Effect glyphs drawn from bars, as the editor's own: a bar with its fill
--- edge for Fill color, a letter T for Text color; any other kind is the editor's.
+-- edge for Fill color, a letter T for Text color, a tick through a bar for
+-- Cost mark; any other kind is the editor's.
 local GLYPH = {
     fill = { { 12.4, 1.4, 0, 2.5 }, { 12.4, 1.4, 0, -2.5 }, { 1.4, 5, -5.5, 0 }, { 1.4, 5, 5.5, 0 }, { 1.4, 5, 1, 0 } },
     text = { { 8, 1.5, 0, 4 }, { 1.5, 8.5, 0, -0.25 } },
+    mark = { { 12, 1.4, 0, -0.5 }, { 2, 11, 1, 0 } },
 }
 function BX.Glyph(parent, kind)
     local G = GLYPH[kind]
@@ -753,7 +842,10 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             local b = Kit.OrderArrow(rw, dir)
             b:SetScript("OnClick", function(self)
                 local r = ctx()
-                if r and self._can and BX.Move(r, rw._sub, self._dir, avail(BX.TAB)) then Relay() end
+                if r and self._can and BX.Move(r, rw._sub, self._dir, avail(BX.TAB), secs()) then
+                    AT.CloseDropdown()
+                    Relay()
+                end
             end)
             AT.Tooltip(b, dir == "up" and "Move up" or "Move down", "Higher wins: the higher trigger's look shows while both hold.")
             rw[dir == "up" and "_up" or "_dn"] = b
@@ -812,13 +904,14 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         end
         local px = AT.Px(rw)
         local ds = math.floor(7 / px + 0.5) * px
-        local dots, glyphs, n = {}, {}, 0
+        local dots, glyphs, boxes, n = {}, {}, {}, 0
         for i, p in ipairs(pieces) do
             n = i
             local yc = LineY(p.line)
             local fs = Seg(rw, i)
             fs:SetText(p.text)
-            fs:SetTextColor(COL.dim[1], COL.dim[2], COL.dim[3])
+            local ink = p.chip.faint and COL.faint or COL.dim
+            fs:SetTextColor(ink[1], ink[2], ink[3])
             fs:ClearAllPoints()
             fs:SetPoint("LEFT", rw, "TOPLEFT", x0 + p.x + p.lead, yc)
             fs:Show()
@@ -840,6 +933,22 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
                 d.fill:Show()
                 d.edge:Show()
                 dots[i] = true
+            elseif p.chip.edge then
+                -- its box, in the chip's own colour
+                rw._boxes = rw._boxes or {}
+                local b, c = rw._boxes[i], p.chip.edge
+                if not b then
+                    b = CreateFrame("Frame", nil, rw)
+                    b._e = Kit.Edges(b)
+                    rw._boxes[i] = b
+                end
+                b:ClearAllPoints()
+                b:SetPoint("LEFT", rw, "TOPLEFT", x0 + p.x, yc)
+                b:SetSize(p.lead + W10(p.text) + p.tail, BX.CHIP_LH)
+                b._e:Lay()
+                b._e:Color(c)
+                b:Show()
+                boxes[i] = true
             end
         end
         if #pieces == 0 then
@@ -858,6 +967,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
                 d.edge:Hide()
             end
         end
+        for i, b in pairs(rw._boxes or {}) do if not boxes[i] then b:Hide() end end
         for _, set in pairs(rw._gl) do
             for _, g in pairs(set) do g:SetShown(glyphs[g] == true) end
         end
@@ -882,10 +992,14 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             local on = s == cur and not BX.picking
             rw._sub, rw._on = s, on
             local arrows = movable[s] == true
-            local textW = rowW - BX.TEXT_X - 9 - (arrows and Kit.ARROW_W or 0)
-            local pieces, lines = EF.FlowChips(BX.ChipsOf(r, s), textW, W10)
+            local textW = rowW - BX.TEXT_X - (O and 4 or 9) - (arrows and Kit.ARROW_W or 0)
+            -- a state's name says what holds it: it wraps, and all its effects show
+            local O = RS(s)
+            local name = BX.Name(r, s)
+            local nl = O and EF.WrapLines(name, textW, W13) or 1
+            local pieces, lines = EF.FlowChips(BX.ChipsOf(r, s), textW, W10, O and 5 or nil)
             local cl = math.max(1, lines)
-            local block = BX.NAME_LH + 3 + cl * BX.CHIP_LH + (cl - 1) * BX.CHIP_GAP_Y
+            local block = nl * BX.NAME_LH + 3 + cl * BX.CHIP_LH + (cl - 1) * BX.CHIP_GAP_Y
             local h = math.max(BX.ROW_H, BX.ROW_PAD_Y + block + BX.ROW_PAD_Y)
             rw._h, rw._block = h, block
             rw:ClearAllPoints()
@@ -906,10 +1020,23 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             rw._name:ClearAllPoints()
             rw._name:SetPoint("TOPLEFT", rw, "TOPLEFT", BX.TEXT_X, -top)
             rw._name:SetWidth(textW)
-            rw._name:SetHeight(BX.NAME_LH)
-            rw._name:SetText(BX.Name(r, s))
+            rw._name:SetHeight(nl * BX.NAME_LH)
+            rw._name:SetWordWrap(nl > 1)
+            rw._name:SetText(name)
             NameInk(rw)
-            PaintChips(rw, pieces, BX.TEXT_X, top)
+            PaintChips(rw, pieces, BX.TEXT_X, top + (nl - 1) * BX.NAME_LH)
+            -- dimmed while the preview shows another power than its own
+            local a1 = (O and O.Dimmed(r, s)) and O.DIM or 1
+            rw._dim = a1 < 1
+            rw._bar:SetAlpha(a1)
+            rw._name:SetAlpha(a1)
+            for _, fs in ipairs(rw._segs) do fs:SetAlpha(a1) end
+            for _, d in pairs(rw._dots) do
+                d.fill:SetAlpha(a1)
+                d.edge:SetAlpha(a1)
+            end
+            for _, b in pairs(rw._boxes or {}) do b:SetAlpha(a1) end
+            for _, set in pairs(rw._gl) do for _, g in pairs(set) do g:SetAlpha(a1) end end
             for _, b in ipairs({ rw._up, rw._dn }) do
                 b:SetShown(arrows)
                 if arrows then
@@ -957,6 +1084,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     head._rm:SetWords(Tr("Remove trigger"))
     head._rm:SetPoint("RIGHT", -9, 0)
     AT.Tooltip(head._rm, "Remove this trigger", function()
+        if RS(secs()[BX.TAB]) then return "Deletes it and its effects." end
         return BX.Def(secs()[BX.TAB]).remove and "Deletes its rows and takes it off the list."
             or "Turns off everything on it and takes it off the list."
     end)
@@ -1005,6 +1133,9 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         local w = head:GetWidth() or 0
         if w <= 60 then w = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
         local x0 = BX.TEXT_X
+        -- a very narrow pane keeps the room for a state's name
+        head._rm:SetWords(Tr("Remove trigger"))
+        if RS(s) and w - x0 - 17 - (head._rm:GetWidth() or 0) < 60 then head._rm:SetWords(Tr("Remove")) end
         local right = w - 9 - (head._rm:IsShown() and (head._rm:GetWidth() + 8) or 0)
         local CY = Options.CopyTrigger
         local c = CopyCard(r, s)
@@ -1036,10 +1167,16 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         local room = math.max(40, right - x0)
         local nw = W13(name)
         local ww = when ~= "" and W11(when) or 0
-        -- the when beside the name while both fit, else under it, wrapping
-        local stacked = when ~= "" and nw + 8 + ww > room
+        -- the when beside the name while both fit, else under it, wrapping; a
+        -- state's own name wraps, and Normal's when is always under it
+        local O = RS(s)
+        local stacked = when ~= "" and (O ~= nil or nw + 8 + ww > room)
         local wl = stacked and EF.WrapLines(when, room, W11) or 1
-        local h = stacked and math.max(BX.HEAD_H, 5 + BX.NAME_LH + 2 + wl * 13 + 5) or BX.HEAD_H
+        local h = stacked and math.max(O and BX.HEAD_H2 or BX.HEAD_H, 5 + BX.NAME_LH + 2 + wl * 13 + 5) or BX.HEAD_H
+        local nl = (O and not stacked) and EF.WrapLines(name, room, W13) or 1
+        if nl > 1 then h = math.max(h, nl * BX.NAME_LH + 16) end
+        head._name:SetWordWrap(nl > 1)
+        if nl > 1 then head._name:SetWidth(room) else head._name:SetWidth(0) end
         head._name:ClearAllPoints()
         head._when:ClearAllPoints()
         if stacked then
@@ -1088,6 +1225,32 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         end
     end
 
+    -- a resource bar's state: what sets it off, under the head
+    -- (UI\AD_ResColorOptions.lua). The search walks it on Normal too.
+    local RSO = Options.ResStateOptions
+    local function StateVis()
+        if not HeadVis() then return false end
+        local at = RSO and RSO.At(secs()[BX.TAB])
+        return at ~= nil and (at > 0 or (Options.Search ~= nil and Options.Search.indexing == true))
+    end
+    local stRow = AT.AddRow(pg, BX.STATE_H, StateVis)
+    BX.stRow = stRow
+    local stStrip = RSO and RSO.MakeStrip(stRow, owner, ctx, Relay)
+    BX.stateStrip = stStrip
+    stRow._sync = function()
+        local s, r = secs()[BX.TAB], ctx()
+        if not (stStrip and r and RS(s)) then return end
+        local w = stRow:GetWidth() or 0
+        if w <= 60 then w = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
+        local h = math.max(1, stStrip:Lay(r, s, w) or 0)
+        stStrip:ClearAllPoints()
+        stStrip:SetPoint("TOPLEFT", stRow, "TOPLEFT", 0, 0)
+        if stRow._h ~= h then
+            stRow._h = h
+            stRow:SetHeight(h)
+        end
+    end
+
     -- the trigger's effects: a folder tab each, + Add effect after them, and
     -- the open one's card strip (what it does, Remove), as on an icon
     local function FolderVis()
@@ -1097,10 +1260,16 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     AT.Section(pg, nil, { visibleFn = FolderVis })
     fxSec = pg._curSection
     BX.fxSec = fxSec
+    -- LayBody draws the open trigger's sections inside the panel, a pad in on
+    -- each side: their rows fit themselves to that
+    pg._boxTrim = function(sec)
+        return BX.InPanel(sec, fxSec) and FolderVis() and 2 * BX.PAD or 0
+    end
     local fxRow = AT.AddRow(pg, BX.PAD + BX.TAB_ON_H + BX.CARD_STRIP, FolderVis)
     BX.fxRow = fxRow
     -- the card's left in the row: the panel's inset less the row's own
     local CARD_X = BX.PAD - 6
+    -- the tabs' foot; a line lower while + Add effect stands on its own over them
     local TABS_Y = -(BX.PAD + BX.TAB_ON_H)
     local tabs = {}
     BX.fxTabs = tabs
@@ -1185,7 +1354,10 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         AT.openDropdown = fxMenu
         PaintAddFx(true)
     end)
-    AT.Tooltip(addFx, "Add effect", "Give this trigger a fill color or a text color.")
+    AT.Tooltip(addFx, "Add effect", function()
+        return RS(secs()[BX.TAB]) and "What the bar shows while this trigger holds."
+            or "Give this trigger a fill color or a text color."
+    end)
 
     -- the open effect's strip: its words, and Remove where it can go alone
     local band = Tex(fxRow)
@@ -1207,9 +1379,12 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     BX.cardWords, BX.cardRm, BX.emptyNote = cardWords, cardRm, empty
     local EMPTY = "Nothing on this trigger yet. + Add effect gives it a fill color or a text color."
     local XT_EMPTY = "Nothing on this trigger yet. + Add effect gives it an opacity, a fill color or a glow."
+    local ST_EMPTY = "Nothing on this trigger yet. + Add effect gives it a fill color, a text color or a glow."
+    local AURA_EMPTY = "Nothing on this trigger yet. + Add effect gives it a fill color or a glow."
     fxRow._sync = function()
         local r, s = ctx(), secs()[BX.TAB]
         if not (r and s and FolderVis()) then return end
+        local O = RS(s)
         local hl = AT.Hairline(fxRow)
         local list = BX.Effects(r, s)
         local fixed = list == nil
@@ -1217,8 +1392,42 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         local open = BX.FxOpen(r, s)
         local mid = Kit.MidInk()
         local x = CARD_X
+        local miss = fixed and {} or BX.Missing(r, s)
+        -- a state can have four tabs: where they pass the panel they lose their
+        -- glyphs, and + Add effect goes on a line of its own over them
+        local rowW = fxRow:GetWidth() or 0
+        if rowW <= 60 then rowW = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
+        local glyphW, own = 12 + 6, false
+        if O then
+            local tw = 0
+            for _, fx in ipairs(list) do tw = tw + math.ceil(9 + glyphW + W11(Tr(BX.FX_WORD[fx])) + 9) + 3 end
+            local aw = #miss > 0 and (Kit.Measure(addFx.fs) + 20 + 5) or 0
+            if tw + aw > rowW - 2 * CARD_X then
+                tw, glyphW = tw - #list * glyphW, 0
+                own = #miss > 0 and tw + aw > rowW - 2 * CARD_X
+            end
+        end
+        -- tabs still wider than the panel stand in lines, the open one's line on
+        -- the card
+        local lineOf, lines, lineX = {}, 1, {}
+        if O then
+            local lx, openLine = 0, 1
+            for i, fx in ipairs(list) do
+                local tw = math.ceil(9 + glyphW + W11(Tr(BX.FX_WORD[fx])) + 9)
+                if lx > 0 and lx + tw > rowW - 2 * CARD_X then lines, lx = lines + 1, 0 end
+                lineOf[i], lx = lines, lx + tw + 3
+                if fx == open then openLine = lines end
+            end
+            for i, l in ipairs(lineOf) do
+                lineOf[i] = (l == openLine and lines) or (l == lines and openLine) or l
+            end
+        end
+        local LINE = BX.TAB_ON_H + 3
+        TABS_Y = -(BX.PAD + BX.TAB_ON_H + (own and BX.TAB_ON_H + 4 or 0) + (lines - 1) * LINE)
         for i, fx in ipairs(list) do
             local t = Tab(i)
+            local ln = lineOf[i] or 1
+            x = lineX[ln] or CARD_X
             local on = fixed or fx == open
             t._fx = (not fixed) and fx or nil
             t._fs:SetText(Tr(fixed and (BX.Def(s).tab or "Look") or BX.FX_WORD[fx]))
@@ -1231,15 +1440,15 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
                 g:SetPoint("LEFT", 9 / 0.86, 0)
                 t._glyphs[fx] = g
             end
-            for k, gg in pairs(t._glyphs) do gg:SetShown(k == fx) end
+            for k, gg in pairs(t._glyphs) do gg:SetShown(k == fx and glyphW > 0) end
             g:SetColor(on and COL.arc or mid)
             t._fs:ClearAllPoints()
-            t._fs:SetPoint("LEFT", 9 + 12 + 6, 0)
-            local tw = math.ceil(9 + 12 + 6 + Kit.Measure(t._fs) + 9)
+            t._fs:SetPoint("LEFT", 9 + glyphW, 0)
+            local tw = math.ceil(9 + glyphW + Kit.Measure(t._fs) + 9)
             -- the open tab reaches one line into the card, over its top edge
             t:SetSize(tw, on and (BX.TAB_ON_H + 1) or BX.TAB_H)
             t:ClearAllPoints()
-            t:SetPoint("BOTTOMLEFT", fxRow, "TOPLEFT", x, TABS_Y - (on and 1 or 0))
+            t:SetPoint("BOTTOMLEFT", fxRow, "TOPLEFT", x, TABS_Y + (lines - ln) * LINE - (on and 1 or 0))
             local fill = on and COL.box or COL.well
             t._fill:SetVertexColor(fill[1], fill[2], fill[3], 1)
             t._edge:Lay()
@@ -1250,15 +1459,19 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             t:SetFrameLevel(fxRow:GetFrameLevel() + (on and 2 or 1))
             t:Show()
             x = x + tw + 3
+            lineX[ln] = x
         end
         for i = #list + 1, #tabs do tabs[i]:Hide() end
-        local miss = fixed and {} or BX.Missing(r, s)
         addFx:SetShown(#miss > 0)
         if #miss > 0 then
             addFx:SetSize(Kit.Measure(addFx.fs) + 20, 23)
             PaintAddFx(fxMenu:IsShown())
             addFx:ClearAllPoints()
-            addFx:SetPoint("BOTTOMLEFT", fxRow, "TOPLEFT", x + (#list > 0 and 5 or 0), TABS_Y + 3)
+            if own then
+                addFx:SetPoint("TOPLEFT", fxRow, "TOPLEFT", CARD_X, -BX.PAD)
+            else
+                addFx:SetPoint("BOTTOMLEFT", fxRow, "TOPLEFT", x + (#list > 0 and 5 or 0), TABS_Y + 3)
+            end
         else
             fxMenu:Hide()
         end
@@ -1280,7 +1493,9 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             bandLine:SetPoint("TOPRIGHT", fxRow, "TOPRIGHT", -CARD_X - hl, TABS_Y - BX.CARD_STRIP)
             bandLine:SetHeight(hl)
             local d = BX.Def(s)
-            if BX.XtSlot(s) then
+            if O then
+                cardWords:SetText(Tr((O.At(s) == 0 and O.OWN_STRIP or O.STRIP)[open] or ""))
+            elseif BX.XtSlot(s) then
                 cardWords:SetText(Tr(BX.XT_STRIP[open] or ""))
             else
                 cardWords:SetText(Tr(d.strip or d.when or ""))
@@ -1288,26 +1503,35 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             cardWords:ClearAllPoints()
             cardWords:SetPoint("LEFT", fxRow, "TOPLEFT", CARD_X + 3 + 10, TABS_Y - BX.CARD_STRIP / 2)
             -- an effect goes on its own; a trigger's one fixed tab goes with it
-            cardRm:SetShown(not fixed and open ~= nil)
+            -- Normal's two are the bar's own and stay
+            cardRm:SetShown(not fixed and open ~= nil and s ~= (O and O.NORMAL))
             if cardRm:IsShown() then
                 cardRm._fx = open
                 local rmw = (open == "text" and "Remove text color") or (open == "alpha" and "Remove opacity")
-                    or (open == "glow" and "Remove glow") or "Remove fill color"
+                    or (open == "glow" and "Remove glow") or (open == "mark" and "Remove cost mark") or "Remove fill color"
                 cardRm:SetWords(Tr(rmw))
+                -- where both sides' words would meet, the strip's say what goes
+                if O and 13 + W11(cardWords:GetText()) + 8 + (cardRm:GetWidth() or 0) + 7 > rowW - 2 * CARD_X then
+                    cardRm:SetWords(Tr("Remove"))
+                    -- the open tab names the effect when neither fits
+                    cardWords:SetShown(13 + W11(cardWords:GetText()) + 8 + (cardRm:GetWidth() or 0) + 7 <= rowW - 2 * CARD_X)
+                end
                 cardRm:ClearAllPoints()
                 cardRm:SetPoint("RIGHT", fxRow, "TOPRIGHT", -CARD_X - 7, TABS_Y - BX.CARD_STRIP / 2)
             end
-            h = BX.PAD + BX.TAB_ON_H + BX.CARD_STRIP
+            h = -TABS_Y + BX.CARD_STRIP
         else
             cardRm:Hide()
             local w = fxRow:GetWidth() or 0
             if w <= 60 then w = math.max(200, (pg:GetWidth() or 0) - (pg._leadX or 0) - 24) end
-            local words = Tr(BX.XtSlot(s) and XT_EMPTY or EMPTY)
+            local say = BX.XtSlot(s) and XT_EMPTY or EMPTY
+            if O then say = O.TakesText(r, s) and ST_EMPTY or AURA_EMPTY end
+            local words = Tr(say)
             empty:SetText(words)
             empty:SetWidth(w - 2 * CARD_X)
             empty:ClearAllPoints()
             empty:SetPoint("TOPLEFT", fxRow, "TOPLEFT", CARD_X, TABS_Y - 10)
-            h = BX.PAD + BX.TAB_ON_H + 10 + EF.WrapLines(words, w - 2 * CARD_X, W11) * 14 + 2
+            h = -TABS_Y + 10 + EF.WrapLines(words, w - 2 * CARD_X, W11) * 14 + 2
         end
         if fxRow._h ~= h then
             fxRow._h = h
@@ -1470,6 +1694,10 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
         local TW, TH, G = 224, 48, 8
         local W = picker:GetWidth() or 0
         local perRow = math.max(1, math.floor((W + G) / (TW + G)))
+        if HasStates(avail(BX.TAB)) then
+            -- one column of wider tiles: each line whole
+            TW, perRow = W > 60 and math.min(300, W) or 300, 1
+        end
         for i, s in ipairs(list) do
             local t = Tile(i)
             t._sub = s
@@ -1538,17 +1766,27 @@ end
 -- The steps of one value in a small table: a row per step (its value, its
 -- colour, a red x), the fill colour's row first where cfg.base, + Add.
 -- copy: the same steps drawn again on another card (the search finds the first).
+-- STEP_W: a step's pieces from its minus to its red x.
+BX.STEP_W = 169
 function BX.StepsRows(pg, ctx, vis, cfg, copy)
     local Schema = NS.Schema
     local Kit = Options.EffectsTab.Kit
     local function Relay() AT.LayoutPage(pg) end
+    -- in a panel too narrow for the row its pieces start further left, never
+    -- under the label
+    local function Lead(row, lbl)
+        local room = AT.RowRoom(row)
+        if not room then return row._ctrlX end
+        return math.min(row._ctrlX, math.max(18 + Kit.Measure(lbl), math.floor(room - BX.STEP_W - 6)))
+    end
     if cfg.base then
         local row = AT.AddRow(pg, 26, vis)
-        AT.RowLabel(row, Tr(cfg.base))
+        local lbl = AT.RowLabel(row, Tr(cfg.base))
         local sw = AT.MakeSwatch(row)
         sw:SetPoint("LEFT", row._ctrlX, 0)
         sw:EnableMouse(false)
         row._sync = function()
+            sw:SetPoint("LEFT", Lead(row, lbl), 0)
             local r = ctx()
             local c = r and R(r, "fill", "color")
             if c then sw:SetColor(c) end
@@ -1564,7 +1802,7 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         end
         local vf, cf = ValueField(cfg, i), ColorField(cfg, i)
         local row = AT.AddRow(pg, 26, Vis)
-        AT.RowLabel(row, Tr(cfg.label))
+        local lbl = AT.RowLabel(row, Tr(cfg.label))
         if not copy then row._adMeta = { family = "bar", section = cfg.section, field = vf, def = defs[vf], baseVis = vis } end
         local function Step(r) return (cfg.step and cfg.step(r)) or 1 end
         local function Max(r) return (cfg.top and cfg.top(r)) or defs[vf].max or 99 end
@@ -1625,6 +1863,7 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         row._sync = function()
             local r = ctx()
             if not (r and Vis()) then return end
+            dec:SetPoint("LEFT", Lead(row, lbl), 0)
             if not box:HasFocus() then box:SetText(string.format("%g", tonumber(R(r, cfg.section, vf)) or 0)) end
             unit:SetText(cfg.unit and cfg.unit(r) or "")
             sw:SetColor(R(r, cfg.section, cf) or { 1, 1, 1, 1 })

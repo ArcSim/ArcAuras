@@ -112,17 +112,41 @@ local function Scan(force)
     return upgraded, blocked
 end
 
+-- The cursor event fires on every hover change, so it is heard only while a
+-- swap waits for the cursor to be free.
+local ev
+local cursorHeard = false
+local function SetRetry(on)
+    wantRetry = on
+    if on == cursorHeard or not (ev and C_EventUtils and C_EventUtils.IsEventValid
+        and C_EventUtils.IsEventValid("CURSOR_CHANGED")) then return end
+    cursorHeard = on
+    if on then ev:RegisterEvent("CURSOR_CHANGED") else ev:UnregisterEvent("CURSOR_CHANGED") end
+end
+
+-- Forgets the tops while off, so switching it on mid-session does not read
+-- stale ones as rank-ups.
+local function Forget()
+    primed = false
+    wipe(top)
+    SetRetry(false)
+end
+
 local function RunScan()
     pendingScan = false
     if not AutoRank.Enabled() then
-        -- Reset while off, so switching it on mid-session does not read
-        -- stale tops as rank-ups.
-        primed = false
-        wipe(top)
+        Forget()
         return
     end
     local _, blocked = Scan(false)
-    wantRetry = blocked
+    SetRetry(blocked)
+end
+
+-- The module's switch: on notes the ranks held now, so the next one learned
+-- is seen; no button moves for it.
+function AutoRank.Switched()
+    Forget()
+    if AutoRank.Enabled() then Scan(false) end
 end
 
 local function QueueScan(delay)
@@ -142,7 +166,7 @@ function AutoRank.UpgradeAll()
 end
 
 if NS.IsForever then
-    local ev = CreateFrame("Frame")
+    ev = CreateFrame("Frame")
     -- RegisterEvent throws on an event this client does not know.
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED",
         "LEARNED_SPELL_IN_TAB", "LEARNED_SPELL_IN_SKILL_LINE",
@@ -158,6 +182,8 @@ if NS.IsForever then
             QueueScan(2)
         elseif event == "PLAYER_REGEN_ENABLED" then
             if wantRetry then QueueScan(0.5) end
+        elseif event == "CURSOR_CHANGED" then
+            if wantRetry and not Blocked() then QueueScan(0.5) end
         else
             QueueScan(0.5)
         end

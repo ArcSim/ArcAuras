@@ -1,5 +1,32 @@
 # Arc Auras
 
+## 3.5.7
+
+Pingable icons, resource bar triggers and fixes.
+
+### New Features
+
+- **Cooldown icons** - Can be pinged, even with Click-through on.
+- **Resource bars** - Each state is its own trigger, with its effects on tabs.
+
+### Bug Fixes
+
+- **Items** - Passive trinkets are no longer dimmed.
+- **Bar Groups** - Keep their bars when moved or copied.
+- **Pack updates** - Only remove what their own pack dropped.
+- **Pack updates** - Bar Groups arrive and undo with their bars.
+- **Pack updates** - Both ticks can be turned back on.
+- **Aura groups** - Focus, party and friendly target icons show in Dynamic groups.
+- **Aura groups** - Debuff type icons show with Order: Time left.
+- **Effects** - Only its glows works.
+- **Effects** - Triggers with + And... keep their place and can be moved.
+- **Effects** - Triggers with + And... keep their glow settings.
+- **Effects** - Any of works on every cooldown icon.
+- **Aura time** - Stays when Duration text is off.
+- **Edit together** - Click-through is there when editing several icons.
+- **Auto rank** - Works right after you turn it on.
+- **Options** - Buttons and words no longer overlap in small windows.
+
 ## 3.5.6
 
 Watch your party, sounds by file path and fixes.

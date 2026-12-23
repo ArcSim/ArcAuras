@@ -53,6 +53,7 @@ end
 -- Every player cast is noted here; the cooldown bars call it too. A secret
 -- spell ID counts as another cast, so a real cooldown is never ignored.
 function Driver.NoteCast(spellID)
+    SH.NoteCast(spellID)
     if Driver.IsWandShot(spellID) then
         wandShotAt = GetTime()
     else
@@ -532,6 +533,7 @@ local function KeyItemOf(rec)
     end
     return nil
 end
+Driver.HeldItem = KeyItemOf
 local function KeySpellOfTotem(rec)
     local DT = NS.DriverTotem
     local bar = DT and DT.BarShows and DT.BarShows(rec)
@@ -906,6 +908,9 @@ Feed = function(a, why)
     local hold = wandLock and a.lastM == true and Driver.Shown(a.sCD)
     local wandGCD = wandLock and not hold
     if wandGCD then onGcd = true end
+    -- its own cast's GCD, called its cooldown: what the cast fed stays
+    local ride = onGcd and not wandLock and not a.isCharge and SH.Rides(sid) and Driver.Shown(a.sCD)
+    hold = hold or ride
 
     -- Shadows always ignore the GCD: state must not see it.
     if not hold then
@@ -973,7 +978,7 @@ Feed = function(a, why)
     end
     -- hidden GCD: one settled re-feed at its end picks up whatever real
     -- cooldown started underneath it (none can start under the wand's lock)
-    if noGCD and onGcd and not wandGCD then SchedulePostGCDRepush(a) end
+    if (noGCD or ride) and onGcd and not wandGCD then SchedulePostGCDRepush(a) end
     -- Recharging (a charge left, another on its way): the wait-for-no-charges
     -- options can suppress the dark fill and edge there.
     Factory.SetGCDPresentation(a.frame, a.rec, pureGCD, a.isCharge and c and not m, wandGCD)
@@ -1309,7 +1314,9 @@ end
 -- wrong zone, a missing requirement): the game's own answer, its Can't use it
 -- state, as Blizzard's buttons tint it (IsUsableItem has no secret return; a
 -- secret one keeps the last). Out of stock wins, so an empty bag never reads
--- as can't use.
+-- as can't use. The game says no for an item with no use of its own too (a
+-- passive trinket, an Ankh): "nouse", which wears no Can't use it look and is
+-- not usable either. So does one whose data still loads, until it is known.
 function Driver.ItemUsabilityCode(a)
     local rec, f = a.rec, a.frame
     if rec.kind ~= "item" or f._adItemEmpty or not (C_Item and C_Item.IsUsableItem) then
@@ -1319,7 +1326,10 @@ function Driver.ItemUsabilityCode(a)
     if not iid then return nil end
     local usable = C_Item.IsUsableItem(iid)
     if issecretvalue and issecretvalue(usable) then return f._adUsability end
-    return (usable == false) and "unusable" or nil
+    if usable ~= false then return nil end
+    local use = Driver.ItemHasUse(iid)
+    if use == nil then return f._adUsability or "nouse" end
+    return use and "unusable" or "nouse"
 end
 
 -- A trinket with no use spell. Item data not loaded yet reads as on-use, so a
@@ -1354,6 +1364,22 @@ function Driver.IsPassiveItem(itemID)
         return false
     end
     return true
+end
+
+-- Whether an item has a use of its own: nil while its data loads. Kept once
+-- known: an item's use never changes.
+Driver.itemUse = {}   -- [itemID] = true | false
+function Driver.ItemHasUse(itemID)
+    local use = Driver.itemUse[itemID]
+    if use ~= nil then return use end
+    if not (C_Item and C_Item.GetItemSpell) then return true end
+    if Driver.IsPassiveItem(itemID) then
+        use = false
+    elseif C_Item.GetItemSpell(itemID) ~= nil then
+        use = true
+    end
+    Driver.itemUse[itemID] = use
+    return use
 end
 
 -- Whether an item is worn: true or false, nil on a secret read.

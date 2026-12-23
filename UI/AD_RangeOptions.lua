@@ -65,6 +65,7 @@ function Options.RangeDistanceRows(pg, ctx, vis)
         colorW:SetPoint("LEFT", 0, 0)
         local showW = Faint(cols, Tr("Show"))
         showW:SetPoint("LEFT", SHOW_X, 0)
+        cols:SetWidth(SHOW_X + math.max(18, math.ceil(showW:GetStringWidth() or 0)))
         head._colLabel, head._colCtrl = lbl, cols
     end
     -- found by the search under the words the Tracking rows had

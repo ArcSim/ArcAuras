@@ -789,7 +789,7 @@ function TL.Build(pg, win, SelIcon, vis, Relay, iconRows)
             local r = SelIcon()
             local ov = Options.OverlayOf(r)
             if not ov then return end
-            Store.SetAuraOpt(ov, FirstAura() and nil or SelAura(), "caster", v)
+            Store.SetAuraOpt(ov, SelAura(), "caster", v)
             Changed("style")
         end,
         function() return Options.AURA_CASTER_ITEMS end,

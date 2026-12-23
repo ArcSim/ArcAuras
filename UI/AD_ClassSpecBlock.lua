@@ -511,6 +511,11 @@ function CS.ClassLine(pg, ctx, vis, cls)
     name:SetWordWrap(false)
     name:SetTextColor(cc[1], cc[2], cc[3])
     name:SetText(cls.name)
+    -- a long class name is drawn smaller, never cut
+    for size = 12, 10, -1 do
+        if (name:GetUnboundedStringWidth() or 0) <= CS.NAME_W then break end
+        name:SetFont(AT.FONT, size, "")
+    end
     local chips = {}
     local x = 9 + CS.LINE_ICON + 9 + CS.NAME_W + 8
     for i, sp in ipairs(cls.specs) do

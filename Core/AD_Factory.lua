@@ -28,10 +28,92 @@ local function SinkTags()
     end
     return sinkTags
 end
-Factory.TAGGED = type(hassecrettag) == "function" and Enum ~= nil and Enum.SecretTag ~= nil
+
+-- The capability rule: a secret carries what may be done with it, and each call
+-- asks for one (bars Scalar, formatters Format, opacity and colours Color).
+-- NS.Caps is that rule, and the way hidden values reach an opacity or a colour
+-- under it: a colour curve asked with a Scalar value answers a colour the
+-- setters take, while a curve handed into the game's own call does not. A
+-- client without the rule is asked as before.
+NS.Caps = {}
+do
+local Caps = NS.Caps
+Caps.rule = type(hasallsecretcaps) == "function" and Enum ~= nil and Enum.SecretCapability ~= nil
+
+-- Whether v may go where the named capability is asked for.
+function Caps.OK(v, cap)
+    if not (issecretvalue and issecretvalue(v)) then return true end
+    if not Caps.rule then return true end
+    local flag = Enum.SecretCapability[cap]
+    return flag ~= nil and hasallsecretcaps(v, flag) == true
+end
+
+-- An opacity curve. Under the rule it is a colour curve whose alpha is the
+-- answer; it never goes into a game call itself, only through the reads below.
+local AlphaMT = {}
+AlphaMT.__index = AlphaMT
+function AlphaMT:AddPoint(x, a) self.c:AddPoint(x, CreateColor(1, 1, 1, a)) end
+function AlphaMT:ClearPoints() self.c:ClearPoints() end
+function AlphaMT:SetType(t) if self.c.SetType then self.c:SetType(t) end end
+function AlphaMT:Evaluate(x)
+    local col = self.c:Evaluate(x)
+    if not col then return nil end
+    local _, _, _, a = col:GetRGBA()
+    return a
+end
+function Caps.AlphaCurve()
+    if not Caps.rule then return C_CurveUtil.CreateCurve() end
+    return setmetatable({ c = C_CurveUtil.CreateColorCurve() }, AlphaMT)
+end
+
+-- A curve's answer for a value read under the rule; nil when the game keeps
+-- that value from curves too.
+function Caps.At(curve, v)
+    if v == nil or not Caps.OK(v, "Scalar") then return nil end
+    return curve:Evaluate(v)
+end
+
+-- A colour or opacity curve's answer for a unit's health share, the player's
+-- power share, and a duration object's time left in seconds or as a share.
+function Caps.Health(unit, curve)
+    if Caps.rule then return Caps.At(curve, UnitHealthPercent(unit, true)) end
+    return UnitHealthPercent(unit, true, curve)
+end
+function Caps.Power(pt, curve)
+    if Caps.rule then return Caps.At(curve, UnitPowerPercent("player", pt, false)) end
+    return UnitPowerPercent("player", pt, false, curve)
+end
+function Caps.Left(dur, curve)
+    if Caps.rule then return Caps.At(curve, dur:GetRemainingDuration()) end
+    return dur:EvaluateRemainingDuration(curve)
+end
+function Caps.LeftShare(dur, curve)
+    if Caps.rule then return Caps.At(curve, dur:GetRemainingPercent()) end
+    return dur:EvaluateRemainingPercent(curve)
+end
+
+-- Opacity 1 from this count up and 0 below it, straight from a count that may
+-- be secret. nil off the rule (the callers keep their own way) or unknown.
+local fromCurves = {}
+function Caps.From(count, at)
+    if not Caps.rule then return nil end
+    local c = fromCurves[at]
+    if not c then
+        c = Caps.AlphaCurve()
+        c:AddPoint(at - 0.02, 0)
+        c:AddPoint(at - 0.01, 1)
+        c:AddPoint(1e6, 1)
+        fromCurves[at] = c
+    end
+    return Caps.At(c, count)
+end
+end
+
+Factory.TAGGED = NS.Caps.rule or (type(hassecrettag) == "function" and Enum ~= nil and Enum.SecretTag ~= nil)
 function Factory.SinkOK(v)
     if not (issecretvalue and issecretvalue(v)) then return true end
     if not Factory.TAGGED then return true end
+    if NS.Caps.rule then return NS.Caps.OK(v, "Scalar") end
     for _, tag in ipairs(SinkTags()) do
         if hassecrettag(v, tag) == true then return true end
     end
@@ -830,11 +912,18 @@ local function BlankTimerFormatter()
     return f
 end
 
+-- The switch of a countdown: Duration text, or on the aura's button of a
+-- cooldown icon (onAura) the aura's own, Aura time left.
+function Factory.TimeTextOn(rec, onAura)
+    local field = (onAura and rec.kind ~= "aura") and "auraTime" or "durationText"
+    return Store.Resolve(rec, "text", field) ~= false
+end
+
 -- The icon's countdown formatter and signature (holder and aura button alike).
-local function CountdownFormatterFor(rec)
+local function CountdownFormatterFor(rec, onAura)
     local R = function(s, k) return Store.Resolve(rec, s, k) end
     -- switched off: nothing to print, whatever shows the numbers
-    if R("text", "durationText") == false then return BlankTimerFormatter(), "off" end
+    if not Factory.TimeTextOn(rec, onAura) then return BlankTimerFormatter(), "off" end
     local decTo, bands = 0, nil
     local abbrev = R("text", "durationAbbrev") or 0
     if R("text", "durationDecimals") == true then
@@ -955,6 +1044,7 @@ function Factory.Release(id)
         if NS.DriverAssist then NS.DriverAssist.Drop(f) end
         -- pinned texts come home, their carriers hidden with the icon
         if NS.TextAnchor then NS.TextAnchor.Release(f) end
+        if NS.IconPings then NS.IconPings.Drop(f) end
         f._adPureGCD = nil   -- pooled frames must not carry GCD presentation
         f._adNoWeapon = nil
         f._adEnchEarly = nil
@@ -983,7 +1073,7 @@ local function StepCurve(sec, late, before)
     local key = sec .. "/" .. late .. "/" .. before
     local c = stepCurves[key]
     if c == nil then
-        c = C_CurveUtil.CreateCurve()
+        c = NS.Caps.AlphaCurve()
         if c.SetType and Enum and Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Linear) end
         c:AddPoint(0, late)
         c:AddPoint(sec, late)
@@ -998,7 +1088,9 @@ end
 local function TimedValue(f, late, before)
     local T, dur = f._adTimed, f._adTimedDur
     if late == before or not (T and dur) then return late end
-    return dur:EvaluateRemainingDuration(StepCurve(T.sec, late, before))
+    local v = NS.Caps.Left(dur, StepCurve(T.sec, late, before))
+    if v == nil then return late end
+    return v
 end
 
 local function ApplySwipeAlpha(f)
@@ -1114,6 +1206,7 @@ local function ApplyStateAlpha(f, a, preserveText, under)
         local cfs = f.cooldown:GetCountdownFontString()
         if cfs then PaintText(cfs, ta) end
     end
+    if f._adPingOn then NS.IconPings.Refresh(f) end
 end
 
 -- A text's colour with the timed dim, as PaintText does with a plain one.
@@ -2327,9 +2420,9 @@ end
 -- 1 = full), each band colouring the shares under its own and the text's
 -- colour above the top one; steps carry epsilon gaps, as curves interpolate.
 local pctCurves = {}
-function Pct.Curve(rec)
+function Pct.Curve(rec, onAura)
     local R = function(s, k) return Store.Resolve(rec, s, k) end
-    if R("text", "durationText") == false or R("text", "durationColorBands") ~= true
+    if not Factory.TimeTextOn(rec, onAura) or R("text", "durationColorBands") ~= true
         or R("text", "durationBandsPercent") ~= true then
         return nil
     end
@@ -2536,7 +2629,7 @@ end
 -- An aura button's bound copy: the engine's own binding (SetDurationText) with
 -- the curve; the swipe's numbers step aside. Accessible passes only.
 function Pct.Button(b, rec, kS, sw, textA)
-    local curve = b.SetDurationText and Pct.Curve(rec)
+    local curve = b.SetDurationText and Pct.Curve(rec, true)
     if not curve then
         if b._adPctSig then
             if b.ClearDurationText then b:ClearDurationText() end
@@ -2551,9 +2644,9 @@ function Pct.Button(b, rec, kS, sw, textA)
         fs:SetDrawLayer("OVERLAY", 7)
         b._adPctText = fs
     end
-    local fmt, fsig = CountdownFormatterFor(rec)
+    local fmt, fsig = CountdownFormatterFor(rec, true)
     fmt = fmt or PlainTimerFormatter(Factory.IconRounding(rec), true, Factory.IconGap(rec))
-    local _, csig = Pct.Curve(rec)
+    local _, csig = Pct.Curve(rec, true)
     local sig = tostring(fsig) .. "|" .. tostring(csig)
     if b._adPctSig ~= sig then
         b._adPctSig = sig
@@ -2684,6 +2777,8 @@ function Factory.ApplyFrameAlpha(f, rec)
     end
     if NS.Conditions then a = a * NS.Conditions.AlphaFor(rec) end
     f:SetAlpha(a)
+    f._adFadedOut = a <= 0
+    if f._adPingOn then NS.IconPings.Refresh(f) end
 end
 
 -- Every custom text's outline ("" for none).
@@ -2744,6 +2839,8 @@ function Factory.ApplyStyle(f, rec)
     f._adArtRec = nil
     f._adUsabSig = nil
     f._adStateSig = nil
+    -- a merged trigger's glows read their settings again (DriverAura.PlainGates)
+    f._adGated = nil
     local forceHide = R("appearance", "forceHideIcon") == true
     f.icon:SetShown(not forceHide)
     local L, Rt, T, B = IconTexCoords(rec)
@@ -4222,15 +4319,14 @@ function Factory.StyleAuraButton(b, rec, px, opts)
         -- The hide goes last: handing over a formatter shows the numbers, and
         -- an aura button gets no per-feed hide after it.
         if sw.SetCountdownFormatter then
-            local fmt, sig = CountdownFormatterFor(rec)
+            local fmt, sig = CountdownFormatterFor(rec, true)
             if b._adFmtSig ~= sig then
                 b._adFmtSig = sig
                 sw:SetCountdownFormatter(fmt)
             end
         end
         -- a cooldown icon's aura time is its own part
-        local hideNum = R("text", "durationText") == false
-        if rec.kind ~= "aura" then hideNum = R("text", "auraTime") == false end
+        local hideNum = not Factory.TimeTextOn(rec, true)
         sw:SetHideCountdownNumbers(hideNum)
         Pct.Button(b, rec, kS, sw, textA)
         local cfs = sw.GetCountdownFontString and sw:GetCountdownFontString()
@@ -6049,10 +6145,13 @@ Factory.BUCKET_TINT = { ready = "readyTintColor", cooldown = "cooldownTintColor"
     recharge = "rechargeTintColor", idle = "idleTintColor" }
 
 -- A glow lane's switch as the own look in play decides it (SetState fills
--- f._adLookGlow), else `on`; the editor's one-lane preview shows the lane as set.
+-- f._adLookGlow), else `on`; the editor's one-lane preview shows the lane as
+-- set, and lit while the look open there lights it (Factory.lookPicks). Every
+-- lane asks on every repaint, so a live icon reads one field here.
+Factory.lookPicks = {}
 function Factory.LookGlow(f, field, on)
     local T = f._adLookGlow
-    if T == nil or f._adGlowLaneOnly ~= nil then return on end
+    if T == nil or f._adGlowLaneOnly ~= nil then return on or Factory.lookPicks[f] == true end
     local v = T[field]
     if v == nil then return on end
     return v
@@ -6444,7 +6543,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
             LO = OL.Active(rec, "out")
         end
         if f._adNoWeapon and rec.kind == "enchant" then LN = OL.Active(rec, "noweapon") end
-        OL.PutGlows(f, rec, bkey, (f._adNoUse and bucket == "ready") and nil or LB)
+        OL.PutGlows(f, rec, bkey, LB)
         if u == "range" or u == "unusable" or u == "nomana" then OL.PutGlows(f, rec, u, LU) end
         OL.PutGlows(f, rec, "toggle", LT)
         if LO then OL.PutGlows(f, rec, "out", LO) end
@@ -6761,6 +6860,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
 end
 
 -- usability code from the driver: "range" | "nomana" | "unusable" | nil
+-- (usable), or "nouse": an item with nothing to use, no look of its own
 function Factory.SetUsability(f, rec, code)
     if f._adUsability == code then return end
     f._adUsability = code
@@ -7368,7 +7468,7 @@ end
 function Factory.SetUseCount(f, sid)
     local n = sid and C_Spell.GetSpellCastCount and C_Spell.GetSpellCastCount(sid)
     local text = n
-    if n ~= nil and C_StringUtil and C_StringUtil.TruncateWhenZero then
+    if n ~= nil and C_StringUtil and C_StringUtil.TruncateWhenZero and NS.Caps.OK(n, "Format") then
         text = C_StringUtil.TruncateWhenZero(n)
     elseif not (issecretvalue and issecretvalue(n)) and (n == nil or n == 0) then
         text = ""
@@ -8062,6 +8162,7 @@ function Factory.ApplyMouse(f, editMode, rec)
         if f.SetMouseMotionEnabled then f:SetMouseMotionEnabled(true) end
         f._adTipsOn = nil   -- edit hover falls back to the global setting
         f._adCondBlocked = false
+        if NS.IconPings then NS.IconPings.Sync(f, rec) end
         return
     end
     -- An inert or fully faded record (itself, its group or layout) must not
@@ -8069,6 +8170,7 @@ function Factory.ApplyMouse(f, editMode, rec)
     local blocked = NS.Conditions ~= nil and rec ~= nil
         and NS.Conditions.MouseBlocked(rec)
     f._adCondBlocked = blocked
+    if NS.IconPings then NS.IconPings.Sync(f, rec) end
     if blocked then
         f._adTipsOn = false
         f:EnableMouse(false)

@@ -1523,7 +1523,10 @@ MOD.Register({
         return AR ~= nil and AR.Supported() == true
     end,
     isOn = function() return Store.GetSetting("autoRankBars") == true end,
-    setOn = function(v) Store.SetSetting("autoRankBars", v and true or false) end,
+    setOn = function(v)
+        Store.SetSetting("autoRankBars", v and true or false)
+        if NS.AutoRank then NS.AutoRank.Switched() end
+    end,
     build = function(pg, m) MOD.RankRows(pg, m) end,
 })
 

@@ -582,6 +582,11 @@ function TX.FeedCooldown(e)
     local wandLock = DC ~= nil and DC.WandLocked ~= nil and DC.WandLocked() and not DC.IsWandShot(sid)
     -- a running countdown keeps its timing through the wand's lock
     if wandLock and e.txCdOn and NS.Shadows.Shown(cd) then return end
+    -- so does one the game calls the GCD of its own cast
+    if NS.Shadows.Rides(sid) and not wandLock and e.txCdOn then
+        TX.RetryAfterGCD(e)
+        return
+    end
     local dur
     local ch = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
     -- the recharge runs from the cast: the GCD on the spell's own cooldown
@@ -1264,6 +1269,7 @@ TX.HANDLERS = {
             C_Timer.After(Bars.COMBO_LATE, function() PaintWhere("combo", SourceIs("combo")) end)
         end
         if IsSecret(spellID) then return end
+        NS.Shadows.NoteCast(spellID)
         K.ForEach("text", function(e)
             if SpellPred(e) and NS.Store.SpellMatch(e.rec.driver.spellID, spellID, TX.EffSpell(e.rec)) then
                 TX.Paint(e)

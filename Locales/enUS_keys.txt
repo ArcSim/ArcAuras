@@ -287,6 +287,7 @@
 %s of %s
 %s on %s
 %s on cooldown
+%s only
 %s or %s
 %s out of charges
 %s out of range
@@ -386,7 +387,6 @@
 + Add sound
 + Add stack picture
 + Add stage color
-+ Add state
 + Add step
 + Add threshold
 + Add to this layout
@@ -401,6 +401,7 @@
 + New Skin
 + New skin from this look
 + Pick a condition
++ Pick a spell
 + Show an aura, its totem or a set time on it
 +%.1f per hit, +%.1f DPS
 +%.1f per proc, +%.1f DPS on average
@@ -515,11 +516,11 @@ A new rule: when something happens, what it does.
 A newer version is out: click to update your copy
 A newer version of this layout is out. Updates the layout you made from it; your own sizes and positions stay.
 A path cannot step up with ..
-A percent of the bar, or power with In power units on.
 A picture of your own: its FileDataID, or its path such as Interface/AddOns/MyMedia/glow. Enter applies it; empty = pick one above.
 A picture on screen
 A picture per stack count
 A picture that follows an aura, a cooldown, your power, health or triggers.
+A ping on a spell, item or trinket icon tells your group how its cooldown stands. Off: the ping goes to the world behind it.
 A point
 A power bar; Automatic follows the power you are using.
 A proc glow ended
@@ -611,6 +612,7 @@ ANOTHER SPELL
 ARC PROC
 ARC PROC - click one, then Create
 AT A COUNT
+AURA
 AURA ON THE ICON
 AURAS IN THIS LAYOUT
 AURAS ON YOUR SPELLS
@@ -691,7 +693,6 @@ Add a column on the right
 Add a condition
 Add a row at the bottom
 Add a spell
-Add a state
 Add a trigger
 Add a zone
 Add a zone to use the zone rule.
@@ -870,8 +871,6 @@ An aura gains a stack
 An aura icon: its Active opacity is above 0
 An aura is missing
 An aura is up
-An aura row cannot color the texts.
-An aura row colors one continuous fill, four rows at most: not pips, runes or essence.
 An aura's custom text
 An aura's stacks
 An aura's time left
@@ -1052,6 +1051,7 @@ At or above
 At or above a value
 At or above the value
 At or below
+At or below a value, at or above it, or full
 At or below the value
 At the end of the swing while an ability comes back later than the swings you look ahead.
 At the top: worn while a condition holds, like Carrot on a Stick while mounted.
@@ -1335,7 +1335,6 @@ CD icon
 CDM Bar
 CENTER
 CHANGED
-CONDITIONS
 CONTENTS
 CONTENTS  -  %d element
 CONTENTS  -  %d element  (folded)
@@ -1509,14 +1508,15 @@ Click to edit this icon
 Click to edit this reminder
 Click to fold the element list and give the layout settings the whole page. Drag the grip under the list to resize it.
 Click to give 
+Click to go to it.
 Click to hide this layout on screen while this window is open, so you can get at what sits under it. Closing the window shows it again.
 Click to load for it too.
 Click to load in this spec too.
 Click to load only for it.
 Click to pick   Right-click or Esc: cancel
-Click to pick the fill color while this row holds. Right-click to keep the bar's own.
-Click to pick the gradient's end color while this row holds. Right-click to keep the bar's own.
-Click to pick the texts color while this row holds. Right-click to keep the bar's own.
+Click to pick the fill color while it holds. Right-click takes it off this trigger.
+Click to pick the gradient's end color while it holds. Right-click to keep the bar's own.
+Click to pick the text color while it holds. Right-click takes it off this trigger.
 Click to pick this talent.
 Click to require this talent.
 Click what %s should anchor to. Esc cancels.
@@ -1570,7 +1570,6 @@ Colors each point by its place
 Colors each stage of an empowered cast
 Colors the bar at each distance band
 Colors the bar at each health percent
-Colors the bar at each power level
 Colors the bar at each stack count
 Colors the bar at each time left
 Colors the bar by the procs used
@@ -1951,6 +1950,7 @@ Delete the layout '%s' and everything inside it?
 Delete the skin "%s"? The bars that wear it keep its look as their own.
 Delete this from the layout. You are asked to confirm first.
 Deletes everything selected, a group with its icons. Asks first.
+Deletes it and its effects.
 Deletes its rows and takes it off the list.
 Deletes this profile for every character. Press twice.
 Deletes this scale for every character. Press twice.
@@ -2294,7 +2294,6 @@ Feral Spirit
 Fill
 Fill & Colors
 Fill across first
-Fill and texts: the highest row that holds wins. A glow shows while its row holds.
 Fill closes in from both ends
 Fill color
 Fill color at every stack
@@ -2447,7 +2446,6 @@ From your action bars
 From your bars now
 Frost Trap
 Frostbrand Weapon
-Full
 Full Item Finder
 Full Opacity When
 Full at (stacks)
@@ -2779,8 +2777,6 @@ Hold this instead of the main ping key to ping this spell. Not set uses the main
 Hold: its key still casts, and holding the ping key pings instead. Every press: casts and pings. Its own key: pings and casts nothing.
 Holds
 Holds %s.
-Holds on every power.
-Holds only while the bar shows %s.
 Holds the proc glow lit on a ready icon.
 Holds the ready glow lit.
 Holds while the aura is up at this many stacks. Its effects apply only then.
@@ -2893,6 +2889,7 @@ Icon spacing
 Icon tooltips show only while this window is open, never while you play. Normally it is the other way round.
 Icon width
 Icon zoom
+Icon, size and side: Appearance > Ticks.
 Icon: %s
 Icon: none
 Icons
@@ -3041,6 +3038,7 @@ It glows while this look shows, in its state's glow colour.
 It has no key on your bars: bind one, or give it its own key.
 It has stacks
 It holds while any of its conditions is true.
+It holds while any one of them does.
 It keeps its spot in its Dynamic group.
 It keeps settings of its own.
 It lasts (seconds)
@@ -3243,7 +3241,6 @@ Lines
 Lines up with %s
 Lists every item the update changes, adds or drops, with a Keep mine tick on each changed one.
 Lit while an enchant is on the weapon: an imbue, a poison, an oil or a stone.
-Live rows show buffs on you or your pet and debuffs on your target.
 Load Conditions
 Load conditions: %s
 Load conditions: %s  -  not loaded on this character. Its eye shows it while you edit
@@ -3355,6 +3352,7 @@ Marker color
 Marker color tints the icon. Spell's own colors keeps the real icon, with the marker color as its outline.
 Markers
 Marks
+Marks what its spells cost on the bar
 Masque Skins
 Masque's skin is drawn over the Cooldown Manager look; disable the group in Masque to show it.
 Master
@@ -3605,7 +3603,6 @@ No spell has that name
 No spell of yours matches.
 No spell rule
 No spell rule.
-No spell yet: add one below.
 No spells listed yet.
 No spells listed yet: add one by ID below.
 No spells listed yet: type a spell ID.
@@ -3782,7 +3779,9 @@ Nothing left for you here
 Nothing matches
 Nothing moves with it yet. Add a game frame, e.g. your player frame.
 Nothing on it now
+Nothing on this trigger yet. + Add effect gives it a fill color or a glow.
 Nothing on this trigger yet. + Add effect gives it a fill color or a text color.
+Nothing on this trigger yet. + Add effect gives it a fill color, a text color or a glow.
 Nothing on this trigger yet. + Add effect gives it a look, a glow or a sound.
 Nothing on this trigger yet. + Add effect gives it an opacity, a fill color or a glow.
 Nothing on this weapon now.
@@ -3939,7 +3938,6 @@ One you have not learned yet stays grey until you do.
 One-Hand
 One-time catch-up: moves EVERY action bar spell to the top rank you know, including lower ranks you placed on purpose.
 Only .ogg, .mp3 and .wav files.
-Only a spell row has a cost to mark.
 Only fire when proc is active
 Only if
 Only if it is not running
@@ -4233,6 +4231,8 @@ Ping this
 Ping without holding
 Ping your cooldowns to the group with a key, and see and hear your group's pings.
 Ping your cooldowns with a key, see your group's pings in a feed window, and hear an alert. Each part has its own switch.
+Pingable
+Pingable icons
 Pinging
 Pings when
 Pinned to
@@ -4322,6 +4322,7 @@ Power at or above a value
 Power at or below %s
 Power at or below a value
 Power color
+Power is
 Power it gives
 Power shown
 Power texture
@@ -4622,9 +4623,11 @@ Reminder: %s
 Reminder: none
 Reminders
 Reminders join
+Reminders move with their group
 Remove
 Remove aura
 Remove band
+Remove cost mark
 Remove fill color
 Remove glow
 Remove items the pack dropped
@@ -4650,12 +4653,10 @@ Remove this look
 Remove this part
 Remove this skin from the bar
 Remove this slot
-Remove this spell
 Remove this step
 Remove this trigger
 Remove trigger
 Removes this check from the band.
-Removes this state.
 Rename
 Repeat
 Repeat across
@@ -5452,6 +5453,7 @@ Text %d size
 Text and Textures
 Text color
 Text color outside the thresholds
+Text color while it holds
 Text element
 Text font
 Text in the band's color
@@ -5506,6 +5508,7 @@ The aura at 3 stacks.
 The aura comes up with a fake duration (swipe and duration text), drops to its missing look, and comes back.
 The aura counts down, drops off, and comes back: threshold colours and the duration text.
 The aura icons in this group are kept for when you switch back.
+The aura it watches. Pick one of the layout's icons, or type a name or its spell ID.
 The aura with 60% of its duration left.
 The aura's icon
 The aura's picture covers the cooldown's swipe and time while it is up. Off: the cooldown stays seen under the aura's parts.
@@ -5531,6 +5534,7 @@ The bar with no timer running.
 The bar's color while the target is in this band.
 The bar's look.
 The bar's own
+The bar's own fill color
 The bar's own look
 The bars that wear it keep its look as their own.
 The border always shows while the window is unlocked.
@@ -5657,7 +5661,8 @@ The picture, border, swipe, shadow and glows follow the shape.
 The ping key works on every spell you have bound. Turn this on to keep it to the spells you pick on the Spells tab.
 The planner's windows look like the game's own. It changes after a reload.
 The point of the frame that goes on the group.
-The power this row holds on. All powers: whatever power the bar shows.
+The power the preview and the list show. A trigger for another power is dimmed.
+The power this trigger holds on. All powers: whatever power the bar shows.
 The pulse stays at full, with no fade, until you cast the spell or use the item, or its trigger's Clear when ends it.
 The ready look with no animation. Drag any text on the icon to place it.
 The ready look, with the Ready text when it is on.
@@ -5665,8 +5670,7 @@ The reload is done but you are moving: the shot waits for you to stop.
 The resize lands when you let go of the slider.
 The resource texts change color at their own power values, apart from the bar's colors.
 The resource texts wear the fill's color, the bar's own or a row's. A row's own text color wins.
-The row holds for any spell left in it.
-The row holds while this is true, such as a stance or a form.
+The resource texts wear the fill's color, the bar's own or a trigger's. A trigger's own text color wins.
 The rule fires only while this spell is off its cooldown (the GCD never counts). Empty = no such condition.
 The same enchant counting down, as it looks in play.
 The same totem counting down, as it looks in play.
@@ -5708,6 +5712,7 @@ The swipe keeps its own opacity while Active opacity dims the icon, so only the 
 The text
 The text to speak is set on each trigger.
 The text with a sample value, in its font, colour and box.
+The texts' own color
 The texture
 The time left
 The time left on a weapon's enchant, with its charges.
@@ -6045,14 +6050,12 @@ Type the aura's NAME and click a spell ID, or type IDs separated by commas or sp
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces and press Enter. Settings are kept.
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces. The first names the bar.
 Type the aura's full length, or this shows the whole time.
-Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them counts.
 Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them lights the glow.
 Type the buff's NAME to see the spell IDs that carry it, then click one (every rank comes along). Add the group version's too.
 Type the code: it answers yes or no, for example return UnitIsPlayer("target")
 Type the spell ID
 Type the spell to check.
 Type the spell's name and click it below, or type its ID and press Enter.
-Type the spell's name and click it below, or type its ID and press Enter. Any of the row's spells counts.
 Typed
 UP
 UPDATE THESE PARTS
@@ -6206,6 +6209,7 @@ WHEN IT IS
 WHEN THE SPELL IS
 WHERE IT GOES
 WHERE IT SHOWS
+WHILE
 WHILE IT IS
 WORN BY
 Waist
@@ -6290,6 +6294,7 @@ What makes this rule fire.
 What one point of this scale adds to your DPS, from a simulator. The auction house can show gains in DPS with it.
 What starts and stops it
 What the bar says while the target is in this band.
+What the bar shows while this trigger holds.
 What the pack is for, or what changed in this version.
 What the sidebar calls it.
 What the stack text shows. Tokens: {left} {drawn} {size} {procs} {procsLeft} {max} {chance} {viol} {count}. Empty: the Arc Proc's own.
@@ -6335,6 +6340,7 @@ When it's missing
 When it's missing (falls off, or none is on)
 When its timer starts
 When little time is left
+When none above holds
 When one cast summons more than one: the first or the last.
 When out of range
 When out of stock
@@ -6458,7 +6464,6 @@ While %s is up on your pet
 While %s is up on your target
 While a charge comes back it keeps Recharging's look: can't use, not enough resource and out of range wait until it is ready.
 While a condition is true
-While a spell is ready, usable or affordable
 While a totem or guardian from the first spell is out, the icon shows its time instead of the aura.
 While active
 While all of these hold
@@ -6481,6 +6486,7 @@ While it is on cooldown
 While it is queued without the rage or mana to pay for it, the icon takes this color: that swing lands as a plain hit.
 While it is queued, or after its cast
 While it is ready
+While it is ready, usable, affordable or on cooldown
 While it recharges or has full charges
 While its charges are at a count
 While its parts hold
@@ -6553,7 +6559,6 @@ Windup
 Windup color
 Wing Clip for melee, then Auto Shot with the 10 and 20 yard checks.
 Wing Clip for melee, then Auto Shot with the 20 yard check.
-Wins over the rows below it.
 With
 With 
 With %s
@@ -6846,7 +6851,6 @@ exactly %d totem out
 exactly %d totems out
 excluded
 fill
-for
 for %s s
 from %d stacks
 from %s
@@ -7002,7 +7006,6 @@ or
 or type %s
 out of combat
 outside the listed zones
-own
 paste a skin string first
 paste an export string first
 play a sound
@@ -7027,6 +7030,7 @@ says it
 sec
 seconds left on the aura
 seconds left on the cooldown
+set on Appearance > Fill & Colors
 set the stacks to %d
 shows over it while up
 shows when %s holds %s numbers or more
@@ -7072,18 +7076,15 @@ the aura is at that many stacks
 the aura is missing
 the aura is up
 the band's name
-the bar's own colors
 the build's waiting work ran (show, refresh)
 the center point
 the cooldown runs
 the editor's own pick, in the words of the group's shape
-the fill color
 the game's Assisted Highlight suggests it next
 the icon look
 the last 30% of it
 the mouse cursor
 the old power-stack bar, no longer made
-the power color, %s
 the press highlight
 the proc glow is up
 the set duration runs

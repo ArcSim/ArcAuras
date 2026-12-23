@@ -8186,10 +8186,15 @@ end
 -- look, at their own size.
 local function PreviewRestyle(rec, f)
     f = f or prevIcon
+    local lit, slot
+    if Options.EffectsTab and ui.icoTab == "Effects" then lit, slot = Options.EffectsTab.PreviewGlow(rec) end
+    -- an own look's glow, lit whatever its state's own switch says
+    Factory.lookPicks[f] = lit
     -- an aura icon's holder has no cooldown glow lanes (its glow is the
     -- live button's)
-    f._adGlowLaneOnly = (rec.kind == "aura") and "none" or PreviewGlowLane(rec)
+    f._adGlowLaneOnly = (rec.kind == "aura" or slot) and "none" or PreviewGlowLane(rec)
     Factory.ApplyStyle(f, rec)
+    if NS.DriverAura and NS.DriverAura.PreviewGate then NS.DriverAura.PreviewGate(f, rec, slot) end
     -- Hide icon art (texts pinned onto another icon, an Arc Proc on a Cooldown
     -- Manager icon): a faint stand-in shows where the art sits, so the texts
     -- have something to place against. The preview's alone.
@@ -10015,7 +10020,7 @@ local function BuildIconEditor(parent)
         function(v)
             local r = SelIcon()
             if not r then return end
-            Store.SetOverride(r, "auraActive", "overlayCover", v == "glows" and false or nil)
+            Store.SetOverride(r, "auraActive", "overlayCover", v ~= "glows")
             Store.Dirty("style", r.id)
         end,
         function() return { { value = "aura", text = "The aura" }, { value = "glows", text = "Only its glows" } } end,
@@ -10614,7 +10619,11 @@ local function BuildIconEditor(parent)
             local sfx = tostring(k)
             Card("Glow " .. k, "auraActive", "activeGlow", sfx, "Glow while the aura is up", OverlayWhen(sfx),
                 { kindOnly = { spell = true, item = true, trinket = true, timer = true }, noLook = true,
-                    applies = function(r) return NS.DriverAura.ButtonOver(r) == true end,
+                    -- one on plain parts alone (Any of) needs no aura on the icon
+                    applies = function(r)
+                        return NS.DriverAura.ButtonOver(r) == true
+                            or Store.Resolve(r, "auraActive", "activeGlowWhen" .. sfx) == "parts"
+                    end,
                     onOn = function(r) ET.AuraGlowAdded(r, sfx) end })
         end
         Card("Glow 1", "auraActive", "activeGlow", nil, "Glow while active", ET.AuraGlowWhen(nil),
@@ -11040,7 +11049,7 @@ local function BuildIconEditor(parent)
     local freePosVis = function()
         if not IconTabVisible("Position")() then return false end
         local r = SelIcon()
-        if not (r and r.groupId == nil) then return false end
+        if not (r and r.groupId == nil) or r._adMulti then return false end
         return SubOpen("Position", "Position")
     end
     Options.BuildYield()
@@ -11053,6 +11062,7 @@ local function BuildIconEditor(parent)
     local posDef = Block("Position", "Position", "Position", "position", {
         "offsetX", "offsetY", "strata", "frameLevel",
     })
+    posDef.perItem = true   -- several icons at once share the Mouse box only
     Options.BuildYield()
     AT.RowDesc(pg, "Its place in the stack sets its layer.", 20, function()
         return posDef.vis() and NS.Stacks ~= nil and NS.Stacks.Of(SelIcon()) ~= nil
@@ -11068,7 +11078,7 @@ local function BuildIconEditor(parent)
             local _, packed = InAuraGroup(r)
             return r ~= nil and r.kind == "aura" and packed
         end)
-    local mouseDef = Block("Position", "Position", "Mouse", "mouse", { "clickThrough" })
+    local mouseDef = Block("Position", "Position", "Mouse", "mouse", { "clickThrough", "pingable" })
     Options.BuildYield()
     AT.RowDesc(pg, "Inherit follows the group, then the layout, then Settings.", 20, mouseDef.vis)
     SubPush("Position", "Position")
@@ -11138,10 +11148,30 @@ function Options.FlowStrip(strip, list, add)
     return rows
 end
 
+-- The first line has room for the captions over its squares. A captioned
+-- square on a later line gets the same room between the lines, so its words
+-- never lie on the tags of the line over it.
+Options.STRIP_CAP = 14
+function Options.LayStrip(strip, list, add)
+    local rows = Options.FlowStrip(strip, list, add)
+    if rows < 2 or not strip._adCapH then return end
+    local top = -(Options.STRIP_PAD + strip._adCapH)
+    for _, b in ipairs(list) do
+        if b._adCapped and (select(5, b:GetPoint(1)) or 0) < top then
+            local tagH = strip._adTagH
+            strip._adTagH = (tagH or 0) + Options.STRIP_CAP
+            Options.FlowStrip(strip, list, add)
+            strip._adTagH = tagH
+            strip:SetHeight(strip:GetHeight() - Options.STRIP_CAP)
+            return
+        end
+    end
+end
+
 -- the strip's width changed: lay its squares again
 function Options.ReflowStrip(strip)
     local f = strip._adFlow
-    if f and strip:IsShown() then Options.FlowStrip(strip, f.list, f.add) end
+    if f and strip:IsShown() then Options.LayStrip(strip, f.list, f.add) end
 end
 
 local function RefreshGroupStrip()
@@ -11176,6 +11206,7 @@ local function RefreshGroupStrip()
         -- a stack: its count tab before its top square, all its squares in one frame
         if pile and piles.head[rec.id] then shown[#shown + 1] = SPg.Tab(groupStrip, pile) end
         local mk = marks and marks[rec.id]
+        b._adCapped = mk ~= nil and mk.caption ~= nil
         if mk and mk.gap then
             if not groupStrip.gap then
                 groupStrip.gap = CreateFrame("Frame", nil, groupStrip)
@@ -11197,7 +11228,7 @@ local function RefreshGroupStrip()
             fs:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 0, 2)
             fs:SetText(AT.Tr(mk.caption))
             fs:Show()
-            groupStrip._adCapH = 14
+            groupStrip._adCapH = Options.STRIP_CAP
         end
         shown[#shown + 1] = b
         b:SetMark(mk and mk.badge, mk and mk.dim, mk and mk.tag, mk and mk.tagKey)
@@ -11229,7 +11260,7 @@ local function RefreshGroupStrip()
     -- a group showing every aura on a unit takes no icons; its strip holds
     -- the debuff type picks instead (UI\AD_UnitAuraOptions.lua)
     groupStrip.add:SetShown(not Store.ShowsAll(group) and group.groupKind ~= "trinket")
-    Options.FlowStrip(groupStrip, shown, groupStrip.add)
+    Options.LayStrip(groupStrip, shown, groupStrip.add)
     if Options.TypeLookStrip then Options.TypeLookStrip(group, groupStrip) end
 end
 
@@ -11719,9 +11750,6 @@ local function BuildGroupPane()
     AT.RowDesc(pg, "With more than one row and column, a returning icon always takes its spot back.", 20,
         function() return dynOn() and dynCD() and GroupShape() == "multi" end)
     Options.BuildYield()
-    AT.RowDesc(pg, "Live rows show buffs on you or your pet and debuffs on your target.", 20,
-        function() return dynOn() and dynAura() end)
-    Options.BuildYield()
     SectionRows(pg, "iconGroup", "arrangement", SelGroup, dynVis, { "dynamicCollapse" })
     -- an opacity that changes near the end can't move a spot in combat: with
     -- Icons at opacity 0 and such an icon here, the note says so instead
@@ -11886,11 +11914,11 @@ local function BuildGroupPane()
     Options.BuildYield()
     AT.RowDesc(pg, "Applies to every icon in this group; an icon can override it.", 20, grpMouseVis)
     Options.BuildYield()
-    SectionRows(pg, "iconGroup", "mouse", SelGroup, grpMouseVis, { "clickThrough" })
+    SectionRows(pg, "iconGroup", "mouse", SelGroup, grpMouseVis, { "clickThrough", "pingable" })
     Options.BuildYield()
-    Options.LookBlock("iconGroup", "Position", "Mouse", "mouse", { "clickThrough" }, "Position",
-        { kindOnly = { cooldown = true, aura = true } })
-    PushBar(pg, SelGroup, "mouse", grpMouseVis, { "clickThrough" })
+    Options.LookBlock("iconGroup", "Position", "Mouse", "mouse", { "clickThrough", "pingable" }, "Position",
+        { kindOnly = { cooldown = true, aura = true, trinket = true } })
+    PushBar(pg, SelGroup, "mouse", grpMouseVis, { "clickThrough", "pingable" })
     -- Position > Anchor: the rows bars and free icons use too. They open their
     -- own section; without one they would land in the Mouse box.
     Options.BuildYield()
@@ -12118,6 +12146,11 @@ function barPrev.Zoom(dir)
     end
 end
 
+-- the line under the stage again, for a control on it that comes or goes
+function Options.PaintBarPreview()
+    if barPrev.band and barPrev.band:IsShown() then barPrev.Paint() end
+end
+
 -- the chips for this kind, the active one in the accent, centred under the
 -- stage; the loop's OnUpdate on or off with them
 function barPrev.Paint()
@@ -12135,6 +12168,15 @@ function barPrev.Paint()
         end
     end
     local x = -total / 2
+    -- an Automatic power bar's Preview as, left on the same line; the chips
+    -- keep the middle, or start after it where it reaches them
+    if barPrev.powers then
+        local bw = barPrev.band:GetWidth() or 0
+        local room = bw > 0 and (bw - 12 - 108 - 10 - total - 10) or nil
+        local reach = barPrev.powers:Lay(barPrev.ScreenOK(rec) and (8 + 118 + 14) or 10,
+            -(barPrev.STAGE_H + 4 + 8 + 11), room)
+        if reach and bw > 0 then x = math.max(x, reach + 10 - bw / 2) end
+    end
     for i, b in ipairs(barPrev.chips) do
         local m = modes[i]
         if m then
@@ -13242,7 +13284,8 @@ local function BuildBarPane()
             local BX = Options.BarEffects
             local r = SelBar()
             if BX and r then BX.Ensure(r, AvailSecs, ui.barSec) end
-            return ui.barSec.Effects == sub and not (BX and BX.picking)
+            local open = BX and BX.SubOf(ui.barSec.Effects) or ui.barSec.Effects
+            return open == sub and not (BX and BX.picking)
         end
         local avail = AvailSecs(tabName)
         return #avail < 2 or ui.barSec[tabName] == sub
@@ -13715,8 +13758,7 @@ local function BuildBarPane()
         go:SetPoint("LEFT", fs, "RIGHT", 10, 0)
         go:SetScript("OnClick", function()
             ui.barTab = "Effects"
-            local RSO = Options.ResStateOptions
-            ui.barSec.Effects = RSO and RSO.FirstView(SelBar()) or "Power"
+            ui.barSec.Effects = "States"
             AT.LayoutPage(pg)
             if NS.Bars and NS.Bars.PreviewRepaint then NS.Bars.PreviewRepaint() end
         end)
@@ -14284,21 +14326,16 @@ local function BuildBarPane()
                 return inactiveVis() and r ~= nil and r.barKind == "swing"
             end }
     end
-    -- Effects > Power, Spells, Auras, Conditions (resource bars): the States table, one row
-    -- per state with what it changes: fill, texts, cost mark, glow
-    -- (UI\AD_ResColorOptions.lua). One set of rows, filtered per trigger. The
-    -- rows are the bar's own: no push bar, never over several. Titled, so the
-    -- table sits in a box under its band as the open state's rows below it do.
+    -- Effects > States (resource bars): every saved state is a trigger of its
+    -- own, with Normal under them, and these are the open one's effect pages:
+    -- fill, texts, cost mark, glow (UI\AD_ResColorOptions.lua). The rows are the
+    -- bar's own: no push bar, never over several.
     local statesVis = BarBlock("How the bar looks in each state", "rescolors", "Effects", { "resTextFill" },
-        nil, "Power", true, { alsoSubs = {
-            { sub = "Spells", perItem = true },
-            { sub = "Auras", perItem = true, when = function(r)
-                local RSO = Options.ResStateOptions
-                return RSO ~= nil and RSO.AurasOffered(r)
-            end },
-            { sub = "Conditions", perItem = true },
-        }, rows = function(vis)
-            if Options.ResStateRows then Options.ResStateRows(pg, SelBar, vis, win) end
+        nil, "States", true, { noTitle = true, rows = function(vis)
+            if not Options.ResStateRows then return end
+            Options.ResStateRows(pg, SelBar, vis, win)
+            barPrev.powers = Options.ResStateOptions.MakePreviewAs(barPrev.band, win, SelBar,
+                function() AT.LayoutPage(pg) end)
         end })
     DEF_OF[statesVis].perItem = true
     -- Effects > Distance (range bars): each band's color and Show, then the
@@ -14484,20 +14521,30 @@ end
 
 -- A suggestion panel's height: its status lines, or one line and the buttons
 -- it shows, plus pad. An empty list leaves no gap under the field; five
--- buttons keep the height the panel always had. True when it changed.
+-- buttons keep the height the panel always had. True when it changed. One line
+-- too long for the panel, with nothing under it, goes on two.
 Options.SUG_LINE = 12
 Options.SUG_IDS = 5
 function Options.SuggestFit(row, buttons, lines, pad)
+    row._adFitB, row._adFitN, row._adFitPad = buttons, lines, pad
     local h = 14 + pad
+    local say, room = row._adSay, AT.RowRoom(row)
+    local two = buttons == 0 and lines <= 1 and say ~= nil and room ~= nil
+        and (say:GetUnboundedStringWidth() or 0) > room - 22
+    if say then say:SetWordWrap(two) end
     if buttons > 0 then
         h = h + buttons * 23
-    elseif lines > 1 then
-        h = h + (lines - 1) * Options.SUG_LINE
+    elseif lines > 1 or two then
+        h = h + (two and 1 or lines - 1) * Options.SUG_LINE
     end
     if row._h == h then return false end
     row._h = h
     row:SetHeight(h)
     return true
+end
+-- The same words in a panel whose width may have changed.
+function Options.SuggestRefit(row)
+    if row._adFitPad then return Options.SuggestFit(row, row._adFitB, row._adFitN, row._adFitPad) end
 end
 -- A panel's status line i (made on first use), one under the other.
 function Options.SuggestLine(row, lines, i)
@@ -14511,6 +14558,7 @@ function Options.SuggestLine(row, lines, i)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(false)
     fs:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
+    if i == 1 then row._adSay = fs end
     lines[i] = fs
     return fs
 end
@@ -14674,6 +14722,7 @@ function Options.AuraSuggestPanel(pg, visibleFn, getText, setText, multi, onPick
     row._sync = function()
         syncing = true
         Refresh(false)
+        Options.SuggestRefit(row)
         syncing = false
     end
     -- test handles: the status lines and the buttons
@@ -16004,6 +16053,11 @@ local function BuildSettingsPane()
         function() return Store.GetSetting("clickThrough") ~= false end,
         function(v) Store.SetSetting("clickThrough", v and true or false) end,
         nil, "Clicks pass through icons to the game. Tooltips still show if the toggle above is on. Icons take the mouse while this window is open.")
+    Options.BuildYield()
+    AT.RowToggle(pg, "Pingable icons",
+        function() return Store.GetSetting("pingable") ~= false end,
+        function(v) Store.SetSetting("pingable", v and true or false) end,
+        nil, Schema.icon.mouse.fields.pingable.desc)
     -- Button Press Highlight and Tooltip IDs are modules now (UI\AD_Modules.lua).
     -- Timer rounding: one choice for every countdown, read through
     -- Factory.TimerRounding (nil = up).
@@ -16683,7 +16737,7 @@ local function BuildIEPane()
     expBtn:SetPoint("RIGHT", -10, 0)
     expBtn:SetScript("OnClick", function() Options.ExportSelected() end)
     AT.Tooltip(expBtn, "Export selected", "Makes one share string from everything ticked above.")
-    IE.expBtn = expBtn
+    IE.expBtn, IE.shareFoot, IE.tickAll, IE.untickAll = expBtn, bar, allBtn, noneBtn
 
     -- PACK INFO: a box whose header is its fold (IE.BuildPackInfo)
     Options.BuildYield()
@@ -17035,10 +17089,10 @@ Options.BuildYield()
         u.chips[#u.chips + 1] = c
     end
     u.add = IE.Tick(u, "Add new items", function() return IE.UpdFlag("ieAdd") end,
-        function(v) Store.UI().ieAdd = v and nil or false end)
+        function(v) IE.SetUpdFlag("ieAdd", v) end)
     AT.Tooltip(u.add, "Add new items", "Items in the string that you do not have yet come in, where it puts them.")
     u.remove = IE.Tick(u, "Remove items the pack dropped", function() return IE.UpdFlag("ieRemove") end,
-        function(v) Store.UI().ieRemove = v and nil or false end)
+        function(v) IE.SetUpdFlag("ieRemove", v) end)
     AT.Tooltip(u.remove, "Remove items the pack dropped", "Items that came from this pack but are no longer in the string go. Anything you added yourself always stays.")
     u.revive = IE.Tick(u, "Bring back the items you deleted", function() return IE.revive == true end,
         function(v) IE.revive = v or nil end)
@@ -17171,6 +17225,11 @@ end
 
 function IE.UpdFlag(key)
     return Store.UI()[key] ~= false
+end
+
+-- only an unticked box is saved
+function IE.SetUpdFlag(key, on)
+    if on then Store.UI()[key] = nil else Store.UI()[key] = false end
 end
 
 -- a tick box with its whole label clickable (the pane's own pattern)
@@ -17465,6 +17524,23 @@ function IE.PlaceBox(b, pane, y, h)
     end
 end
 
+-- WHAT TO SHARE's bar in a pane w wide: one line while its four pieces fit,
+-- else the tick and Export selected on a line under the two buttons. Returns
+-- its height.
+function IE.LayShareFoot(w)
+    local all, none, lo, go = IE.tickAll, IE.untickAll, IE.loadedOnly, IE.expBtn
+    local need = 10 + all:GetWidth() + 8 + none:GetWidth() + 14 + lo:GetWidth() + 10 + go:GetWidth() + 10
+    local two = need > w - 6
+    local up = two and 14 or 0
+    all:SetPoint("LEFT", 10, up)
+    lo:ClearAllPoints()
+    if two then lo:SetPoint("LEFT", 10, -up) else lo:SetPoint("LEFT", none, "RIGHT", 14, 0) end
+    go:SetPoint("RIGHT", -10, -up)
+    local h = IE.FOOT_H + 2 * up
+    IE.shareFoot:SetHeight(h)
+    return h
+end
+
 -- Export, top down as the board draws it: the note, WHAT TO SHARE (header,
 -- the tree up to 252 px, the bar), PACK INFO (its header, the fields while
 -- open), YOUR STRING to the foot. The tree gives way first on a short window.
@@ -17473,11 +17549,12 @@ function IE.LayExport()
     local ex, w, paneH = IE.expPane, IE.PaneW(), IE.PaneH()
     local open = Store.UI().iePackOpen == true
     local packH = IE.HEAD_H + (open and IE.PACK_OPEN_H or 0)
+    local footH = IE.LayShareFoot(w)
     local listH = math.max(110, math.min(IE.LIST_H,
-        paneH - (IE.NOTE_H + IE.HEAD_H + IE.FOOT_H + IE.GAP + packH + IE.GAP + IE.STR_MIN + 6)))
+        paneH - (IE.NOTE_H + IE.HEAD_H + footH + IE.GAP + packH + IE.GAP + IE.STR_MIN + 6)))
     IE.pickHost:SetHeight(listH)
     local y = -IE.NOTE_H
-    local shareH = IE.HEAD_H + listH + IE.FOOT_H
+    local shareH = IE.HEAD_H + listH + footH
     IE.PlaceBox(IE.shareBox, ex, y, shareH)
     y = y - shareH - IE.GAP
     IE.PlaceBox(IE.packBox, ex, y, packH)
@@ -17968,11 +18045,11 @@ function IE.BuildUpdate()
     local rows = math.ceil(#Store.UPDATE_PARTS / 4)
     f.itemsLbl = Label("ITEMS", 9, COL.faint)
     f.itemsLbl:SetPoint("TOPLEFT", f.partsLbl, "BOTTOMLEFT", 0, -8 - rows * ROWH)
-    f.add = IE.CheckRow(f, function() return IE.UpdFlag("ieAdd") end, function(v) Store.UI().ieAdd = v and nil or false end,
+    f.add = IE.CheckRow(f, function() return IE.UpdFlag("ieAdd") end, function(v) IE.SetUpdFlag("ieAdd", v) end,
         { "Add new items", "Items in the string that you do not have yet come in, where it puts them." })
     f.add:SetPoint("TOPLEFT", f.itemsLbl, "BOTTOMLEFT", 0, -4)
     f.add:SetWidth(COLW * 2 - 8)
-    f.remove = IE.CheckRow(f, function() return IE.UpdFlag("ieRemove") end, function(v) Store.UI().ieRemove = v and nil or false end,
+    f.remove = IE.CheckRow(f, function() return IE.UpdFlag("ieRemove") end, function(v) IE.SetUpdFlag("ieRemove", v) end,
         { "Remove items the pack dropped", "Items that came from this pack but are no longer in the string go. Anything you added yourself always stays." })
     f.remove:SetPoint("TOPLEFT", f.add, "TOPLEFT", COLW * 2, 0)
     f.remove:SetWidth(COLW * 2 - 8)

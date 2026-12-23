@@ -483,7 +483,7 @@ local function EssGate(i, n)
     local c = essGates[key]
     if c then return c end
     if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
-    c = C_CurveUtil.CreateCurve()
+    c = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve()
     local EPS = 0.0001
     local lo, hi = (i - 1.5) / n, (i - 0.5) / n
     if lo > 0 then
@@ -604,7 +604,12 @@ function RP.FeedEssence(entry)
                 -- no plain fraction or rate: no timer, so no countdown either
                 local alpha = 0
                 local gate = UnitPowerPercent and EssGate(i, n)
-                if gate then alpha = UnitPowerPercent("player", RP.ESSENCE, false, gate) end
+                if gate and NS.Caps then
+                    alpha = NS.Caps.Power(RP.ESSENCE, gate)
+                    if alpha == nil then alpha = 0 end
+                elseif gate then
+                    alpha = UnitPowerPercent("player", RP.ESSENCE, false, gate)
+                end
                 ess:SetAlpha(alpha)
                 EssMode(entry, c, ess, "S")
                 EssValue(ess, partial)

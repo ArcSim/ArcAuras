@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 47
+AT.VERSION = 48
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -2077,6 +2077,8 @@ local function LayRows(pg, sec, side, bw, synced)
         local pw = (pg:GetWidth() or 0) - (pg._leadX or 0)
         if pw > 60 then bw = (side and (pw / 2) or pw) - 12 end
     end
+    -- a page that narrows this box once its rows are laid says by how much
+    if pg._boxTrim and bw > 60 then bw = bw - (pg._boxTrim(sec) or 0) end
     -- what a row's own sync may fit itself to (AT.RowRoom)
     sec._boxW = (bw > 60) and bw or nil
     -- Sync before measuring: a label that arrives in _sync would otherwise be

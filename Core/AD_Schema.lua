@@ -582,6 +582,13 @@ local function ButtonOverShows(rec)
     return DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(rec) == true
 end
 
+-- The switch the time text's style rows wait for: Duration text, or on a
+-- cooldown icon with an aura on it Aura time left, which wears the same style.
+local DURATION_ON = { field = "durationText", orShows = function(rec)
+    return rec ~= nil and SPX[rec.kind] == true and ButtonOverShows(rec)
+        and NS.Store.Resolve(rec, "text", "auraTime") ~= false
+end }
+
 -- A cooldown icon's own look while its aura is down: only while the aura's
 -- look covers it (not Only its glows, not at 0%).
 local function AuraCovers(rec)
@@ -818,6 +825,9 @@ end
 Schema.MASK_KEYS = { "none", "rounded", "circle", "diamond", "hexagon" }
 Schema.MASK_LABELS = { none = "Square", rounded = "Rounded square", circle = "Circle", diamond = "Diamond",
     hexagon = "Hexagon" }
+
+-- one tooltip for the row on every tier and the Settings switch
+local PING_DESC = "A ping on a spell, item or trinket icon tells your group how its cooldown stands. Off: the ping goes to the world behind it."
 
 Schema.icon = {
     appearance = { push = true, inherit = true, fields = {
@@ -1797,11 +1807,14 @@ Schema.icon = {
         pulseHeight = { d = 3, t = "int", min = 2, max = 10, label = "Pulse bar height",
             dep = { field = "pulseShow" } },
     } },
-    -- Mouse tiers: icon, group, layout, then the two addon settings. "inherit"
+    -- Mouse tiers: icon, group, layout, then the addon settings. "inherit"
     -- defers to the tier above; "on" and "off" override it.
     mouse = { push = true, fields = {
         clickThrough = { d = "inherit", t = "enum", values = { "inherit", "on", "off" },
             label = "Click-through" },
+        -- the kinds with a cooldown the game can ping (Core\AD_IconPings.lua)
+        pingable = { d = "inherit", t = "enum", values = { "inherit", "on", "off" },
+            kinds = { spell = true, item = true, trinket = true }, label = "Pingable", desc = PING_DESC },
         showTooltip = { d = "inherit", t = "enum", values = { "inherit", "on", "off", "edit" },
             labels = { inherit = "Inherit", on = "On", off = "Off", edit = "Only while this window is open" },
             label = "Show tooltip" },
@@ -2182,43 +2195,43 @@ Schema.icon = {
         -- "global" follows its group's, then Settings > Timers.
         durationRounding = { kinds = DUR, d = "global", t = "enum", values = { "global", "up", "down" },
             labels = { global = "Same as group or Settings", up = "Round up", down = "Round down" },
-            label = "Round timer numbers", dep = { field = "durationText" } },
+            label = "Round timer numbers", dep = DURATION_ON },
         -- spaces between the number and its unit; empty follows Settings > Timers
         durationUnitGap = { kinds = DUR, d = "", t = "text", label = "Space before units",
             desc = "Spaces between the number and its unit: 0 reads 3m, 1 reads 3 m. Empty: as in Settings.",
-            hintFn = function() return "Same as Settings" end, dep = { field = "durationText" } },
-        durationSize = { kinds = DUR, d = 14, t = "int", min = 6, max = 32, label = "Duration text size", short = "Size", dep = { field = "durationText" } },
+            hintFn = function() return "Same as Settings" end, dep = DURATION_ON },
+        durationSize = { kinds = DUR, d = 14, t = "int", min = 6, max = 32, label = "Duration text size", short = "Size", dep = DURATION_ON },
         -- every text on the icon: on (as shipped), sizes are for a 36 px icon and follow its height
         textScale = { kinds = DUR, d = true, t = "bool", label = "Scale text with icon size",
             desc = "On: sizes are for a 36 px icon and follow its height. Off: every text on this icon draws at the size you set." },
-        durationColor = { kinds = DUR, d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Duration text color", short = "Color", dep = { field = "durationText" } },
+        durationColor = { kinds = DUR, d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Duration text color", short = "Color", dep = DURATION_ON },
         -- A baked NumericRuleFormatter renders the countdown from the real
         -- remaining time, so it works on secret durations with no ticker. M:SS
         -- ("1:30") from 60 s up to this many seconds, "12 m" above; 0 = off.
         durationAbbrev = { kinds = DUR, d = 600, t = "enum", values = ABBREV_VALUES, labels = ABBREV_LABELS,
-            label = "Minutes and seconds (1:30)", dep = { field = "durationText" } },
-        durationShadow = { kinds = DUR, adv = "text", d = false, t = "bool", label = "Duration text shadow", short = "Shadow", dep = { field = "durationText" } },
+            label = "Minutes and seconds (1:30)", dep = DURATION_ON },
+        durationShadow = { kinds = DUR, adv = "text", d = false, t = "bool", label = "Duration text shadow", short = "Shadow", dep = DURATION_ON },
         durationShadowColor = { kinds = DUR, adv = "text", d = { 0, 0, 0, 1 }, t = "color", alpha = true, label = "Duration shadow color", short = "Shadow color",
-            dep = { { field = "durationText" }, { field = "durationShadow" } } },
+            dep = { DURATION_ON, { field = "durationShadow" } } },
         durationShadowX = { kinds = DUR, adv = "text", d = 1, t = "int", min = -5, max = 5, label = "Duration shadow X", short = "Shadow X",
-            dep = { { field = "durationText" }, { field = "durationShadow" } } },
+            dep = { DURATION_ON, { field = "durationShadow" } } },
         durationShadowY = { kinds = DUR, adv = "text", d = -1, t = "int", min = -5, max = 5, label = "Duration shadow Y", short = "Shadow Y",
-            dep = { { field = "durationText" }, { field = "durationShadow" } } },
-        durationDecimals = { kinds = DUR, d = false, t = "bool", label = "Decimal seconds", dep = { field = "durationText" } },
+            dep = { DURATION_ON, { field = "durationShadow" } } },
+        durationDecimals = { kinds = DUR, d = false, t = "bool", label = "Decimal seconds", dep = DURATION_ON },
         durationDecimalThreshold = { kinds = DUR, d = 10, t = "int", min = 2, max = 60, label = "Decimals under (seconds)",
-            dep = { { field = "durationText" }, { field = "durationDecimals" } } },
+            dep = { DURATION_ON, { field = "durationDecimals" } } },
         -- A blank breakpoint from these seconds up: the countdown waits, with
         -- no ticker, until little time is left. 0 = always shown.
         durationShowBelow = { kinds = DUR, d = 0, t = "int", min = 0, max = 3600, label = "Show under (seconds, 0 = always)",
-            desc = "The countdown stays hidden until this many seconds are left.", dep = { field = "durationText" } },
+            desc = "The countdown stays hidden until this many seconds are left.", dep = DURATION_ON },
         durationOutline = { kinds = DUR, adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" },
-            label = "Duration text outline", short = "Outline", dep = { field = "durationText" } },
-        durationFont = { kinds = DUR, d = "", t = "text", font = true, label = "Duration text font", short = "Font", dep = { field = "durationText" } },
+            label = "Duration text outline", short = "Outline", dep = DURATION_ON },
+        durationFont = { kinds = DUR, d = "", t = "text", font = true, label = "Duration text font", short = "Font", dep = DURATION_ON },
         durationAnchor = { kinds = DUR, d = "CENTER", t = "enum",
             values = { "CENTER", "TOP", "BOTTOM", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT", "LEFT", "RIGHT" },
-            label = "Duration text anchor", short = "Anchor", dep = { field = "durationText" } },
-        durationX = { kinds = DUR, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text X", short = "Offset X", dep = { field = "durationText" } },
-        durationY = { kinds = DUR, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text Y", short = "Offset Y", dep = { field = "durationText" } },
+            label = "Duration text anchor", short = "Anchor", dep = DURATION_ON },
+        durationX = { kinds = DUR, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text X", short = "Offset X", dep = DURATION_ON },
+        durationY = { kinds = DUR, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text Y", short = "Offset Y", dep = DURATION_ON },
         -- not an aura's: the game's button draws it
         durationStrata = { kinds = { spell = true, item = true, trinket = true, timer = true, totem = true, enchant = true,
             special = true }, adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, label = "Duration text strata", short = "Strata",
@@ -2262,45 +2275,45 @@ Schema.icon = {
         -- durBandCount bands are in play: one when switched on, "+ Add band"
         -- for more (Schema.OLD_BANDS keeps the looks from before the count).
         durationColorBands = { kinds = DUR, d = false, t = "bool", label = "Color by remaining time",
-            dep = { field = "durationText" } },
+            dep = DURATION_ON },
         durBand1Sec = { kinds = DUR, d = 5, t = "int", min = 0, max = 3600, label = "Band 1: under (seconds)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true } } },
         durBand1Color = { kinds = DUR, d = { 0.9, 0.15, 0.15, 1 }, t = "color", label = "Band 1 color",
-            dep = { { field = "durationText" }, { field = "durationColorBands" } } },
+            dep = { DURATION_ON, { field = "durationColorBands" } } },
         durBand2Sec = { kinds = DUR, d = 60, t = "int", min = 0, max = 3600, label = "Band 2: under (seconds)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 2 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 2 } } },
         durBand2Color = { kinds = DUR, d = { 0.95, 0.75, 0.2, 1 }, t = "color", label = "Band 2 color",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durBandCount", min = 2 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durBandCount", min = 2 } } },
         durBand3Sec = { kinds = DUR, d = 10, t = "int", min = 0, max = 3600, label = "Band 3: under (seconds)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 3 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 3 } } },
         durBand3Color = { kinds = DUR, d = { 1, 0.5, 0.1, 1 }, t = "color", label = "Band 3 color",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durBandCount", min = 3 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durBandCount", min = 3 } } },
         durBand4Sec = { kinds = DUR, d = 120, t = "int", min = 0, max = 3600, label = "Band 4: under (seconds)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 4 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 4 } } },
         durBand4Color = { kinds = DUR, d = { 0.48, 0.85, 0.56, 1 }, t = "color", label = "Band 4 color",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durBandCount", min = 4 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durBandCount", min = 4 } } },
         durBand5Sec = { kinds = DUR, d = 300, t = "int", min = 0, max = 3600, label = "Band 5: under (seconds)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 5 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent", notValue = true }, { field = "durBandCount", min = 5 } } },
         durBand5Color = { kinds = DUR, d = { 0.4, 0.7, 1, 1 }, t = "color", label = "Band 5 color",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durBandCount", min = 5 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durBandCount", min = 5 } } },
         -- The bands in percent of the duration: the engine colours a bound copy
         -- of the countdown by the time left's share through a step curve, so
         -- it needs no ticker (Factory's Pct).
         durationBandsPercent = { kinds = DUR, d = false, t = "bool", label = "Bands in percent of the duration",
             desc = "Each band colors the countdown under its share of the whole time.",
-            dep = { { field = "durationText" }, { field = "durationColorBands" } } },
+            dep = { DURATION_ON, { field = "durationColorBands" } } },
         durBand1Pct = { kinds = DUR, d = 10, t = "int", min = 1, max = 99, label = "Band 1: under (percent)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent" } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent" } } },
         durBand2Pct = { kinds = DUR, d = 25, t = "int", min = 1, max = 99, label = "Band 2: under (percent)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 2 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 2 } } },
         durBand3Pct = { kinds = DUR, d = 50, t = "int", min = 1, max = 99, label = "Band 3: under (percent)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 3 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 3 } } },
         durBand4Pct = { kinds = DUR, d = 75, t = "int", min = 1, max = 99, label = "Band 4: under (percent)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 4 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 4 } } },
         durBand5Pct = { kinds = DUR, d = 90, t = "int", min = 1, max = 99, label = "Band 5: under (percent)",
-            dep = { { field = "durationText" }, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 5 } } },
+            dep = { DURATION_ON, { field = "durationColorBands" }, { field = "durationBandsPercent" }, { field = "durBandCount", min = 5 } } },
         durBandCount = { kinds = DUR, d = 1, t = "int", min = 1, max = 5, adds = "band", label = "Number of time bands",
-            dep = { { field = "durationText" }, { field = "durationColorBands" } } },
+            dep = { DURATION_ON, { field = "durationColorBands" } } },
         stackText = { d = true, t = "bool", kinds = STK, label = "Stack text", short = "Show" },
         stackSize = { d = 14, t = "int", min = 6, max = 32, kinds = STK, label = "Stack text size", short = "Size", dep = { field = "stackText" } },
         stackColor = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, kinds = STK, label = "Stack text color", short = "Color", dep = { field = "stackText" } },
@@ -2960,14 +2973,17 @@ end
 -- Glows 2-4 on a cooldown icon's aura (DriverAura ButtonOver): each drawn on
 -- the aura's own buttons, so no lane of its own (no Glow only in combat,
 -- strata or level), save a Missing one, which has a layer of its own (MG);
--- and only the fields glow 1 shows there.
+-- and only the fields glow 1 shows there. One on plain parts alone (Any of) is
+-- drawn on the icon, so it needs no aura there.
 local RANK_SLOT_SKIP = { activeGlowCombatOnly = true, activeGlowStrata = true, activeGlowLevel = true }
 function Schema.RankGlowShows(rec, name, src, suf)
     if src.kinds and not src.kinds[rec.kind] then return false end
     local DA = NS.DriverAura
-    if not (DA and DA.ButtonOver and DA.ButtonOver(rec) == true) then return false end
+    local S = NS.Store
+    local parts = S ~= nil and S.Resolve(rec, "auraActive", "activeGlowWhen" .. suf) == "parts"
+    if not (parts or (DA and DA.ButtonOver and DA.ButtonOver(rec) == true)) then return false end
+    if parts and name == "activeGlowCombatOnly" then return true end
     if RANK_SLOT_SKIP[name] then
-        local S = NS.Store
         if not (S and S.Resolve(rec, "auraActive", "activeGlowWhen" .. suf) == "missing") then return false end
         return name == "activeGlowCombatOnly" or Schema.GlowLayerOK(rec, suf)
     end
@@ -3579,11 +3595,15 @@ Schema.iconGroup = {
                 { field = "anchorMatchWidth" } } },
     } },
     -- Mouse tier for the group's icons ("inherit": the layout, then Settings).
-    -- A reminder group's pulses never take the mouse.
-    mouse = { push = true, kinds = { cooldown = true, aura = true }, fields = {
+    -- A reminder group's pulses never take the mouse; a Smart Gear Group's
+    -- icons have clicks and tooltips of their own, and take pings.
+    mouse = { push = true, kinds = { cooldown = true, aura = true, trinket = true }, fields = {
         clickThrough = { d = "inherit", t = "enum", values = { "inherit", "on", "off" },
-            label = "Click-through" },
+            kinds = { cooldown = true, aura = true }, label = "Click-through" },
+        pingable = { d = "inherit", t = "enum", values = { "inherit", "on", "off" },
+            kinds = { cooldown = true, trinket = true }, label = "Pingable", desc = PING_DESC },
         showTooltip = { d = "inherit", t = "enum", values = { "inherit", "on", "off", "edit" },
+            kinds = { cooldown = true, aura = true },
             labels = { inherit = "Inherit", on = "On", off = "Off", edit = "Only while this window is open" },
             label = "Show tooltips" },
     } },
@@ -5826,6 +5846,8 @@ Schema.layout = {
     mouse = { fields = {
         clickThrough = { d = "inherit", t = "enum", values = { "inherit", "on", "off" },
             label = "Click-through" },
+        pingable = { d = "inherit", t = "enum", values = { "inherit", "on", "off" },
+            label = "Pingable", desc = PING_DESC },
         showTooltip = { d = "inherit", t = "enum", values = { "inherit", "on", "off", "edit" },
             labels = { inherit = "Inherit", on = "On", off = "Off", edit = "Only while this window is open" },
             label = "Show tooltips" },

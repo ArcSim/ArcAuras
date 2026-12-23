@@ -1134,7 +1134,7 @@ end
 -- `count == 0` throws. C_StringUtil.TruncateWhenZero blanks a zero without Lua
 -- reading it (the icons do the same for hideChargeAtZero).
 local function StackCount(rec, count)
-    if count ~= nil and R(rec, "text", "stkHideAtZero") == true
+    if count ~= nil and R(rec, "text", "stkHideAtZero") == true and (not NS.Caps or NS.Caps.OK(count, "Format"))
         and C_StringUtil and C_StringUtil.TruncateWhenZero then
         return C_StringUtil.TruncateWhenZero(count)
     end
@@ -1753,7 +1753,9 @@ local function StartColorTicker(entry)
             durObj = C_Spell.GetSpellCooldownDuration and C_Spell.GetSpellCooldownDuration(sid, true)
         end
         if durObj then
-            local col = durObj:EvaluateRemainingPercent(entry.curve)
+            local col
+            if NS.Caps then col = NS.Caps.LeftShare(durObj, entry.curve)
+            else col = durObj:EvaluateRemainingPercent(entry.curve) end
             if col then
                 -- all four: a three-value write resets the texture's alpha to 1
                 for i = 1, #targets do
@@ -2149,6 +2151,11 @@ local function CooldownRefresh(entry)
     local dc = NS.DriverCooldown
     local wandLock = dc ~= nil and dc.WandLocked() and not dc.IsWandShot(sid)
     if wandLock and entry.cdLive and NS.Shadows.Shown(entry.sCD) then return end
+    -- its own cast's GCD, called its cooldown: the bar keeps what the cast fed
+    if not wandLock and NS.Shadows.Rides(sid) and entry.cdLive and NS.Shadows.Shown(entry.sCD) then
+        CooldownSchedulePostGCD(entry)
+        return
+    end
 
     -- shadows always read ignoreGCD=true: state must never see the GCD.
     -- entry.feeding brackets the feeds so OnCooldownDone (fired by Clear)
@@ -2206,6 +2213,16 @@ local function CooldownRefresh(entry)
                 if i == 1 then
                     s.recharge:SetAlpha(1)
                     s.full:SetAlpha(1)
+                elseif NS.Caps and NS.Caps.rule then
+                    -- a hidden width is no opacity here: the count's own curve,
+                    -- the last look kept while the count is unknown
+                    local w = NS.Caps.From(count, i - 1)
+                    if w == nil and not s.shareSet then w = 0 end
+                    if w ~= nil then
+                        s.shareSet = true
+                        s.recharge:SetAlpha(w)
+                        s.full:SetAlpha(w)
+                    end
                 else
                     local prev = entry.slotList[i - 1]
                     local w = prev and prev.detectorTex and prev.detectorTex:GetWidth() or 1
@@ -2823,6 +2840,10 @@ function Bars.FeedCostIcon(entry, ci, cur, again)
             a = CRm and CRm.HiddenAlpha(entry, ci.row)
         end
         if a ~= nil then ci.lit:SetAlpha(a) else ci.lit:SetAlpha(1) end
+    elseif ci.dims and NS.Caps and NS.Caps.rule then
+        if again then return end
+        local a = NS.Caps.From(cur, ci.from)
+        ci.lit:SetAlpha(a == nil and 1 or a)
     elseif ci.dims then
         if not again then ci.det:SetValue(cur) end
         ci.lit:SetAlpha(ci.detTex:GetWidth() or 1)
@@ -2926,7 +2947,10 @@ local function LayoutCostIcons(entry)
         end
         -- the lit copy is full once the value reaches the cost and gone half a
         -- unit below it; without dimming it simply stays on
-        if it.cost then ci.det:SetMinMaxValues(it.cost - 0.5, it.cost) end
+        if it.cost then
+            ci.det:SetMinMaxValues(it.cost - 0.5, it.cost)
+            ci.from = it.cost
+        end
         ci.off = it.off == true
         ci.dims = it.litTo == nil and not ci.off and dimOn
         if it.litTo then
@@ -3176,6 +3200,8 @@ local function CurveColor(entry, curve)
     if RP and RP.Pseudo(entry.powerType) then
         -- stagger: the curve takes the plain percent; no power API knows it
         col = RP.CurveColor(entry.powerType, curve)
+    elseif NS.Caps then
+        col = NS.Caps.Power(entry.powerType, curve)
     else
         col = UnitPowerPercent("player", entry.powerType, false, curve)
     end
@@ -3188,6 +3214,7 @@ end
 local function CurveValue(entry, curve)
     local RP = Bars.ResPowers
     if RP and RP.Pseudo(entry.powerType) then return RP.CurveColor(entry.powerType, curve) end
+    if NS.Caps then return NS.Caps.Power(entry.powerType, curve) end
     return UnitPowerPercent("player", entry.powerType, false, curve)
 end
 
@@ -4393,6 +4420,12 @@ function HB.GradientCurve(entry)
     return c
 end
 
+-- A colour or opacity curve's answer for the unit's health now.
+function HB.Ask(unit, curve)
+    if NS.Caps then return NS.Caps.Health(unit, curve) end
+    return UnitHealthPercent(unit, true, curve)
+end
+
 -- the fill colour for this refresh, painted straight onto the fill. Every
 -- path ends in a setter that takes secrets; nothing is read back.
 function HB.PaintBase(entry, unit, preview)
@@ -4403,7 +4436,7 @@ function HB.PaintBase(entry, unit, preview)
         local curve = HB.GradientCurve(entry)
         if curve then
             if preview then col = curve:Evaluate(HB.PREVIEW)
-            else col = UnitHealthPercent(unit, true, curve) end
+            else col = HB.Ask(unit, curve) end
         end
     elseif mode == "class" then
         if unit == "player" or preview then
@@ -4467,7 +4500,7 @@ end
 
 -- One band's step curve: `on` while the band holds, 0 elsewhere.
 function HB.StepCurve(p, below, on)
-    local c = C_CurveUtil.CreateCurve()
+    local c = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve()
     if below then
         c:AddPoint(0, on)
         c:AddPoint(p, on)
@@ -4575,14 +4608,18 @@ function HB.PaintBands(entry, unit, preview)
     for k = 1, entry.hpBandN or 0 do
         local t, c = entry.hpBandTex[k], fills and fills[k]
         if t and c then
-            if preview then t:SetAlpha(c:Evaluate(HB.PREVIEW))
-            else t:SetAlpha(UnitHealthPercent(unit, true, c)) end
+            local a
+            if preview then a = c:Evaluate(HB.PREVIEW) else a = HB.Ask(unit, c) end
+            if a == nil then a = 0 end
+            t:SetAlpha(a)
         end
     end
     local pc = entry.hpPulseK and curves and curves[entry.hpPulseK]
     if pc and entry.hpPulse then
-        if preview then entry.hpPulse:SetAlpha(pc:Evaluate(HB.PREVIEW))
-        else entry.hpPulse:SetAlpha(UnitHealthPercent(unit, true, pc)) end
+        local a
+        if preview then a = pc:Evaluate(HB.PREVIEW) else a = HB.Ask(unit, pc) end
+        if a == nil then a = 0 end
+        entry.hpPulse:SetAlpha(a)
     end
 end
 
@@ -4638,7 +4675,7 @@ function HB.Text(entry, unit, preview)
     local curve = HB.TextCurve(entry)
     if curve then
         if preview then col = curve:Evaluate(HB.PREVIEW)
-        else col = UnitHealthPercent(unit, true, curve) end
+        else col = HB.Ask(unit, curve) end
     end
     for _, run in ipairs(HB.RUNS) do
         local fs = entry.shell.texts[run.key]
@@ -4935,6 +4972,17 @@ function HB.StyleOverlays(entry)
     HB.Layout(entry)
 end
 
+-- Opacity 1 past full health, 0 up to it.
+function HB.PastFull()
+    if not HB.pastFull then
+        HB.pastFull = NS.Caps.AlphaCurve()
+        HB.pastFull:AddPoint(1, 0)
+        HB.pastFull:AddPoint(1 + HB.EPS, 1)
+        HB.pastFull:AddPoint(1e6, 1)
+    end
+    return HB.pastFull
+end
+
 -- the amounts, straight into the overlays (every one of them secret)
 function HB.Predict(entry, unit, preview)
     local o = entry.hpOv
@@ -4961,8 +5009,12 @@ function HB.Predict(entry, unit, preview)
         all, mine = calc:GetIncomingHeals()
         absorb, clamped = calc:GetDamageAbsorbs()
         healAbsorb = calc:GetHealAbsorbs()
-    else
-        -- no calculator on this client: the raw amounts, clipped at the end
+    end
+    -- no calculator on this client, or its trimmed amounts are kept from bars:
+    -- the raw amounts, clipped at the end
+    local C = NS.Caps
+    if not calc or (C and not (C.OK(all, "Scalar") and C.OK(mine, "Scalar") and C.OK(absorb, "Scalar")
+        and C.OK(healAbsorb, "Scalar"))) then
         all = UnitGetIncomingHeals and UnitGetIncomingHeals(unit)
         mine = UnitGetIncomingHeals and UnitGetIncomingHeals(unit, "player")
         absorb = UnitGetTotalAbsorbs and UnitGetTotalAbsorbs(unit)
@@ -4995,10 +5047,12 @@ function HB.Predict(entry, unit, preview)
         o.over:SetValue(total)
     end
     if o.glowOn then
-        if clamped ~= nil and o.glow.SetAlphaFromBoolean then
+        if clamped ~= nil and o.glow.SetAlphaFromBoolean and (not C or C.OK(clamped, "Toggle")) then
             o.glow:SetAlphaFromBoolean(clamped, 1, 0)
         else
-            o.glow:SetAlpha(0)
+            -- health and shields together past full health say the same
+            local a = C and C.rule and calc and C.At(HB.PastFull(), calc:GetEffectiveHealthPercent())
+            o.glow:SetAlpha(a or 0)
         end
     end
 end

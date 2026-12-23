@@ -40,11 +40,10 @@ NS.DriverAuraRows = AR
 AR.OPT_IN = "DisableUntrustedLayoutScriptsTemplate"
 
 AR.KEY = "adPiece"
-AR.BASE = { player = "HELPFUL", target = "HARMFUL", pet = "HELPFUL",
+-- What a piece is born with on each unit the rows draw, those whose swaps they
+-- follow (raid tokens are too many pieces); each member's filter comes with it.
+AR.BASE = { player = "HELPFUL", target = "HARMFUL", focus = "HARMFUL", pet = "HELPFUL",
     party1 = "HARMFUL", party2 = "HARMFUL", party3 = "HARMFUL", party4 = "HARMFUL" }
--- The units a debuff type icon gets a piece on, one each: those the row's
--- swaps follow (focus has no swap here, raid tokens are too many pieces).
-AR.TYPE_UNITS = { player = true, target = true, pet = true, party1 = true, party2 = true, party3 = true, party4 = true }
 
 -- A pool's list for a unit, made on first use (party units join on demand).
 function AR.ListOf(pool, unit)
@@ -282,12 +281,13 @@ end
 function AR.SendSet(p, ids, fstr, exempt, n, order)
     local G, DA = NS.DriverAuraGroups, NS.DriverAura
     local parked = ids[0] ~= nil
-    -- the cap while the target's hostility gate is open (AR.Recap)
-    p.capOpen = ((not p.one and G.SLOT_CAP[p.unit]) or 1) * n
+    p.harmful = fstr:find("HARMFUL", 1, true) ~= nil
+    -- the cap while the unit's side gate is open (AR.Recap)
+    p.capOpen = ((not p.one and p.harmful and G.SLOT_CAP[p.unit]) or 1) * n
     local cap = 0
     if not parked then
         cap = p.capOpen
-        if p.unit == "target" and not exempt and G.TargetFiltersHonored() ~= true then cap = 0 end
+        if G.SLOT_CAP[p.unit] and not exempt and G.FiltersHonored(p.unit, p.harmful) ~= true then cap = 0 end
     end
     p.exempt = exempt
     local sig = DA.FilterSig(ids)
@@ -409,8 +409,7 @@ function AR.Shape(p, w, h, sx, sy, grow)
     if c.SetFlowLayoutMaximumLineSize then c:SetFlowLayoutMaximumLineSize(nil) end
 end
 
--- The loaded aura icons, and the unit whose row a member's aura is drawn on
--- in play (buffs on you or your pet, debuffs on your target); nil = panel only.
+-- The loaded aura icons.
 function AR.Members(g)
     local out = {}
     for _, rec in ipairs(Store.IconsOf(g)) do
@@ -419,12 +418,14 @@ function AR.Members(g)
     return out
 end
 
+-- The unit a member's aura is drawn on in play; nil where the game never
+-- matches it (a debuff's spell ID on a friend), or with no ID yet.
 function AR.UnitOf(rec)
     local G = NS.DriverAuraGroups
-    for _, unit in ipairs(G.ENGINE_ORDER) do
-        local ids = G.MemberMapFor(rec, unit)
-        if ids and ids[0] == nil then return unit end
-    end
+    local unit = NS.DriverAura.LaneOf(rec.driver)
+    if AR.BASE[unit] and G.MemberMapFor(rec, unit)[0] == nil then return unit end
+    -- "You, then your target" draws on the one its aura type names
+    if unit == "player" and G.MemberMapFor(rec, "target")[0] == nil then return "target" end
     return nil
 end
 
@@ -438,7 +439,7 @@ function AR.UnitsOf(rec)
     if DA.TypeOf(rec.driver) then
         local out = {}
         for _, l in ipairs(DA.UnitLanes(rec.driver)) do
-            if AR.TYPE_UNITS[l.unit] then out[#out + 1] = l.unit end
+            if AR.BASE[l.unit] then out[#out + 1] = l.unit end
         end
         return out
     end
@@ -926,14 +927,7 @@ function AR.Place(g, gf, editMode)
                 -- set before the piece's buttons style, so they leave these glows out
                 p.rowLanes = AR.Lanes(rt, cell.rec, unit, p, w, h, keepLane, key)
                 if AR.Send(p, cell.rec) then AR.pending = true end
-                if unit:find("^party%d") then
-                    AR.ArmRoster()
-                    -- who it reads now, so the next roster change re-reads it only if that moved
-                    if p.guid == nil then
-                        local guid = UnitGUID(unit)
-                        if not (issecretvalue and issecretvalue(guid)) then p.guid = guid or "" end
-                    end
-                end
+                AR.NoteParty(p)
                 if p.stage then AR.PaintLook(p, cell.rec, w, h) end
                 local line = vertical and cell.col or cell.row
                 rows[line] = rows[line] or {}
@@ -1050,7 +1044,7 @@ end
 
 -- An aura icon of the group, never saved: what a flow's buttons wear, its
 -- first member's look on top (src), one per flow.
-function AR.LookRec(g, key, unit, src)
+function AR.LookRec(g, key, unit, src, harmful)
     local t = AR.looks[g.id] or {}
     AR.looks[g.id] = t
     local r = t[key]
@@ -1060,7 +1054,7 @@ function AR.LookRec(g, key, unit, src)
     end
     r.groupId = g.id
     r.driver.unit = unit
-    r.driver.auraType = (unit == "target") and "debuff" or "buff"
+    r.driver.auraType = harmful and "debuff" or "buff"
     local o = {}
     local so = src and type(src.o) == "table" and src.o or {}
     for _, sec in ipairs(AR.LOOK_SECTIONS) do
@@ -1080,7 +1074,9 @@ end
 -- The group's flows, one per unit and Cast by (a flow has one filter string),
 -- in the order their first member sits in the editor (by rows, or by columns
 -- when packing Vertical): each with its members' spell IDs, how many members,
--- and whether every ID is spared the target's hostility gate.
+-- and whether every ID is spared the side gate. A filter holds spell IDs or
+-- debuff types, never both, so a unit's debuff type icons share one of their
+-- own: as many debuffs as it has icons, of any of their types.
 function AR.FlowList(g, grid, axis)
     local G = NS.DriverAuraGroups
     local cells, cols = {}, grid.cols
@@ -1092,14 +1088,13 @@ function AR.FlowList(g, grid, axis)
     table.sort(cells, function(a, b) return Rank(a) < Rank(b) end)
     local list, byKey = {}, {}
     for _, cell in ipairs(cells) do
-        -- a debuff type icon cannot share a flow's spell ID filter
-        local unit = not NS.DriverAura.TypeOf(cell.rec.driver) and AR.UnitOf(cell.rec) or nil
-        if unit then
+        local typed = NS.DriverAura.TypeOf(cell.rec.driver) ~= nil
+        for _, unit in ipairs(AR.UnitsOf(cell.rec)) do
             local ids, fstr, exempt = G.MemberMapFor(cell.rec, unit)
-            local key = unit .. "|" .. fstr
+            local key = unit .. "|" .. fstr .. (typed and "|type" or "")
             local f = byKey[key]
             if not f then
-                f = { key = key, unit = unit, fstr = fstr, ids = {}, n = 0, exempt = true, first = cell.rec }
+                f = { key = key, unit = unit, fstr = fstr, ids = {}, n = 0, exempt = true, first = cell.rec, one = typed }
                 byKey[key] = f
                 list[#list + 1] = f
             end
@@ -1189,11 +1184,13 @@ function AR.PlaceFlows(g, gf, rt, grid)
         if p then
             rt.flows[f.key] = p
             keep[f.key] = true
-            local look = AR.LookRec(g, f.key, f.unit, f.first)
+            local look = AR.LookRec(g, f.key, f.unit, f.first, f.fstr:find("HARMFUL", 1, true) ~= nil)
             p.rec, p.slotRecs[1], p.flow, p.rowLanes = look, look, f.key, nil
+            p.one = f.one
             p.cfg.iconW, p.cfg.iconH = grid.w, grid.h
             p.slotDims[1] = { w = grid.w, h = grid.h }
             if AR.SendSet(p, f.ids, f.fstr, f.exempt, f.n, "time") then AR.pending = true end
+            AR.NoteParty(p)
             AR.ShapeFlow(p, grid, axis)
             AR.PinFlow(p, prev, gf, grid, axis, align)
             prev = p
@@ -1333,18 +1330,28 @@ function AR.Release(g)
     AR.looks[gid] = nil
 end
 
--- Target swaps: re-cap the hostility gate on every target piece, copy and
--- flow, then rescan. An unknown (secret) answer keeps the caps the last plain
--- one set.
-function AR.Recap(rescan)
+-- Target and focus swaps: re-cap the side gate on the unit's every piece, copy
+-- and flow, then rescan. An unknown (secret) answer keeps the caps the last
+-- plain one set; false when one was. No unit: both.
+function AR.Recap(rescan, unit)
+    if not unit then
+        local target, focus = AR.Recap(rescan, "target"), AR.Recap(rescan, "focus")
+        return target and focus
+    end
     local G = NS.DriverAuraGroups
-    local honored = G.TargetFiltersHonored()
+    local asked, known, onHarm, onHelp = false, true, nil, nil
     for _, rt in pairs(AR.runtimes) do
         for _, set in ipairs({ rt.pieces, rt.copies, rt.lanes or {}, rt.flows or {} }) do
             for _, p in pairs(set) do
-                if p.unit == "target" and p.rec then
+                if p.unit == unit and p.rec then
+                    if not asked then
+                        asked, onHarm, onHelp = true, G.FiltersHonored(unit, true), G.FiltersHonored(unit, false)
+                    end
+                    local honored = onHelp
+                    if p.harmful then honored = onHarm end
+                    if honored == nil then known = false end
                     if honored ~= nil and p.sent.sig ~= NS.DriverAura.FilterSig(G.ParkMap()) then
-                        local cap = (p.exempt or honored) and (p.capOpen or G.SLOT_CAP.target) or 0
+                        local cap = (p.exempt or honored) and (p.capOpen or 1) or 0
                         if p.sent.cap ~= cap then
                             p.c:SetAuraGroupMaxFrameCount(AR.KEY, cap)
                             p.sent.cap = cap
@@ -1355,7 +1362,7 @@ function AR.Recap(rescan)
             end
         end
     end
-    return honored ~= nil
+    return known
 end
 
 function AR.OnPet(_, unit)
@@ -1372,12 +1379,15 @@ end
 -- A party token names someone new after a roster change, and a piece reads
 -- only on its own unit's aura events: a party piece whose token now names
 -- another character (a secret answer always counts) reads again, the rest
--- not, so a raid's roster bursts cost nothing.
+-- not, so a raid's roster bursts cost nothing. With no party piece left it
+-- stops listening.
 function AR.OnRoster()
+    local any = false
     for _, rt in pairs(AR.runtimes) do
-        for _, set in ipairs({ rt.pieces, rt.copies, rt.lanes or {} }) do
+        for _, set in ipairs({ rt.pieces, rt.copies, rt.lanes or {}, rt.flows or {} }) do
             for _, p in pairs(set) do
                 if p.rec and p.unit:find("^party%d") then
+                    any = true
                     local guid = UnitGUID(p.unit)
                     if issecretvalue and issecretvalue(guid) then guid = false else guid = guid or "" end
                     if guid == false or guid ~= p.guid then
@@ -1388,13 +1398,24 @@ function AR.OnRoster()
             end
         end
     end
+    if not any then
+        AR.rosterArmed = false
+        Events.Off("GROUP_ROSTER_UPDATE", "adar_roster")
+    end
 end
 
--- Listens from the first party piece on.
-function AR.ArmRoster()
-    if AR.rosterArmed then return end
-    AR.rosterArmed = true
-    Events.On("GROUP_ROSTER_UPDATE", "adar_roster", AR.OnRoster)
+-- A placed party piece: the roster is heard from the first one on, and who it
+-- reads now is noted, so the next change re-reads it only if that moved.
+function AR.NoteParty(p)
+    if not p.unit:find("^party%d") then return end
+    if not AR.rosterArmed then
+        AR.rosterArmed = true
+        Events.On("GROUP_ROSTER_UPDATE", "adar_roster", AR.OnRoster)
+    end
+    if p.guid == nil then
+        local guid = UnitGUID(p.unit)
+        if not (issecretvalue and issecretvalue(guid)) then p.guid = guid or "" end
+    end
 end
 
 -- Combat end and loading screens: pool pieces still holding a filter park, and
@@ -1407,8 +1428,8 @@ function AR.Settle()
             end
         end
     end
-    -- secrecy can lift a beat late: an unknown hostility answer gets two more
-    -- tries, then waits for a target change
+    -- secrecy can lift a beat late: an unknown side gets two more tries, then
+    -- waits for a target or focus change
     if not AR.Recap(false) then
         C_Timer.After(0.3, function()
             if not AR.Recap(false) then C_Timer.After(1, function() AR.Recap(false) end) end
@@ -1460,7 +1481,7 @@ function AR.PreBuild()
             elseif AR.On(g) and AR.TimeLeft(g) then
                 -- Time left: a flow per unit and Cast by, nothing per icon
                 for _, f in ipairs(AR.FlowList(g, AR.Grid(g, AR.PreMembers(g)), (AR.Pack(g)))) do
-                    need[f.unit] = need[f.unit] + 1
+                    need[f.unit] = (need[f.unit] or 0) + 1
                 end
             elseif AR.On(g) then
                 local grid = AR.Grid(g, AR.PreMembers(g))
@@ -1509,7 +1530,10 @@ Events.On("PLAYER_REGEN_ENABLED", "adar", AR.Settle)
 Events.On("PLAYER_REGEN_DISABLED", "adar_glow", function() AR.OnCombatEdge(true) end)
 Events.On("PLAYER_REGEN_ENABLED", "adar_glow", function() AR.OnCombatEdge(false) end)
 Events.On("PLAYER_ENTERING_WORLD", "adar", AR.Settle)
-Events.On("PLAYER_TARGET_CHANGED", "adar", function() AR.Recap(true) end)
+Events.On("PLAYER_TARGET_CHANGED", "adar", function() AR.Recap(true, "target") end)
+if not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid("PLAYER_FOCUS_CHANGED") then
+    Events.On("PLAYER_FOCUS_CHANGED", "adar", function() AR.Recap(true, "focus") end)
+end
 Events.On("UNIT_PET", "adar", AR.OnPet, { "player" })
 Events.OnMessage("AD_DIRTY", "adar", function() Events.Coalesce("adar_sweep", AR.Sweep) end)
 -- after every visibility pass: the pieces follow their group frame's alpha

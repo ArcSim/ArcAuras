@@ -272,7 +272,7 @@ function CR.HiddenAlpha(e, rr)
     local p = rr and rr.share
     if not (p and C_CurveUtil and C_CurveUtil.CreateCurve and K.CurveValue) then return nil end
     if not (rr.aCurve and rr.aCurveP == p) then
-        local curve = C_CurveUtil.CreateCurve()
+        local curve = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve()
         Steps(rr.when, p, function(x, a) curve:AddPoint(x, a) end)
         rr.aCurve, rr.aCurveP = curve, p
     end
@@ -546,7 +546,7 @@ local function EndPlan(e)
     local xs = { 0, 1 }
     Edges(xs, H.f, nf)
     table.sort(xs)
-    for k = 1, P.n do P.curves[k] = C_CurveUtil.CreateCurve() end
+    for k = 1, P.n do P.curves[k] = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve() end
     local last
     for _, x in ipairs(xs) do
         if x >= 0 and x <= 1 and (last == nil or x > last) then

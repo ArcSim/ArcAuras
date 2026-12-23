@@ -18,12 +18,68 @@ SH.EVENTS = { "OnShow", "OnHide", "OnCooldownDone" }
 
 local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
+-- Your own cast of a spell whose cooldown is about as short as the GCD (high haste): until that
+-- cast's GCD ends the game may call the cooldown the GCD, its flag and its GCD-free time alike.
+-- The cast's own read had the real one, so what was fed then stays, while the spell cannot be
+-- pressed anyway. A reset looks the same in there, so this holds only for a spell whose cooldown
+-- was seen coming back that way before.
+SH.RIDE_SECS = 1.5 -- the longest GCD
+local rides, filed, riding, lastCast, lastCastAt = {}, {}, nil, nil, nil
+
+-- True while a feed of sid leaves what it fed before.
+function SH.Rides(sid)
+    local r = sid and rides[sid]
+    if not r or r.done then return false end
+    -- a wand's lock is on every spell and never called the GCD: it says nothing here
+    local DC = NS.DriverCooldown
+    if DC and DC.WandLocked and DC.WandLocked() then return false end
+    local own = riding == r and GetTime() - r.at < SH.RIDE_SECS
+    if not own and not r.claimed then
+        r.done = true
+        return false
+    end
+    local cd = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid) -- raw-id: the ID its feeder resolved and fed
+    local on, en, gcd = cd and cd.isActive, cd and cd.isEnabled, cd and cd.isOnGCD
+    if Secret(on) or Secret(gcd) or on ~= true or (not Secret(en) and en == false) then return false end
+    if gcd ~= true then
+        if r.claimed then filed[sid], r.done = true, not own else r.seen = true end
+        return false
+    end
+    if not (own and r.seen) then return false end
+    r.claimed = true
+    return filed[sid] == true
+end
+
+-- The handlers of your casts call this before they feed; a cast's first call counts.
+function SH.NoteCast(id)
+    if Secret(id) or type(id) ~= "number" or not GetSpellBaseCooldown then return end
+    local now = GetTime()
+    if lastCast == id and lastCastAt == now then return end
+    lastCast, lastCastAt = id, now
+    local _, gcd = GetSpellBaseCooldown(id) -- raw-id: the cast the game reports
+    if Secret(gcd) or type(gcd) ~= "number" or gcd <= 0 then return end -- a triggered cast starts no GCD
+    riding = nil
+    local ch = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(id) -- raw-id: the cast the game reports
+    local mx = ch and ch.maxCharges
+    if Secret(mx) or (type(mx) == "number" and mx > 1) then
+        rides[id] = nil
+        return
+    end
+    local r = rides[id] or {}
+    rides[id], riding = r, r
+    r.at, r.seen, r.claimed, r.done = now, false, false, false
+end
+
 function SH.Scriptless() return NS.IsForever ~= true end
 
 -- kind: "main" (its own cooldown, the GCD left out unless force), "charge",
 -- "gcd" (the GCD spell itself: its cooldown IS the GCD), or "totem" (sid = the
 -- slot; GetTotemDuration answers nil for an empty slot, so fed = lit)
 function SH.Feed(sh, dur, sid, kind, force)
+    if force ~= true and (kind or "main") == "main" and SH.Rides(sid) and sh._adFed and sh._adSid == sid then
+        SH.Check(sh)
+        return
+    end
     sh._adUsed = true
     sh._adSid, sh._adKind, sh._adForce = sid, kind or "main", force == true or nil
     if force == true then sh._adForceAt = GetTime() end
@@ -67,7 +123,7 @@ function SH.Shown(sh)
     -- out every GCD pressed meanwhile
     if sh._adForce and GetTime() - (sh._adForceAt or 0) < SH.FORCE_SECS then return true end
     -- timeUntilEndOfStartRecovery is set through a real cooldown too: it never decides
-    return Secret(gcd) or gcd ~= true
+    return Secret(gcd) or gcd ~= true or SH.Rides(sid)
 end
 
 -- map = { OnShow = fn, OnHide = fn, OnCooldownDone = fn } or nil to drop them

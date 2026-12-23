@@ -1378,6 +1378,11 @@ function TP.FeedCooldown(e)
     local wandLock = DC ~= nil and DC.WandLocked ~= nil and DC.WandLocked() and not DC.IsWandShot(sid)
     -- a running cooldown keeps its timing through the wand's lock
     if wandLock and NS.Shadows.Shown(e.tpCD) then return end
+    -- so does one the game calls the GCD of its own cast
+    if NS.Shadows.Rides(sid) and not wandLock and NS.Shadows.Shown(e.tpCD) then
+        TP.RetryAfterGCD(e)
+        return
+    end
     local main = (not wandLock) and C_Spell.GetSpellCooldownDuration(sid, true) or nil
     NS.Shadows.Feed(e.tpCD, main, sid, "main")
     local ch = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
@@ -1745,6 +1750,7 @@ TP.HANDLERS = {
     -- GCD: the pictures on that spell re-read now
     UNIT_SPELLCAST_SUCCEEDED = function(_, unit, _, spellID)
         if unit ~= "player" or IsSecret(spellID) then return end
+        NS.Shadows.NoteCast(spellID)
         K.ForEach("texture", function(e)
             if IsCd(e) and NS.Store.SpellMatch(e.rec.driver.spellID, spellID, TP.EffSpell(e.rec)) then TP.Refresh(e) end
         end)

@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 45
+AT.VERSION = 48
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -64,6 +64,7 @@ AT.LAY = {
     gap  = 18,           -- between section blocks; any less and a titled
                          -- block doesn't read as separate from the one above
     fieldW = 180,
+    colKeep = 110,       -- a label column keeps this much before a control gives up width
     sliderW = 110,       -- the slider; with the [-][value][+] stepper
                          -- the cluster is ~190px, like ArcSkin's range rows
     -- AT.Card: a card is cardMin to cardMax wide (a wide pane leaves the rest
@@ -719,6 +720,17 @@ local function FitButton(b, minW)
     end
 end
 
+-- The width a button's words and its own floor ask for now (FitButton's rule),
+-- and the least its words need.
+local function ButtonNeed(b)
+    local cur = b:GetWidth() or 0
+    if b._atW ~= nil and cur ~= b._atW then b._atMinW = cur end
+    local tw = TextW(b.fs)
+    local full = b._atMinW or cur
+    if tw > 0 and math.ceil(tw) + BTN_FIT > full then full = math.ceil(tw) + BTN_PAD end
+    return full, (tw > 0) and math.min(full, math.ceil(tw) + BTN_PAD) or full
+end
+
 -- Raised button: navy fill and a steel border, cyan only on hover.
 -- b:SetLabel(text, minW) changes the words and fits the button to them.
 function AT.MakeSmallButton(parent, label, w)
@@ -1008,7 +1020,9 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         local want = math.ceil(widest) + 30
         if want < 80 then want = 80 end
         if want > 300 then want = 300 end
-        b:SetWidth(want)
+        -- a narrow column may hold it shorter (_capW, the layout's)
+        b._fullW = want
+        b:SetWidth(math.min(want, b._capW or want))
     end
 
     -- Re-reads the value and re-sizes to the current items: a list that
@@ -1033,7 +1047,7 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         local vis = math.min(#items, 12)
         local list = CreateFrame("Frame", nil, owner, "BackdropTemplate")
         list:SetFrameLevel(owner:GetFrameLevel() + 30)
-        list:SetWidth(b:GetWidth()); list:SetHeight(vis * 20 + 2)
+        list:SetWidth(math.max(b:GetWidth() or 0, b._fullW or 0)); list:SetHeight(vis * 20 + 2)
         Skin(list, COL.panel, COL.focus)
         list:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -1)
         list._owner = b
@@ -1499,8 +1513,40 @@ function AT.AddRow(pg, h, visibleFn)
     -- pass (a tab strip) can ask for the next-frame re-pass.
     row._pg = pg
     row._ctrlX = (sec and sec.ctrlX) or LAY.ctrl
+    row._sec = sec
     if sec then sec.rows[#sec.rows + 1] = row else pg._rows[#pg._rows + 1] = row end
     return row
+end
+
+-- A button (or any piece) after a row's control: placed there, and counted when
+-- the section's column is measured, so a narrow column never cuts it off.
+function AT.RowTrail(row, b, gap)
+    local list = row._colTrails or {}
+    local prev = list[#list]
+    gap = gap or 6
+    b:SetPoint("LEFT", prev and prev.b or row._colCtrl, "RIGHT", gap, 0)
+    list[#list + 1] = { b = b, gap = gap }
+    row._colTrails = list
+end
+-- what trails a row's control: the width its builder names, and its buttons
+local function TrailW(r)
+    local w = r._colTrail or 0
+    for _, t in ipairs(r._colTrails or {}) do
+        if t.b:IsShown() then w = w + t.gap + (t.b:GetWidth() or 0) end
+    end
+    return w
+end
+
+-- The width a row has for its own layout: its section's, not the page's, so a
+-- row in one of two columns fits its column. nil until a width is known.
+function AT.RowRoom(row)
+    local w = row._sec and row._sec._boxW
+    if not w then
+        w = row._pg and row._pg:GetWidth() or 0
+        if w < 60 then return nil end
+        w = w - 12
+    end
+    return w - 12
 end
 
 function AT.RowLabel(row, text)
@@ -2023,6 +2069,18 @@ end
 -- caller knows it (a card), else measured. synced: the rows' _sync already ran
 -- this pass. Returns the rows' full height.
 local function LayRows(pg, sec, side, bw, synced)
+    -- An anchored frame has no width until the client lays it out, so on the
+    -- first pass the box measures 0. Derive it from the page (sized by the
+    -- window) with the section insets.
+    bw = bw or sec.box:GetWidth() or 0
+    if bw <= 60 then
+        local pw = (pg:GetWidth() or 0) - (pg._leadX or 0)
+        if pw > 60 then bw = (side and (pw / 2) or pw) - 12 end
+    end
+    -- a page that narrows this box once its rows are laid says by how much
+    if pg._boxTrim and bw > 60 then bw = bw - (pg._boxTrim(sec) or 0) end
+    -- what a row's own sync may fit itself to (AT.RowRoom)
+    sec._boxW = (bw > 60) and bw or nil
     -- Sync before measuring: a label that arrives in _sync would otherwise be
     -- measured empty and squeeze the column.
     if not synced then
@@ -2043,26 +2101,34 @@ local function LayRows(pg, sec, side, bw, synced)
         end
     end
     if col then
-        -- An anchored frame has no width until the client lays it out, so on
-        -- the first pass the box measures 0. Derive it from the page (sized by
-        -- the window) with the section insets.
-        bw = bw or sec.box:GetWidth() or 0
-        if bw <= 60 then
-            local pw = (pg:GetWidth() or 0) - (pg._leadX or 0)
-            if pw > 60 then
-                bw = (side and (pw / 2) or pw) - 12
-            end
-        end
         -- Still unknown: ask for one more pass on the next frame.
         if bw <= 60 then pg._sizeUnresolved = true end
         local capped = false
         if bw > 60 then
-            -- Cap the column so the widest control fits: the box clips its
-            -- children, so an overhanging one is cut off.
+            -- Cap the column so the widest control fits, with what trails it
+            -- (_colTrail: a slider's stepper): the box clips its children, so
+            -- an overhanging one is cut off. A control that can give up width
+            -- (_colMin) does so before the labels lose the room to read.
             local widest = 34
+            local keep = math.min(col, LAY.colKeep)
             for _, r in ipairs(sec.rows) do
                 if r._colCtrl and ((not r._visibleFn) or r._visibleFn()) then
-                    local cw = r._colCtrl:GetWidth() or 0
+                    local trail = TrailW(r)
+                    if r._colMin then
+                        -- a width its own code set since the last pass is its full one
+                        local cur = r._colCtrl:GetWidth() or 0
+                        local full = r._colCtrl._fullW
+                            or (r._colSet ~= nil and cur ~= r._colSet and cur) or r._colFull or cur
+                        r._colFull = full
+                        local room = math.floor(bw - 12 - trail - keep)
+                        local want = math.max(math.min(r._colMin, full), math.min(full, room))
+                        r._colCtrl._capW = (want < full) and want or nil
+                        if cur ~= want then r._colCtrl:SetWidth(want) end
+                        r._colSet = want
+                        -- a control of several pieces lays them out in it
+                        if r._colLay then r._colLay(want) end
+                    end
+                    local cw = (r._colCtrl:GetWidth() or 0) + trail
                     if cw > widest then widest = cw end
                 end
             end
@@ -2124,7 +2190,7 @@ function AT.CardNeed(sec)
                 if w > lab then lab = w end
             end
             if r._colCtrl then
-                local w = (r._colCtrl:GetWidth() or 0) + (r._colTrail or 0)
+                local w = math.max(r._colFull or 0, r._colCtrl:GetWidth() or 0) + TrailW(r)
                 if w > ctrl then ctrl = w end
             end
         end
@@ -2580,6 +2646,7 @@ function AT.RowInput(pg, label, get, set, visibleFn, desc, hint, live)
     box:SetScript("OnEditFocusGained", function() box:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1) end)
     box:SetScript("OnEditFocusLost", function() commit(); box:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end)
     row._colLabel, row._colCtrl = lbl, box
+    row._colMin = 90
     row._sync = function()
         if not box:HasFocus() then AT.BoxText(box, get() or "") end
         syncHint()
@@ -2593,6 +2660,7 @@ function AT.RowDropdown(pg, owner, label, get, set, itemsFn, visibleFn, onSelect
     local dd = AT.MakeDropdown(owner, row, nil, itemsFn, get, set, onSelect)
     dd:SetPoint("LEFT", row._ctrlX, 0)
     row._colLabel, row._colCtrl = lbl, dd
+    row._colMin = 90
     row._sync = dd.Refresh
     return row
 end
@@ -2658,11 +2726,82 @@ function AT.SliderFill(s)
     return fill
 end
 
+-- A - or + button that keeps stepping while it is held. The press takes one
+-- step; after HOLD_WAIT seconds the steps repeat, HOLD_FROM a second, and the
+-- rate doubles every HOLD_DOUBLE seconds up to top. With the mouse off the
+-- button the run waits and starts slow again when it comes back.
+-- step(n) takes n steps at once. o (all optional): top = steps a second at
+-- most (a number, or a function read as the run starts), every = the least
+-- seconds between two calls, begin() before the first step, done(gone) after
+-- the last (gone: the button was hidden, so leave the page alone).
+AT.HOLD_WAIT, AT.HOLD_FROM, AT.HOLD_DOUBLE = 0.4, 10, 0.5
+AT.HOLD_TOP, AT.HOLD_EVERY = 20, 0.1
+
+-- The top rate for a range of this many steps: about three seconds end to end.
+function AT.HoldTop(steps)
+    return math.max(8, math.min(300, (tonumber(steps) or 0) / 3))
+end
+
+function AT.HoldRepeat(b, step, o)
+    o = o or {}
+    local every = o.every or AT.HOLD_EVERY
+    local pressed, held, t, owed, since, top = false, false, 0, 0, 0, nil
+    local pump = CreateFrame("Frame", nil, b)
+    pump:Hide()
+    local function stop(gone)
+        if not held then return end
+        held = false
+        pump:Hide()
+        if o.done then o.done(gone) end
+    end
+    pump:SetScript("OnUpdate", function(_, dt)
+        -- a release the button never heard of, or a button switched off
+        if not IsMouseButtonDown("LeftButton") or not b:IsEnabled() then return stop() end
+        if not b:IsMouseOver(4, -4, -4, 4) then
+            t, owed = AT.HOLD_WAIT, 0
+            return
+        end
+        -- one slow frame is not a leap
+        dt = math.min(dt, 0.1)
+        local was = t
+        t, since = t + dt, since + dt
+        if t < AT.HOLD_WAIT then return end
+        if was < AT.HOLD_WAIT then owed = 1 end
+        top = top or (type(o.top) == "function" and o.top()) or tonumber(o.top) or AT.HOLD_TOP
+        owed = owed + dt * math.min(top, AT.HOLD_FROM * 2 ^ ((t - AT.HOLD_WAIT) / AT.HOLD_DOUBLE))
+        if owed < 1 or since < every then return end
+        local n = math.floor(owed)
+        owed, since = owed - n, 0
+        step(n)
+    end)
+    b:HookScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" or not b:IsEnabled() then return end
+        stop()
+        pressed, held = true, true
+        t, owed, since, top = 0, 0, 0, nil
+        if o.begin then o.begin() end
+        step(1)
+        if held then pump:Show() end
+    end)
+    b:HookScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" then stop() end
+    end)
+    b:HookScript("OnHide", function() stop(true) end)
+    -- the press has stepped already; a click without one steps here
+    b:SetScript("OnClick", function()
+        if pressed then pressed = false return end
+        if o.begin then o.begin() end
+        step(1)
+        if o.done then o.done() end
+    end)
+end
+
 -- A slider's writes while it is dragged. The thumb, its fill and the value box
 -- follow the mouse every frame; `set` runs at most every SLIDER_DRAG_EVERY
 -- seconds and once more on release, so a costly setter (a glow rebuilt, a page
 -- laid out) never holds the thumb back. Returns write(v), for OnValueChanged,
--- and held(), true mid-drag: a refresh then leaves the thumb where the mouse has it.
+-- held(), true mid-drag: a refresh then leaves the thumb where the mouse has it,
+-- and grab(on), which starts and ends a drag by hand (a held stepper).
 AT.SLIDER_DRAG_EVERY = 0.1
 function AT.SliderDrag(s, set)
     local dragging, pending, last = false, nil, 0
@@ -2699,7 +2838,10 @@ function AT.SliderDrag(s, set)
         pending = v
         pump:Show()
     end
-    return write, function() return dragging end
+    local function grab(on)
+        if on then dragging = true else stop() end
+    end
+    return write, function() return dragging end, grab
 end
 
 -- THE slider, the one build every slider uses: a filled track, then the
@@ -2708,6 +2850,8 @@ end
 -- anchoring the slider takes them along. o = { lo, hi (numbers, or functions
 -- re-read on every refresh), step, get, set, fmt(v) -> text, parse(text) -> v }.
 -- Returns the slider and its refresh; s.minus, s.box and s.plus are its parts.
+-- s.onStepped(), when set, runs after a - or + is let go and its last write: a
+-- setter that waits for the mouse button (a window's own scale) lands there.
 AT.SLIDER_TRAIL = 78   -- what follows the track: 8 + 14 + 2 + 38 + 2 + 14
 function AT.MakeSlider(parent, w, o)
     local step, get, set = o.step or 1, o.get, o.set
@@ -2733,7 +2877,7 @@ function AT.MakeSlider(parent, w, o)
         if step >= 1 then v = math.floor(v + 0.5) end
         return v
     end
-    local write, held   -- AT.SliderDrag's, set once the slider is made
+    local write, held, grab   -- AT.SliderDrag's, set once the slider is made
     local function refresh()
         -- a drag in hand keeps its thumb and its box: the setter lags it
         if held and held() then return end
@@ -2752,7 +2896,41 @@ function AT.MakeSlider(parent, w, o)
         local g = b:CreateFontString(nil, "OVERLAY")
         g:SetFont(AT.FONT, 11, ""); g:SetPoint("CENTER")
         g:SetTextColor(COL.lead[1], COL.lead[2], COL.lead[3]); g:SetText(glyph)
-        b:SetScript("OnClick", function() AT.CloseDropdown(); setVal((tonumber(get()) or (bounds())) + delta) end)
+        -- A held run moves the thumb and the box each frame and writes at the
+        -- pace of a drag. It counts whole steps from where it started, so a
+        -- fine step never drifts.
+        local base, total, at
+        AT.HoldRepeat(b, function(n)
+            total = total + n
+            local lo, hi = bounds()
+            local v = clamp(base + total * delta)
+            if v <= lo or v >= hi then base, total = v, 0 end
+            if v == at then return end
+            at = v
+            settingUp = true
+            s:SetValue(v)
+            settingUp = false
+            AT.BoxText(box, fmt(v))
+            write(v)
+        end, {
+            every = 0,
+            top = function()
+                local lo, hi = bounds()
+                return AT.HoldTop((hi - lo) / step)
+            end,
+            begin = function()
+                AT.CloseDropdown()
+                -- a number being typed counts first
+                if box:HasFocus() then box:ClearFocus() end
+                base, total, at = tonumber(get()) or (bounds()), 0, nil
+                grab(true)
+            end,
+            done = function(gone)
+                grab(false)
+                if not gone then refresh() end
+                if s.onStepped then s.onStepped() end
+            end,
+        })
         b:SetScript("OnEnter", function() b:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1) end)
         b:SetScript("OnLeave", function() b:SetBackdropBorderColor(COL.line[1], COL.line[2], COL.line[3], 1) end)
         return b
@@ -2781,7 +2959,7 @@ function AT.MakeSlider(parent, w, o)
     th:SetSize(8, 10); th:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
     AT.SliderFill(s)
     s:SetMinMaxValues(bounds()); s:SetValueStep(step); s:SetObeyStepOnDrag(true)
-    write, held = AT.SliderDrag(s, set)
+    write, held, grab = AT.SliderDrag(s, set)
     s:SetScript("OnValueChanged", function(_, v)
         if settingUp then return end
         if step >= 1 then
@@ -2835,6 +3013,7 @@ function AT.RowSlider(pg, label, get, set, minV, maxV, step, isPct, visibleFn)
     row._colLabel, row._colCtrl = lbl, s
     -- the stepper cluster after the slider: a card's width counts it
     row._colTrail = AT.SLIDER_TRAIL
+    row._colMin = 50
     row._sync = refresh
     return row
 end
@@ -2878,6 +3057,16 @@ function AT.RowActions(pg, list, align, visibleFn)
         for _, m in ipairs(made) do
             if (not m.vis) or m.vis() then shown[#shown + 1] = m.btn else m.btn:Hide() end
         end
+        -- a narrow column: the buttons give up their spare width, not their words
+        local room, need = AT.RowRoom(row), 24 + 8 * (#shown - 1)
+        for _, b in ipairs(shown) do need = need + (ButtonNeed(b)) end
+        local tight = room ~= nil and need > room + 12
+        for _, b in ipairs(shown) do
+            local full, least = ButtonNeed(b)
+            local w = tight and least or full
+            if b:GetWidth() ~= w then b:SetWidth(w) end
+            b._atW = w   -- the layout's width, not a new floor
+        end
         local prev
         for _, b in ipairs(shown) do
             b:ClearAllPoints()
@@ -2920,10 +3109,10 @@ function AT.RowDesc(pg, text, h, visibleFn)
     -- comes from the page: the row itself is unsized on the first pass.
     row._minH = h or LAY.descH
     row._sync = function()
-        local w = pg:GetWidth() or 0
+        local w = AT.RowRoom(row)
         -- No width yet: flag the page so LayoutPage runs again once it exists.
-        if w < 60 then pg._sizeUnresolved = true return end
-        fs:SetWidth(w - 36)
+        if not w then pg._sizeUnresolved = true return end
+        fs:SetWidth(w - 12)
         local want = math.max(row._minH, math.floor((fs:GetStringHeight() or 12) + 8))
         if row._h ~= want then row._h = want row:SetHeight(want) end
     end

@@ -15,9 +15,9 @@ NS.DriverAuraGroups = Groups
 -- retail 12.1.5) has the engine under a lower build number.
 local IS_121 = ((select(4, GetBuildInfo()) or 0) >= 120100)
     or (C_Secrets and C_Secrets.ShouldAurasBeSecret ~= nil)
-local SLOT_CAP = { player = 1, target = 2, pet = 1 }  -- two casters can apply one debuff
--- the units a Dynamic aura group draws in play, in this order
-local ENGINE_ORDER = { "player", "target", "pet" }
+-- the units whose side can turn, and how many of one debuff they show: two
+-- casters can apply it
+local SLOT_CAP = { target = 2, focus = 2 }
 
 local function AurasSecretNow()
     if not (C_Secrets and C_Secrets.ShouldAurasBeSecret) then return false end
@@ -40,14 +40,23 @@ Groups.IsDynamic = IsDynamic
 
 local function ParkMap() return { [0] = true } end
 
--- Hostility gate: true when the engine honors identity filters on the
--- target's harmful auras (it cannot be assisted), false if not, nil if
--- unknown: UnitCanAssist can be secret on Forever, and `not` on a secret
--- boolean throws. Callers keep the current caps on unknown.
-local function TargetFiltersHonored()
-    local assist = UnitCanAssist("player", "target", true, true)
+-- Side gate: true when the game matches spell IDs on the target or focus (a
+-- debuff's on a unit you cannot assist, a buff's on yours or one you can),
+-- false if not, nil if unknown: UnitCanAssist can be secret on Forever, and
+-- `not` on a secret boolean throws. Callers keep the current caps on unknown.
+local function FiltersHonored(unit, harmful)
+    local unsure = false
+    if not harmful and UnitIsPlayerControlledOrGroupMember then
+        local own = UnitIsPlayerControlledOrGroupMember(unit)
+        unsure = issecretvalue ~= nil and issecretvalue(own)
+        if not unsure and own then return true end
+    end
+    local assist = UnitCanAssist("player", unit, true, true)
     if issecretvalue and issecretvalue(assist) then return nil end
-    return assist ~= true
+    if harmful then return assist ~= true end
+    if assist == true then return true end
+    if unsure then return nil end
+    return false
 end
 
 local function AllNeverSecret(ids)
@@ -63,13 +72,14 @@ local function AllNeverSecret(ids)
 end
 
 -- One member's include map for one unit, parked when its lane is not that
--- unit's. A lane no unit carries (focus, party, target buffs, your debuffs)
--- shows only in the panel. Lane, ids and Cast by string come from DriverAura.
+-- unit's, or when the game never matches it there: a debuff's spell ID on you,
+-- your pet or your party, unless it is never secret. Then its Cast by string
+-- and whether every ID is spared the side gate. All from DriverAura.
 local function MemberMapFor(rec, unit)
     local DA = NS.DriverAura
     local d = rec.driver or {}
     -- a debuff type on every unit it lists: the type filter works on any
-    -- unit and side, so no hostility gate holds it back
+    -- unit and side, so no side gate holds it back
     if DA.TypeOf and DA.TypeOf(d) then
         for _, l in ipairs(DA.UnitLanes(d)) do
             if l.unit == unit then return DA.IncludeMap(d), DA.FilterForLane(d, { harmful = true }), true end
@@ -81,18 +91,18 @@ local function MemberMapFor(rec, unit)
     -- member one lane, the one its aura type names: a debuff on your target
     -- (an imported Flame Shock), a buff on you
     if DA.TwoUnits and DA.TwoUnits(d) then lane = harmful and "target" or "player" end
-    if lane ~= unit or harmful ~= (unit == "target") then return ParkMap() end
+    if lane ~= unit then return ParkMap() end
     local ids = DA.IncludeMap(d)
     if ids[0] then return ParkMap() end
-    local fstr = DA.FilterForLane(d, { harmful = harmful })
-    local exempt = (unit == "target") and AllNeverSecret(ids) or false
-    return ids, fstr, exempt
+    local sided = SLOT_CAP[unit] ~= nil
+    local exempt = (sided or harmful) and AllNeverSecret(ids)
+    if harmful and not sided and not exempt then return ParkMap() end
+    return ids, DA.FilterForLane(d, { harmful = harmful }), exempt
 end
 
 Groups.SLOT_CAP = SLOT_CAP
-Groups.ENGINE_ORDER = ENGINE_ORDER
 Groups.ParkMap = ParkMap
-Groups.TargetFiltersHonored = TargetFiltersHonored
+Groups.FiltersHonored = FiltersHonored
 Groups.MemberMapFor = MemberMapFor
 
 -- Button styling

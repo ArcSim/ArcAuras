@@ -306,6 +306,7 @@ function BGO.SpellSuggest(pg, visibleFn, getText, pick)
     row._sync = function()
         syncing = true
         Refresh(false)
+        Options.SuggestRefit(row)
         syncing = false
     end
     -- test handles: the status line and the buttons

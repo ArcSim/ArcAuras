@@ -58,7 +58,7 @@ end
 function DW.Curve(pct)
     local c = DW.curves[pct]
     if c == nil and C_CurveUtil and C_CurveUtil.CreateCurve then
-        c = C_CurveUtil.CreateCurve()
+        c = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve()
         local p = pct / 100
         c:AddPoint(0, 1)
         c:AddPoint(p, 1)
@@ -125,7 +125,10 @@ function DW.PaintGate(f, rec, preview)
         g:SetAlpha(isDead and 0 or 1)
     end
     local c = DW.Curve(DW.R(rec, "warnPetHealth") or 50)
-    local v = c and UnitHealthPercent and UnitHealthPercent("pet", true, c)
+    local v
+    if c and UnitHealthPercent then
+        if NS.Caps then v = NS.Caps.Health("pet", c) else v = UnitHealthPercent("pet", true, c) end
+    end
     if v ~= nil then g.hp:SetAlpha(v) else g.hp:SetAlpha(0) end
 end
 

@@ -1168,6 +1168,18 @@ local function CompactSlider(parent, w, lo, hi, step, pct, fmtStr, get, set)
     return s, s.box, refresh
 end
 
+-- A control that stands past its panel's edge by over gives up that much width,
+-- down to min. Its width then.
+ET.SLIDER_MIN = 40
+function ET.ShrinkBy(ctrl, over, min)
+    local w = ctrl:GetWidth() or 0
+    if over > 0 then
+        w = math.max(math.min(min, w), w - math.ceil(over))
+        ctrl:SetWidth(w)
+    end
+    return w
+end
+
 -- The state table's opacity cell: the compact slider over 0..1, as percents.
 local function OpacityCell(cell, get, set)
     return CompactSlider(cell, SLIDER_W, 0, 1, 0.01, true, nil, get, set)
@@ -1412,8 +1424,14 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
         local dd = AT.MakeDropdown(owner, ed, fixed and ET.SOUND_W or nil, items, get, set, function() relay() end)
         P.ctrl = dd
         P.sync = function()
-            if fixed then dd:SetWidth(ET.SOUND_W) end
+            if fixed then dd:SetWidth(ET.SOUND_W) else dd._capW = nil end
             dd.Refresh()
+        end
+        if not fixed then
+            P.fit = function(room)
+                dd._capW = ET.ShrinkBy(dd, P.width() - room, 80)
+                return P.width()
+            end
         end
         if t == "sound" then
             local play = AT.MakeSmallButton(ed, "Play", 44)
@@ -1502,7 +1520,12 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
             function() return Get() or fdef.d or 0 end, function(v) Put(v) SyncReset() end)
         -- the stepper and box ride the slider: one control, AT.SLIDER_TRAIL wider
         P.ctrl, P.trail, P.after = s, AT.SLIDER_TRAIL, s.plus
-        P.sync = function() refresh() SyncReset() end
+        P.sync = function() s:SetWidth(80) refresh() SyncReset() end
+        P.fit = function(room)
+            ET.ShrinkBy(s, P.width() - room, ET.SLIDER_MIN)
+            refresh()
+            return P.width()
+        end
         if fdef.resetTo ~= nil then
             rb = AT.MakeQuietButton(ed, "Default", ET.RESET_W)
             rb:SetScript("OnClick", function()
@@ -2664,8 +2687,17 @@ function ET.LookLine(ed, st, ctx, owner, relay, T)
         local def = Def(a[1], a[2])
         local s, _, refresh = OpacityCell(ed, function() return Get(a[1], a[2]) or (def and def.d) or 1 end,
             function(v) Put(a[1], a[2], v) end)
-        local P = Pair(a[1], a[2], "Opacity", s, refresh)
+        local P = Pair(a[1], a[2], "Opacity", s, function()
+            s:SetWidth(SLIDER_W)
+            refresh()
+        end)
         P.trail, P.after = AT.SLIDER_TRAIL, s.plus
+        -- a panel too narrow for the clock beside it: the slider is shorter
+        P.fit = function(room)
+            ET.ShrinkBy(s, P.width() - room, ET.SLIDER_MIN)
+            refresh()
+            return P.width()
+        end
         local body = (def and def.desc) or function()
             return Tr("How visible the icon is %s."):format(Tr(stateWord)) .. " " .. Tr(st.alphaTip or "0 hides it.")
         end
@@ -3229,7 +3261,7 @@ local function LookMove(r, idx, dir)
         OL.Move(r, idx, dir)
     end
 end
-ET.LookMove, ET.LookRemove = LookMove, LookRemove
+ET.LookMove, ET.LookRemove, ET.LookSet = LookMove, LookRemove, LookSet
 -- a new look starts as each icon's own look of the state
 local function LookAdd(r, st, condKey)
     local OL = NS.OwnLooks
@@ -3277,6 +3309,7 @@ local function LookCols(r, st)
                 end
                 if lit or not offOnly then
                     has.glow = f.keys
+                    has.glowOff = offOnly or nil
                     has.any = true
                 end
             end
@@ -3919,7 +3952,8 @@ function ET.OwnLookLines(ed, which, relay, place)
         if not e then return false end
         local has = LookCols(r, st)
         if c == "tintOn" then return has.tint == true and st.tint.on ~= nil end
-        if c == "glow" then return has.glow ~= nil end
+        -- a glow the look can light has a tab of its own
+        if c == "glow" then return has.glow ~= nil and has.glowOff == true end
         return has[c] == true
     end
     local function Name(text)

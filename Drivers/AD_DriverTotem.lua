@@ -27,6 +27,8 @@ DT.PAIR_WINDOW = 0.25
 -- guardian's slot names the guardian, not the spell).
 DT.PLAIN_MAX = 5
 DT.WAIT_MAX = 5
+-- A summon's cast lands in its slot's own frame, a slow one at most.
+DT.SAME_MOMENT = 0.1
 -- A slot's plain start within this many seconds of when its update came is
 -- the same totem: every new one lighting the slot moves litAt again.
 DT.SAME_LIT = 1
@@ -92,6 +94,13 @@ function DT.Known()
     local u = Store.UI()
     u.totemNames = u.totemNames or {}
     return u.totemNames
+end
+
+-- A slot read plain: its name and its spell's (a guardian's differ) are totems.
+function DT.Meet(name, sid)
+    DT.Known()[name] = true
+    local spell = sid and DT.SpellName(sid) -- raw-id: the spell the slot names
+    if spell then DT.Known()[spell] = true end
 end
 
 function DT.PulseByName()
@@ -263,6 +272,65 @@ function DT.NoteMiss(name)
     DT.missed[name] = (DT.missed[name] or 0) + 1
 end
 
+-- True for a cast that started a global cooldown (you pressed it), false for
+-- one that did not (a buff's pulse, a proc), nil when the game does not say.
+function DT.Pressed(id)
+    if not GetSpellBaseCooldown then return nil end
+    local _, gcd = GetSpellBaseCooldown(id) -- raw-id: the cast the game reports
+    if type(gcd) ~= "number" or (issecretvalue and issecretvalue(gcd)) then return nil end
+    return gcd > 0
+end
+
+-- A spell that does fill slots: seen in one, on the client's lists, or set by
+-- the player to wait for its slot.
+function DT.Sure(name)
+    if DT.Known()[name] == true or DT.PulseByName()[name] ~= nil then return true end
+    local bar = DT.BarSpellNames()
+    return (bar ~= nil and bar[name] == true) or DT.Window(name) > DT.PAIR_WINDOW
+end
+
+-- Whether a cast may own a slot that lit then. An icon can follow a buff whose
+-- spell summons nothing yet casts (Doom Winds pulses once a second), so until
+-- its spell is known to fill slots, a cast you did not press owns only a slot
+-- of its own moment, and any gives way to a press that landed closer.
+DT.press = nil     -- your last pressed cast, whatever its spell
+function DT.Fits(c, lit)
+    if DT.Sure(c.name) then return true end
+    local gap = math.abs(lit - c.at)
+    if c.pressed == false and gap > DT.SAME_MOMENT then return false end
+    local p = DT.press
+    if not p or p.name == c.name then return true end
+    local wait, near = DT.DefaultWait(p.name), math.abs(lit - p.at)
+    if near > (wait > DT.PAIR_WINDOW and wait or DT.SAME_MOMENT) then return true end
+    return near > gap or (near == gap and not (c.missed or DT.missed[c.name]))
+end
+
+-- A press landing just after a slot another cast took: that cast gives the
+-- slot back when the press fits it better, and the slot waits for its own.
+function DT.GiveBack()
+    local any = false
+    for slot = 1, DT.SLOTS do
+        local s = DT.slot[slot]
+        local b = s and s.paired
+        if b and not DT.Fits(b.cast, b.at) then
+            for h = 1, DT.SLOTS do
+                local o = DT.slot[h]
+                if o and o.burstId == b.cast.id then o.burstId = nil end
+            end
+            s.castId, s.pos, s.paired = nil, nil, nil
+            if b.secret then
+                s.name, s.id = nil, nil
+                DT.pending[slot] = b.at
+            else
+                DT.waiting[slot] = b.at
+            end
+            DT.NoteMiss(b.cast.name)
+            any = true
+        end
+    end
+    return any
+end
+
 -- casts too old to pair any slot drop out
 function DT.Prune(now)
     local q, i = DT.queue, 1
@@ -288,7 +356,7 @@ function DT.TakeCast(now, name, sid, slot)
     local function Take(i)
         local c = table.remove(q, i)
         if DT.missed[c.name] then
-            DT.missed[c.name] = nil
+            c.missed, DT.missed[c.name] = true, nil
         else
             for j = #q, 1, -1 do
                 if DT.missed[q[j].name] then table.remove(q, j) end
@@ -315,7 +383,7 @@ function DT.TakeCast(now, name, sid, slot)
         for i, c in ipairs(q) do
             local age = now - c.at
             local same = name ~= nil and ((sid ~= nil and Store.SpellMatch(c.id, sid)) or c.name == name)
-            if (evenMissed or not DT.missed[c.name]) and not Away(c)
+            if (evenMissed or not DT.missed[c.name]) and not Away(c) and DT.Fits(c, now)
                 and (age <= DT.Window(c.name) or (same and age <= DT.PLAIN_MAX)) then
                 return i
             end
@@ -323,11 +391,16 @@ function DT.TakeCast(now, name, sid, slot)
     end
     local i = Waiting(false) or Waiting(true)
     if i then return Take(i) end
-    if name == nil or not q[1] or now - q[1].at > DT.PLAIN_MAX or Away(q[1]) then return nil end
-    for _, c in ipairs(q) do
-        if c.name ~= q[1].name then return nil end
+    if name == nil then return nil end
+    local first
+    for k, c in ipairs(q) do
+        if DT.Fits(c, now) then
+            first = first or k
+            if c.name ~= q[first].name then return nil end
+        end
     end
-    return Take(1)
+    if not first or now - q[first].at > DT.PLAIN_MAX or Away(q[first]) then return nil end
+    return Take(first)
 end
 
 -- Whether a cast owns a lit slot: a recast of the spell it holds, or on
@@ -501,7 +574,7 @@ function DT.ReadAll()
                 local same = plain and s.litAt ~= nil and math.abs(start - s.litAt) < DT.SAME_LIT
                 if s.name ~= name and not same then s.castId, s.pos = nil, nil end
                 s.name, s.id = name, sid
-                DT.Known()[name] = true
+                DT.Meet(name, sid)
                 DT.pending[slot] = nil
                 if plain then s.litAt = start end
                 -- summoned in combat: the first plain read teaches its length
@@ -584,7 +657,7 @@ function DT.OnSlotUpdate(slot)
         -- the gap and the totem's time are learned for combat
         if s.name ~= name then s.castId, s.pos = nil, nil end
         s.name, s.id = name, sid
-        DT.Known()[name] = true
+        DT.Meet(name, sid)
         DT.pending[slot] = nil
         if c then
             s.castId = c.id
@@ -618,7 +691,7 @@ function DT.LateCast(list, now, c, secret)
     for slot, t in pairs(list) do
         if now - t > DT.PAIR_WINDOW then
             list[slot] = nil
-        elseif not low or slot < low then
+        elseif (not low or slot < low) and DT.Fits(c, t) then
             low, lit = slot, t
         end
     end
@@ -673,8 +746,13 @@ function DT.OnCast(spellID)
     local name = DT.SpellName(spellID) -- raw-id: the cast the game reports
     local now = GetTime()
     DT.Prune(now)
+    if not name then return end
+    local c = { name = name, id = spellID, at = now, pressed = DT.Pressed(spellID) }
+    if c.pressed then
+        DT.press = c
+        if DT.GiveBack() then DT.Changed() end
+    end
     if not DT.IsTotemName(name) then return end
-    local c = { name = name, id = spellID, at = now }
     if DT.LateCast(DT.pending, now, c, true) or DT.LateCast(DT.waiting, now, c, false)
         or DT.LateRefresh(now, c) then
         DT.missed[name] = nil
@@ -682,7 +760,7 @@ function DT.OnCast(spellID)
         return
     end
     local q = DT.queue
-    q[#q + 1] = { name = name, id = spellID, at = now }
+    q[#q + 1] = c
     while #q > DT.QUEUE_MAX do table.remove(q, 1) end
 end
 
@@ -887,6 +965,7 @@ function DT.Detach(id, f)
     Events.Off("PLAYER_ENTERING_WORLD", "adtotem")
     wipe(DT.tracked)
     wipe(DT.queue)
+    DT.press = nil
 end
 
 -- Pulse bar

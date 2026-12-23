@@ -58,7 +58,7 @@ for _, it in ipairs(OV.STRATA) do
 end
 -- The screen spot a layout keeps its distance from; the middle stores nil.
 OV.PINS = {
-    { value = "middle", text = "The middle of your screen" },
+    { value = "middle", text = "Middle" },
     { value = "TOP", text = "Top" },
     { value = "BOTTOM", text = "Bottom" },
     { value = "LEFT", text = "Left" },
@@ -1053,7 +1053,7 @@ function Options.BuildLayoutOverview(pg, env)
     Options.BuildYield()
     OV.NoteRow(pg, "Groups and icons can override these.", vis, "L")
     Options.BuildYield()
-    Options.SectionRows(pg, "layout", "mouse", sel, vis, { "clickThrough", "showTooltip" })
+    Options.SectionRows(pg, "layout", "mouse", sel, vis, { "clickThrough", "pingable", "showTooltip" })
 
     -- Place (right)
     Options.BuildYield()

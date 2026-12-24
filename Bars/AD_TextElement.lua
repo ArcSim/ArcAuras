@@ -1076,6 +1076,14 @@ end
 
 function TX.PaintProc(e)
     TX.Write(e, TX.ProcText(e, e.txProcRead), false)
+    -- 0% while nothing can proc wears its own color, then the text's again
+    local SI, read = NS.SpecialIcon, e.txProcRead
+    local c = (SI and read) and SI.NoProcColor(e.rec, read, TX.ProcTemplate(e.rec, SI.Def(e.rec))) or nil
+    if c or e.txNoProc then
+        e.txNoProc = c ~= nil or nil
+        c = c or R(e.rec, "textel", "color") or { 1, 1, 1, 1 }
+        e.txFS:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+    end
 end
 
 function TX.AttachProc(e)

@@ -729,6 +729,8 @@ function Options.SpecialTextTabs(api)
     local CHANCE_COLORS = { "chanceDecimals", "chanceColorMode", "chanceLowPct", "chanceHighPct",
         "chanceColdColor", "chanceMidColor", "chanceHotColor", "chanceLeftCustom", "chanceLeft0Color",
         "chanceLeft1Color", "chanceLeft2Color", "chanceLeft3Color", "chanceLeft4Color", "chanceLeft5Color" }
+    -- what the chance shows while nothing can proc
+    local NO_PROC = { "noProcShow", "noProcColor" }
     -- each text may ride another frame, as the custom texts do
     local function Pin(vis, section, suf, word, stack)
         if not Options.TextPinRows then return end
@@ -798,12 +800,14 @@ function Options.SpecialTextTabs(api)
     Shows(ch, "label", "labelText5")
     More(ch, "label", LabelLook("5"), { noLook = true, vis = chOn, labels = LabelWords("5", "Proc chance text") })
     More(ch, "special", CHANCE_COLORS, { noLook = true, vis = chOn })
+    More(ch, "special", NO_PROC, { noLook = true, vis = chOn })
     Pin(chOn, "label", "5", "Proc chance text")
     local cch = Block("Text", "Proc Chance", "Proc chance text", "text", { "stackText" },
         Opts(counter, StackWords("Proc chance text")))
     local cchOn = function() return cch.vis() and Store.Resolve(ctx(), "text", "stackText") ~= false end
     More(cch, "text", STACK_LOOK, { noLook = true, vis = cchOn, labels = StackWords("Proc chance text"),
         searchLabels = true })
+    More(cch, "special", NO_PROC, { noLook = true, vis = cchOn })
     Pin(cchOn, "text", "", "Proc chance text", true)
     SubPush("Text", "Proc Chance")
 end
@@ -878,7 +882,7 @@ function Options.SpecialBarBlocks(sub, BarBlock, PushBar, pg, ctx, owner)
         local note = "Tokens: {left} {drawn} {size} {procs} {procsLeft} {max} {chance} {viol} {count}."
         local posVis = BarBlock("Deck position", "deck", "Text", {
             "posShow", "posTemplate", "posFont", "posSize", "posColorMode", "posColor",
-            "posEmptyColor", "posHalfColor", "posFullColor", "posAnchor",
+            "posEmptyColor", "posHalfColor", "posFullColor", "noProcShow", "noProcColor", "posAnchor",
             "posOffsetX", "posOffsetY", "posStrata", "posOutline", "posShadow",
         }, nil, nil, true)
         AT.RowDesc(pg, note, 20, posVis)

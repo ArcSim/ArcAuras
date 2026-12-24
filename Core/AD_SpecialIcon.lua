@@ -69,6 +69,27 @@ function SI.LabelRole(template)
     return nil
 end
 
+-- While the tracker says nothing can proc (read.noProc), what this item's chance shows: "own"
+-- (0% in its own color), "same" (0%, no color change), or nil for the next spend's chance. An
+-- icon, a deck bar and a text item each keep the pick in their own section.
+local function NoProcSection(rec)
+    if rec.type ~= "bar" then return "special" end
+    return rec.barKind == "special" and "deck" or "textel"
+end
+function SI.NoProc(rec, read)
+    if not (rec and read and read.noProc == true) then return nil end
+    local v = NS.Store.Resolve(rec, NoProcSection(rec), "noProcShow")
+    if v == "next" then return nil end
+    return v == "same" and "same" or "own"
+end
+
+-- The color a text holding the chance wears then, or nil for the text's own.
+function SI.NoProcColor(rec, read, template)
+    if type(template) ~= "string" or not template:find("{chance}", 1, true) then return nil end
+    if SI.NoProc(rec, read) ~= "own" then return nil end
+    return NS.Store.Resolve(rec, NoProcSection(rec), "noProcColor") or { 1, 0, 0, 1 }
+end
+
 -- A template with its tokens filled from a read; an unknown token reads empty.
 -- A tracker that hands its own texts (text.pos, text.procs) is shown with them.
 function SI.Expand(template, read, rec, def)
@@ -77,6 +98,7 @@ function SI.Expand(template, read, rec, def)
     local Store = NS.Store
     local txt = read.text
     local function Chance()
+        if SI.NoProc(rec, read) then return "0%" end
         if txt and txt.pos then return txt.pos end
         local pct = tonumber(read.chance)
         if not pct then return "" end
@@ -149,7 +171,7 @@ function SI.ChanceColor(rec, read)
         if SP then r, g, b = SP.ProcCountTint(left, tonumber(read.max) or 1) end
         return { r, g, b, 1 }
     elseif mode == "chance" then
-        local pct = tonumber(read.chance) or 0
+        local pct = SI.NoProc(rec, read) and 0 or tonumber(read.chance) or 0
         local low = tonumber(Store.Resolve(rec, "special", "chanceLowPct")) or 3
         local high = tonumber(Store.Resolve(rec, "special", "chanceHighPct")) or 10
         -- the hot cut first, as ProcTracker reads them, so crossed cuts agree too
@@ -177,7 +199,8 @@ local function PaintLabel(f, i, rec, read, def)
         return
     end
     local role = SI.LabelRole(template)
-    local c
+    local c = SI.NoProcColor(rec, read, template)
+    if c then role = nil end
     if role == "proc" then c = SI.ProcColor(rec, read)
     elseif role == "chance" then c = SI.ChanceColor(rec, read) end
     c = c or Color(Store.Resolve(rec, "label", "labelColor" .. suf), { 1, 1, 1 })
@@ -240,8 +263,16 @@ end
 
 -- The stack text and the labels, their templates expanded.
 local function PaintTexts(f, rec, read, def)
-    if f.stackText and NS.Store.Resolve(rec, "text", "stackText") ~= false then
-        f.stackText:SetText(SI.Expand(SI.StackTemplate(rec, def), read, rec, def))
+    local st = f.stackText
+    if st and NS.Store.Resolve(rec, "text", "stackText") ~= false then
+        local template = SI.StackTemplate(rec, def)
+        st:SetText(SI.Expand(template, read, rec, def))
+        -- its color changes only for that time, and goes back once
+        local c = SI.NoProcColor(rec, read, template)
+        if c or st._adNoProc then
+            st._adNoProc = c ~= nil or nil
+            NS.Factory.TextColor(st, c or NS.Store.Resolve(rec, "text", "stackColor") or { 1, 1, 1, 1 })
+        end
     end
     for i = 1, #SUFFIX do PaintLabel(f, i, rec, read, def) end
 end

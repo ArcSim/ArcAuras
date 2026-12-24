@@ -436,6 +436,8 @@
 0 hugs the entries. More keeps the window at least that tall.
 0 is normal. A higher priority wins the screen spot and is the last out of a full queue. Ties follow Overlap Behavior.
 0 keeps a ping until newer ones push it out.
+0%, own color
+0%, same color
 1  The cooldown
 1 bar
 1 button differs from this save.
@@ -1551,6 +1553,7 @@ Color by remaining time
 Color by stack count
 Color by time left
 Color duration text too
+Color during Doom Winds
 Color each tick
 Color fill
 Color per divider
@@ -2069,6 +2072,7 @@ Duration text pinned to
 Duration text shadow
 Duration text size
 Duration text strata
+During Doom Winds
 Dynamic
 ENABLED (%d)
 Each band colors its point and every point after it.
@@ -3607,6 +3611,7 @@ No spells listed yet.
 No spells listed yet: add one by ID below.
 No spells listed yet: type a spell ID.
 No spells picked yet: pick them on the Spells tab.
+No spender can proc Doom Winds while it or Ascendance is up. The next chance is for your first spender after it.
 No stance
 No such condition
 No talent tree on this character yet.
@@ -5636,6 +5641,7 @@ The move did not run.
 The nearest band that shows, standing still.
 The new look shows after a reload
 The newest
+The next chance
 The next one
 The next tick
 The next two

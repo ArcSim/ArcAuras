@@ -384,6 +384,18 @@ local AU  = { aura = true }
 local TOT = { totem = true }
 local AA  = { spell = true, aura = true }
 local SPC = { special = true }
+-- A tracker with a time when nothing can proc (def.noProcWindow) offers what its chance shows
+-- then: on its icon, its bar and a text item showing it.
+Schema.NOPROC_LABELS = { own = "0%, own color", same = "0%, same color", next = "The next chance" }
+Schema.NoProcShows = function(rec)
+    local SI = NS.SpecialIcon
+    local def = rec and SI and SI.Def and SI.Def(rec)
+    if not (def and def.noProcWindow == true) then return false end
+    -- a text item shows one thing: only the one holding the chance
+    if rec.barKind ~= "text" then return true end
+    local t = rec.driver and rec.driver.template
+    return type(t) == "string" and t:find("{chance}", 1, true) ~= nil
+end
 local TIM = { timer = true }
 -- the aura's appear sound: aura icons, and a Custom Icon showing an aura
 local AU_TIM = { aura = true, timer = true }
@@ -2525,6 +2537,12 @@ Schema.icon = {
             dep = { field = "chanceColorMode", value = "chance" } },
         chanceHotColor = { d = { 0, 1, 0, 1 }, t = "color", label = "Hot chance color",
             dep = { field = "chanceColorMode", value = "chance" } },
+        -- what the chance shows while nothing can proc (Schema.NoProcShows)
+        noProcShow = { d = "own", t = "enum", values = { "own", "same", "next" }, labels = Schema.NOPROC_LABELS,
+            label = "During Doom Winds", showIf = Schema.NoProcShows,
+            desc = "No spender can proc Doom Winds while it or Ascendance is up. The next chance is for your first spender after it." },
+        noProcColor = { d = { 1, 0, 0, 1 }, t = "color", label = "Color during Doom Winds", showIf = Schema.NoProcShows,
+            dep = { field = "noProcShow", value = "own" } },
         -- By procs left: green with every proc left, red at none, gold between,
         -- unless a colour per count is chosen (decks hold at most five).
         chanceLeftCustom = { d = false, t = "bool", label = "Custom color per procs left",
@@ -5035,6 +5053,12 @@ Schema.bar = {
             dep = { { field = "posShow" }, { field = "posColorMode", value = "state" } } },
         posFullColor = { d = { 1, 0, 0, 1 }, t = "color", alpha = true, label = "Deck position, all procs used",
             dep = { { field = "posShow" }, { field = "posColorMode", value = "state" } } },
+        -- what the chance shows while nothing can proc (Schema.NoProcShows)
+        noProcShow = { d = "own", t = "enum", values = { "own", "same", "next" }, labels = Schema.NOPROC_LABELS,
+            label = "During Doom Winds", showIf = Schema.NoProcShows, dep = { field = "posShow" },
+            desc = "No spender can proc Doom Winds while it or Ascendance is up. The next chance is for your first spender after it." },
+        noProcColor = { d = { 1, 0, 0, 1 }, t = "color", label = "Color during Doom Winds", showIf = Schema.NoProcShows,
+            dep = { { field = "posShow" }, { field = "noProcShow", value = "own" } } },
         procShow = { d = true, t = "bool", label = "Proc count text" },
         procTemplate = { inherit = false, d = "", t = "text", label = "Proc count shows", dep = { field = "procShow" },
             hintFn = Schema.DeckTemplateHint("proc"),
@@ -5242,6 +5266,12 @@ Schema.bar = {
             labels = { OUTLINE = "Outline", THICKOUTLINE = "Thick outline", NONE = "None" }, label = "Outline" },
         shadow = { d = false, t = "bool", label = "Shadow" },
         color = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Text color" },
+        -- what the chance shows while nothing can proc (Schema.NoProcShows)
+        noProcShow = { noDefault = true, inherit = false, d = "own", t = "enum", values = { "own", "same", "next" }, labels = Schema.NOPROC_LABELS,
+            label = "During Doom Winds", showIf = Schema.NoProcShows,
+            desc = "No spender can proc Doom Winds while it or Ascendance is up. The next chance is for your first spender after it." },
+        noProcColor = { noDefault = true, inherit = false, d = { 1, 0, 0, 1 }, t = "color", label = "Color during Doom Winds", showIf = Schema.NoProcShows,
+            dep = { field = "noProcShow", value = "own" } },
         justifyH = { d = "CENTER", t = "enum", values = { "LEFT", "CENTER", "RIGHT" },
             labels = { LEFT = "Left", CENTER = "Center", RIGHT = "Right" }, label = "Align" },
         justifyV = { d = "MIDDLE", t = "enum", values = { "TOP", "MIDDLE", "BOTTOM" },

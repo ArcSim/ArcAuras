@@ -14037,7 +14037,7 @@ local function BuildBarPane()
     -- colour, then the box it sits in, in a box's words (the size section),
     -- then the box's background (Bars\AD_TextElement.lua).
     local txVis = BarBlock("Text", "textel", "Appearance", {
-        "font", "size", "outline", "shadow", "color", "justifyH", "justifyV",
+        "font", "size", "outline", "shadow", "color", "noProcShow", "noProcColor", "justifyH", "justifyV",
     }, nil, "Text")
     local boxVis = BarBlock("Box", "size", "Appearance", { "width", "height", "opacity" }, IsText, "Text", nil,
         { labels = { width = "Box width", height = "Box height", opacity = "Opacity" }, searchLabels = true })
@@ -19204,9 +19204,10 @@ Options.Search.SHAPES = {
         add(Store.NewIcon("timer", { spellID = 100, duration = 10,
             overlay = { on = true, spellID = 100, auraType = "buff", unit = "target" } }, nil, L.id, "custom aura"))
     end },
-    -- an Arc Proc's own texts; a counter tracker's (retail trackers)
+    -- an Arc Proc's own texts; a counter tracker's; Doom Winds, a deck on one patch and a counter
+    -- on the next (retail trackers)
     { "specialTexts", function(L, G, add)
-        local r = add(Store.NewIcon("special", { tracker = "dw" }, nil, L.id, "texts"))
+        local r = add(Store.NewIcon("special", { tracker = "tempest" }, nil, L.id, "texts"))
         if not r then return end
         Store.SetOverride(r, "label", "labelText4", "{procsLeft}")
         Store.SetOverride(r, "label", "labelText5", "{chance}")
@@ -19215,6 +19216,10 @@ Options.Search.SHAPES = {
     { "counter", function(L, G, add)
         local r = add(Store.NewIcon("special", { tracker = "restodre" }, nil, L.id, "counter"))
         if r then Store.SetOverride(r, "label", "labelText4", "x") end
+    end },
+    { "doomWinds", function(L, G, add)
+        local r = add(Store.NewIcon("special", { tracker = "dw" }, nil, L.id, "doom winds"))
+        if r then Store.SetOverride(r, "label", "labelText5", "{chance}") end
     end },
     -- Tracking shapes: several units, a totem by its spell, an aura counted by totem, a totem from the bar
     { "auraUnits", function(L, G, add)
@@ -19329,6 +19334,9 @@ Options.Search.SHAPES = {
         end
     end },
     { "textRules", function(L, G, add) add(Store.NewBar(L.id, "text", { source = "rules", show = "both" }, "rules")) end },
+    { "textProc", function(L, G, add)
+        add(Store.NewBar(L.id, "text", { source = "proc", tracker = "dw", template = "{chance}" }, "proc"))
+    end },
     { "textSpell", function(L, G, add) add(Store.NewBar(L.id, "text", { source = "spellCd", spellID = 100 }, "spell")) end },
     { "textAura", function(L, G, add)
         add(Store.NewBar(L.id, "text", { source = "auraText", spellID = 100, auraType = "buff", unit = "player",

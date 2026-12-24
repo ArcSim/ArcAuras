@@ -79,10 +79,20 @@ local function RiseAdvance(n)
     if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("ArcAuras.DWSpend", n, rise.s) end
 end
 
+-- no spend can proc now: Doom Winds or Ascendance is up
+local function RiseLocked()
+    if rise.last and GetTime() - rise.last < RISE_UP then return true end
+    return MSW ~= nil and MSW.IsAscActive() == true
+end
+
+local function Repaint() SP.Update("dw") end
+
 local function RiseGain()
     if not IS_122 then return end
     local at = rise.s
     rise.s, rise.n, rise.procs, rise.last = 0, 0, rise.procs + 1, GetTime()
+    -- a beat past the end, so the display never reads the last moment of it
+    C_Timer.After(RISE_UP + 0.05, Repaint)
     if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("ArcAuras.DWProc", at, rise.procs, rise.exp) end
 end
 
@@ -102,7 +112,7 @@ local function RiseRead(drv)
     return {
         pos = whole, size = RISE_BAR, left = RISE_BAR - math.min(whole, RISE_BAR), drawn = math.min(n, RISE_BAR),
         procs = 0, max = 1, procsLeft = 1, count = whole, totalProcs = rise.procs,
-        chance = RiseChance(spend), viol = 0, deck = 1,
+        chance = RiseChance(spend), noProc = RiseLocked(), viol = 0, deck = 1,
         exp = ("%.1f"):format(rise.exp), expN = rise.exp, nRaw = n,
     }
 end
@@ -424,6 +434,7 @@ local function OnEnable()
     dwEnabled = true
     wolfMode = HasWolfTalent() and not ForceCDM()
     MSW.Subscribe("OnConsumed", OnMSWConsumed)
+    if IS_122 then MSW.Subscribe("OnAscendance", Repaint) end
     RehookDWCDMFrame()
     C_Timer.After(1, function() RehookDWCDMFrame(); SP.Update("dw") end)
     C_Timer.After(3, function() RehookDWCDMFrame(); SP.Update("dw") end)
@@ -448,9 +459,11 @@ local function ApplyTalentVisibility()
     if not track then
         dwEnabled = false
         MSW.Unsubscribe("OnConsumed", OnMSWConsumed)
+        MSW.Unsubscribe("OnAscendance", Repaint)
     else
         dwEnabled = true
         MSW.Subscribe("OnConsumed", OnMSWConsumed)
+        if IS_122 then MSW.Subscribe("OnAscendance", Repaint) end
         MSW.InitFromLive()
     end
 end
@@ -479,7 +492,10 @@ end
 -- nothing reads the deck any more: it stops drawing, its open windows run out
 local function Stop()
     dwEnabled = false
-    if MSW then MSW.Unsubscribe("OnConsumed", OnMSWConsumed) end
+    if MSW then
+        MSW.Unsubscribe("OnConsumed", OnMSWConsumed)
+        MSW.Unsubscribe("OnAscendance", Repaint)
+    end
 end
 
 local function Read(drv)
@@ -568,6 +584,8 @@ SP.Register({
     talentGate = { node = ASC_NODE_ID, entry = ASC_ENTRY_ID },
     icon = DW_ICON, size = IS_122 and RISE_BAR or DECK_SIZE, procs = (not IS_122) and DECK_PROCS or nil,
     cap = IS_122 and RISE_BAR or nil,
+    -- its reads say when nothing can proc (noProc): the editors offer what the chance shows then
+    noProcWindow = IS_122 or nil,
     isTimer = false, bar = true, sound = true, chanceSpend = true, chanceForecast = false, viol = not IS_122,
     words = IS_122 and { pos = "Proc chance", procs = "Spends since last proc" }
         or { pos = "Deck position", procs = "Proc count" },

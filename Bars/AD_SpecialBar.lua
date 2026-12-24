@@ -231,7 +231,9 @@ function SB.Paint(e, read)
             local text = (t.show == true) and SB.Expand(rec, which, t, read) or ""
             if text ~= "" then
                 fs:SetText(text)
-                fs:SetTextColor(SB.TextColor(t, read))
+                -- 0% while nothing can proc wears its own color
+                local c = NS.SpecialIcon.NoProcColor(rec, read, SB.Template(rec, which, t))
+                if c then fs:SetTextColor(c[1], c[2], c[3], c[4] or 1) else fs:SetTextColor(SB.TextColor(t, read)) end
                 fs:Show()
             else
                 fs:SetText("")

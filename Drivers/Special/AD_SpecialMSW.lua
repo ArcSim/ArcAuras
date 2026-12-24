@@ -42,6 +42,7 @@ MSW.IsDWActive = function() return dwActive end
 MSW.OnConsumed = {}   -- functions(stacksSpent, spenderID, ascActive)
 MSW.OnExpired = {}    -- functions(instID, stacks)
 MSW.OnGained = {}     -- functions(instID, apps)
+MSW.OnAscendance = {} -- functions(), once IsAscActive has turned at a press or 15 s later
 
 local registered = false
 
@@ -169,13 +170,18 @@ local function FireConsumeOrExpire(stacksSpent, aidGone)
     end
 end
 
+local function AscTurned(on)
+    ascendanceActive = on
+    for _, fn in ipairs(MSW.OnAscendance) do fn() end
+end
+
 OnCast = function(unit, _, spellArg)
     if SP.Plain(unit) ~= "player" then return end
     local sid = SP.SpellID(spellArg)
     if not sid then return end
     if sid == ASC_SPELL_ID or sid == ASC_BUFF_ID then
-        ascendanceActive = true
-        C_Timer.After(15, function() ascendanceActive = false end)
+        AscTurned(true)
+        C_Timer.After(15, function() AscTurned(false) end)
     end
     if sid == DW_CAST_ID then
         dwActive = true

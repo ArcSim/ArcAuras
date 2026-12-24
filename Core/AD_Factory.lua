@@ -1209,6 +1209,12 @@ local function ApplyStateAlpha(f, a, preserveText, under)
     if f._adPingOn then NS.IconPings.Refresh(f) end
 end
 
+-- A new colour on a styled text, its dim kept.
+function Factory.TextColor(fs, c)
+    fs._adTextRGBA = c
+    PaintText(fs)
+end
+
 -- A text's colour with the timed dim, as PaintText does with a plain one.
 local function TimedText(f, fs, T)
     local c = fs._adTextRGBA

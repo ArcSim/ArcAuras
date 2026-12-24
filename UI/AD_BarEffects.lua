@@ -1806,12 +1806,14 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         if not copy then row._adMeta = { family = "bar", section = cfg.section, field = vf, def = defs[vf], baseVis = vis } end
         local function Step(r) return (cfg.step and cfg.step(r)) or 1 end
         local function Max(r) return (cfg.top and cfg.top(r)) or defs[vf].max or 99 end
+        local function Save(r, v)
+            Store.SetOverride(r, cfg.section, vf, math.max(defs[vf].min or 0, math.min(Max(r), v)))
+        end
         local function Put(r, v)
-            local lo = defs[vf].min or 0
-            v = math.max(lo, math.min(Max(r), v))
-            Store.SetOverride(r, cfg.section, vf, v)
+            Save(r, v)
             Relay()
         end
+        local function Shown(r) return string.format("%g", tonumber(R(r, cfg.section, vf)) or 0) end
         local dec = AT.MakeSmallButton(row, "-", 20)
         dec:SetPoint("LEFT", row._ctrlX, 0)
         local box = CreateFrame("EditBox", nil, row, "BackdropTemplate")
@@ -1842,12 +1844,30 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         end }
         AT.HoldRepeat(dec, function(n) Nudge(-n) end, hold)
         AT.HoldRepeat(inc, Nudge, hold)
-        box:SetScript("OnEnterPressed", function(self)
-            local r, v = ctx(), tonumber(self:GetText())
-            self:ClearFocus()
-            if r and v then Put(r, v) end
+        -- Enter or a click away saves a typed number to the bar it was typed
+        -- for; Escape puts the saved one back. A click away with nothing typed
+        -- writes nothing, so bars edited together keep their own numbers.
+        box:SetScript("OnEditFocusGained", function(self)
+            self._bar, self._was = ctx(), self:GetText()
         end)
-        box:SetScript("OnEscapePressed", function(self) self:ClearFocus() Relay() end)
+        box:SetScript("OnEditFocusLost", function(self)
+            local r, txt = self._bar, self:GetText() or ""
+            self._bar = nil
+            local v = tonumber(txt:match("^%s*(%-?[%d%.]+)"))
+            if r and v and txt ~= self._was then Save(r, v) end
+            local now = ctx()
+            if now then self:SetText(Shown(now)) end
+        end)
+        box:SetScript("OnEnterPressed", function(self)
+            self._was = nil
+            self:ClearFocus()
+            Relay()
+        end)
+        box:SetScript("OnEscapePressed", function(self)
+            self._bar = nil
+            self:ClearFocus()
+            Relay()
+        end)
         sw:SetScript("OnClick", function()
             local r = ctx()
             if not r then return end
@@ -1864,7 +1884,7 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
             local r = ctx()
             if not (r and Vis()) then return end
             dec:SetPoint("LEFT", Lead(row, lbl), 0)
-            if not box:HasFocus() then box:SetText(string.format("%g", tonumber(R(r, cfg.section, vf)) or 0)) end
+            if not box:HasFocus() then box:SetText(Shown(r)) end
             unit:SetText(cfg.unit and cfg.unit(r) or "")
             sw:SetColor(R(r, cfg.section, cf) or { 1, 1, 1, 1 })
             x:SetShown(Count(r, cfg) > 1)

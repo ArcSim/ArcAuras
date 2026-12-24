@@ -20567,6 +20567,8 @@ function Options.Search.GoOption(e)
     elseif e.fam == "bar" then
         ui.barTab = tab
         if sub then ui.barSec[tab] = sub end
+        local BX = Options.BarEffects
+        if BX and sub and tab == BX.TAB then BX.Show(rec, sub) end
         Options.Select("bar", rec.id)
     end
     -- next frame, once the pane has laid out: scroll the row in, flash it (the

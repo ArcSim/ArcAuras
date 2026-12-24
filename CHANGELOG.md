@@ -26,6 +26,8 @@ Pingable icons, resource bar triggers and fixes.
 - **Cooldown icons** - An aura's stack count can show at 1 stack.
 - **Aura time** - Stays when Duration text is off.
 - **Bar colors** - A typed number saves when you click away.
+- **Bar triggers** - No longer show up on bars without them.
+- **Bar triggers** - Glows stay listed after a reload.
 - **Edit together** - Click-through is there when editing several icons.
 - **Auto rank** - Works right after you turn it on.
 - **Options** - Buttons and words no longer overlap in small windows.

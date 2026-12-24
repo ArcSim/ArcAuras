@@ -54,15 +54,18 @@ function BX.MiniColor(r, sub)
     return (last and last.color) or R(r, "fill", "color") or COL.arc
 end
 
-local function GlowCount(r)
-    local n = 0
+-- a glow that is on, or one with an aura or a spell picked
+local function HasGlow(r)
+    for k = 1, (NS.Schema and NS.Schema.BAR_GLOW_SLOTS) or 3 do
+        if On(r, "glows", "barGlow" .. (k > 1 and k or "")) then return true end
+    end
     local G = r.driver and r.driver.glows
-    if type(G) == "table" then for _ in pairs(G) do n = n + 1 end end
-    return n
+    return type(G) == "table" and next(G) ~= nil
 end
 local function HasFade(r)
     local c = r.c or {}
     return next(c.fadeWhen or {}) ~= nil or next(c.showWhen or {}) ~= nil
+        or c.rangeMode ~= nil or c.fadeTint ~= nil
 end
 
 -- A trigger: a sub-tab's words, whether it does something (it lists itself
@@ -104,10 +107,10 @@ BX.TRIGGERS = {
         on = function(r) return On(r, "behavior", "hideWhenReady") or On(r, "behavior", "hideWhenFullCharges") end,
         off = { { "behavior", "hideWhenReady" }, { "behavior", "hideWhenFullCharges" } } },
     ["Not active"] = { when = "While it is not running", line = "While it is not running",
-        on = function(r) return On(r, "behavior", "hideWhenInactive") end,
-        off = { { "behavior", "hideWhenInactive" } } },
+        on = function(r) return On(r, "behavior", "hideWhenInactive") or On(r, "behavior", "rangeDim") end,
+        off = { { "behavior", "hideWhenInactive" }, { "behavior", "rangeDim" } } },
     ["Glows"] = { when = "Glows by any aura or spell", line = "Glows by any aura or spell",
-        on = function(r) return GlowCount(r) > 0 end, remove = function(r) BX.ClearGlows(r) end },
+        on = HasGlow, remove = function(r) BX.ClearGlows(r) end },
     ["While"] = { when = "Fades it while a condition is true", line = "Fades or shows it while a condition is true",
         on = HasFade, remove = function(r) BX.ClearWhile(r) end, tab = "When" },
     ["Windup"] = { when = "While the shot winds up or waits to fire" },
@@ -153,8 +156,14 @@ BX.TRIGGERS["Time left"].add[2] = { "thresholds", "threshFill" }
 
 -- the triggers added this session and not switched on yet, per bar
 BX.shown = {}
+-- what the session's picks are kept under: the bar, or the bars edited
+-- together (their stand-in is one object for every selection)
+local function KeyOf(r)
+    if r._adMulti and r._adIds then return table.concat(r._adIds, ",") end
+    return r.id or r
+end
 local function ShownOf(r)
-    local key = r.id or r
+    local key = KeyOf(r)
     BX.shown[key] = BX.shown[key] or {}
     return BX.shown[key]
 end
@@ -384,7 +393,7 @@ local FX_FIELD = { fill = "threshFill", text = "threshText" }
 -- the open effect tab per bar and trigger, for the session
 BX.fxPick = {}
 local function PickOf(r)
-    local key = r.id or r
+    local key = KeyOf(r)
     BX.fxPick[key] = BX.fxPick[key] or {}
     return BX.fxPick[key]
 end
@@ -473,19 +482,36 @@ end
 
 BX.picking = false
 
--- The open trigger follows what exists: a search jump to one not listed
--- lists it; with nothing listed the picker opens.
+local function Walking()
+    local S = Options.Search
+    return S ~= nil and S.indexing == true
+end
+
+-- A trigger listed for the session though it is off.
+local function Keep(r, sub)
+    if not BX.IsListed(r, sub) then ShownOf(r)[sub] = true end
+end
+-- A search jump to a trigger: it lists, and an open picker gives way to it.
+function BX.Show(r, sub)
+    Keep(r, sub)
+    BX.picking = false
+end
+
+-- The open trigger follows what exists: one left open on another bar opens
+-- here only if this bar has it; with nothing listed the picker opens.
 function BX.Normalize(r, avail, secs)
+    local walking = Walking()
     -- an open picker belongs to the bar it opened on
-    local who = r.id or r
+    local who = KeyOf(r)
     local other = BX.pickFor ~= who
-    if other then
-        BX.pickFor = who
-        BX.picking = false
-    end
+    if other then BX.picking = false end
+    -- the search's walk is no visit: the bar opened next is a new one
+    BX.pickFor = nil
+    if not walking then BX.pickFor = who end
     local cur = secs[BX.TAB]
     local known = false
     for _, s in ipairs(avail) do if s == cur then known = true end end
+    if known and other and not walking and not BX.IsListed(r, cur) then known = false end
     local O = HasStates(avail)
     if O and (cur == O.SUB or not known) then
         -- the place open on another bar means nothing here
@@ -493,7 +519,8 @@ function BX.Normalize(r, avail, secs)
         O.sel[who] = O.At(cur)
         secs[BX.TAB] = cur
     elseif known then
-        ShownOf(r)[cur] = ShownOf(r)[cur] or (not BX.IsListed(r, cur)) or nil
+        -- switched off by its own row, it stays listed while its bar is open
+        if not walking then Keep(r, cur) end
     else
         cur = BX.Listed(r, avail)[1]
         secs[BX.TAB] = cur
@@ -505,11 +532,13 @@ end
 -- The blocks ask before the list is laid: the first one to ask settles the
 -- open trigger, and asks again only for another bar or another pick.
 function BX.Ensure(r, availFn, secs)
-    local who = r.id or r
+    local who = KeyOf(r)
     local cur = secs[BX.TAB]
-    if cur ~= nil and BX.okFor == who and BX.okSub == cur and (not RS(cur) or RS(cur).Live(r, cur)) then return end
+    local walking = Walking()
+    if cur ~= nil and BX.okFor == who and BX.okSub == cur and BX.okWalk == walking
+        and (not RS(cur) or RS(cur).Live(r, cur)) then return end
     BX.Normalize(r, availFn(BX.TAB), secs)
-    BX.okFor, BX.okSub = who, secs[BX.TAB]
+    BX.okFor, BX.okSub, BX.okWalk = who, secs[BX.TAB], walking
 end
 
 function BX.Add(r, sub, secs)
@@ -1772,6 +1801,11 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
     local Schema = NS.Schema
     local Kit = Options.EffectsTab.Kit
     local function Relay() AT.LayoutPage(pg) end
+    -- no row here shows the trigger's switch: a change to a step of one that
+    -- is off turns it on
+    local function Wake(r)
+        if not On(r, cfg.section, cfg.on) then Store.SetOverride(r, cfg.section, cfg.on, true) end
+    end
     -- in a panel too narrow for the row its pieces start further left, never
     -- under the label
     local function Lead(row, lbl)
@@ -1807,6 +1841,7 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         local function Step(r) return (cfg.step and cfg.step(r)) or 1 end
         local function Max(r) return (cfg.top and cfg.top(r)) or defs[vf].max or 99 end
         local function Save(r, v)
+            Wake(r)
             Store.SetOverride(r, cfg.section, vf, math.max(defs[vf].min or 0, math.min(Max(r), v)))
         end
         local function Put(r, v)
@@ -1872,13 +1907,17 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
             local r = ctx()
             if not r then return end
             PickColor(function() return R(r, cfg.section, cf) end, function(v)
+                Wake(r)
                 Store.SetOverride(r, cfg.section, cf, v)
                 Relay()
             end)
         end)
         x:SetScript("OnClick", function()
             local r = ctx()
-            if r and BX.RemoveStep(r, cfg, i) then Relay() end
+            if r and BX.RemoveStep(r, cfg, i) then
+                Wake(r)
+                Relay()
+            end
         end)
         row._sync = function()
             local r = ctx()
@@ -1911,6 +1950,7 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
     add:SetScript("OnClick", function()
         local r = ctx()
         if not r then return end
+        Wake(r)
         Store.SetOverride(r, cfg.section, cfg.count, Count(r, cfg) + 1)
         Relay()
     end)
@@ -1918,16 +1958,16 @@ end
 
 -- the three step tables the editor's blocks draw
 BX.STEPS = {
-    stacks = { section = "stackcolors", prefix = "sc", count = "scCount", max = 3, label = "From stack",
+    stacks = { section = "stackcolors", on = "scEnabled", prefix = "sc", count = "scCount", max = 3, label = "From stack",
         base = "From 1", addWord = "+ Add step", top = function(r)
             local n = NS.Bars and NS.Bars.MaxStacksFor and NS.Bars.MaxStacksFor(r)
             return tonumber(n) or 99
         end },
-    time = { section = "thresholds", prefix = "thresh", count = "threshCount", max = 3, label = "Time left under",
+    time = { section = "thresholds", on = "threshEnabled", prefix = "thresh", count = "threshCount", max = 3, label = "Time left under",
         addWord = "+ Add step",
         unit = function(r) return On(r, "thresholds", "threshAsSeconds") and "s" or "%" end,
         step = function(r) return r.barKind == "swing" and 0.1 or 1 end },
-    health = { section = "healththresholds", prefix = "hpth", count = "hpthCount", max = 3, label = "Threshold (%)",
+    health = { section = "healththresholds", on = "hpthEnabled", prefix = "hpth", count = "hpthCount", max = 3, label = "Threshold (%)",
         base = "Normal", addWord = "+ Add threshold" },
 }
 

@@ -17,6 +17,7 @@ Pingable icons, resource bar triggers and fixes.
 
 - **Cooldown icons** - No more ready flash at high haste.
 - **Buff icons** - Doom Winds no longer shows Earth Elemental's time.
+- **Doom Winds on 12.2** - Proc chance updated to the latest PTR data.
 - **Items** - Passive trinkets are no longer dimmed.
 - **Bar Groups** - Keep their bars when moved or copied.
 - **Pack updates** - Only remove what their own pack dropped.
@@ -28,6 +29,8 @@ Pingable icons, resource bar triggers and fixes.
 - **Effects** - Triggers with + And... keep their place and can be moved.
 - **Effects** - Triggers with + And... keep their glow settings.
 - **Effects** - Any of works on every cooldown icon.
+- **Effects** - An aura trigger finds any aura by name or ID.
+- **Cooldown icons** - An aura's stack count can show at 1 stack.
 - **Aura time** - Stays when Duration text is off.
 - **Edit together** - Click-through is there when editing several icons.
 - **Options** - Buttons and words no longer overlap in small windows.

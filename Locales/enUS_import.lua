@@ -3664,7 +3664,6 @@ L["None (always shown)"] = true
 L["None (free position)"] = true
 L["None in this string"] = true
 L["None match"] = true
-L["None match: press Enter to use it"] = true
 L["None of its anchors is there: it sits at its own Position."] = true
 L["None of the picked spells can ping: open one on the Spells tab to see why."] = true
 L["None yet"] = true

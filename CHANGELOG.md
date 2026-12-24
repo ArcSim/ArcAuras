@@ -22,10 +22,13 @@ Pingable icons, resource bar triggers and fixes.
 - **Effects** - Triggers with + And... keep their place and can be moved.
 - **Effects** - Triggers with + And... keep their glow settings.
 - **Effects** - Any of works on every cooldown icon.
+- **Effects** - An aura trigger finds any aura by name or ID.
+- **Cooldown icons** - An aura's stack count can show at 1 stack.
 - **Aura time** - Stays when Duration text is off.
 - **Edit together** - Click-through is there when editing several icons.
 - **Auto rank** - Works right after you turn it on.
 - **Options** - Buttons and words no longer overlap in small windows.
+- **Doom Winds on 12.2** - Proc chance updated to the latest PTR data (retail only).
 
 ## 3.5.6
 

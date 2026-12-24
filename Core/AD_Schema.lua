@@ -588,6 +588,21 @@ local DURATION_ON = { field = "durationText", orShows = function(rec)
     return rec ~= nil and SPX[rec.kind] == true and ButtonOverShows(rec)
         and NS.Store.Resolve(rec, "text", "auraTime") ~= false
 end }
+-- ... and the stack text's: Stack text, or Aura stacks on a cooldown icon with an aura on it.
+local STACK_ON = { field = "stackText", orShows = function(rec)
+    return rec ~= nil and SPX[rec.kind] == true and ButtonOverShows(rec)
+        and NS.Store.Resolve(rec, "text", "auraStacks") ~= false
+end }
+-- The rows only an aura's own count has: an aura icon, or any icon with an aura on it.
+local function AuraCountShows(rec)
+    return rec == nil or rec.kind == "aura" or ButtonOverShows(rec)
+end
+-- A trinket has a count only from an aura on it.
+local STK_LOOK = { trinket = true }
+for k in pairs(STK) do STK_LOOK[k] = true end
+local function StackLookShows(rec)
+    return rec == nil or rec.kind ~= "trinket" or ButtonOverShows(rec)
+end
 
 -- A cooldown icon's own look while its aura is down: only while the aura's
 -- look covers it (not Only its glows, not at 0%).
@@ -2315,15 +2330,15 @@ Schema.icon = {
         durBandCount = { kinds = DUR, d = 1, t = "int", min = 1, max = 5, adds = "band", label = "Number of time bands",
             dep = { DURATION_ON, { field = "durationColorBands" } } },
         stackText = { d = true, t = "bool", kinds = STK, label = "Stack text", short = "Show" },
-        stackSize = { d = 14, t = "int", min = 6, max = 32, kinds = STK, label = "Stack text size", short = "Size", dep = { field = "stackText" } },
-        stackColor = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, kinds = STK, label = "Stack text color", short = "Color", dep = { field = "stackText" } },
-        stackOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = STK, label = "Stack text outline", short = "Outline", dep = { field = "stackText" } },
-        stackFont = { d = "", t = "text", font = true, kinds = STK, label = "Stack text font", short = "Font", dep = { field = "stackText" } },
+        stackSize = { d = 14, t = "int", min = 6, max = 32, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text size", short = "Size", dep = STACK_ON },
+        stackColor = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text color", short = "Color", dep = STACK_ON },
+        stackOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text outline", short = "Outline", dep = STACK_ON },
+        stackFont = { d = "", t = "text", font = true, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text font", short = "Font", dep = STACK_ON },
         stackAnchor = { d = "BOTTOMRIGHT", dk = { groupbuff = "CENTER" }, t = "enum",
             values = { "BOTTOMRIGHT", "BOTTOMLEFT", "TOPRIGHT", "TOPLEFT", "TOP", "BOTTOM", "CENTER", "LEFT", "RIGHT" },
-            kinds = STK, label = "Stack text anchor", short = "Anchor", dep = { field = "stackText" } },
-        stackX = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK, label = "Stack text X", short = "Offset X", dep = { field = "stackText" } },
-        stackY = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK, label = "Stack text Y", short = "Offset Y", dep = { field = "stackText" } },
+            kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text anchor", short = "Anchor", dep = STACK_ON },
+        stackX = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text X", short = "Offset X", dep = STACK_ON },
+        stackY = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text Y", short = "Offset Y", dep = STACK_ON },
         -- A charge spell's count apart from its aura's stack count, which keeps
         -- the rows above (Factory.StyleChargeSpot).
         chargeTextOwn = { d = false, t = "bool", kinds = SP, showIf = ButtonOverShows,
@@ -2344,13 +2359,13 @@ Schema.icon = {
         stackStrata = { adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, kinds = { spell = true, item = true, timer = true,
             ammo = true, enchant = true, special = true, groupbuff = true }, label = "Stack text strata", short = "Strata",
             showIf = function(r) return Schema.TextStrataShows(r, "text", "stackPinTo") end, dep = { field = "stackText" } },
-        stackShadow = { adv = "text", d = false, t = "bool", kinds = STK, label = "Stack text shadow", short = "Shadow", dep = { field = "stackText" } },
+        stackShadow = { adv = "text", d = false, t = "bool", kinds = STK, label = "Stack text shadow", short = "Shadow", dep = STACK_ON },
         stackShadowColor = { adv = "text", d = { 0, 0, 0, 1 }, t = "color", alpha = true, kinds = STK, label = "Stack shadow color", short = "Shadow color",
-            dep = { { field = "stackText" }, { field = "stackShadow" } } },
+            dep = { STACK_ON, { field = "stackShadow" } } },
         stackShadowX = { adv = "text", d = 1, t = "int", min = -5, max = 5, kinds = STK, label = "Stack shadow X", short = "Shadow X",
-            dep = { { field = "stackText" }, { field = "stackShadow" } } },
+            dep = { STACK_ON, { field = "stackShadow" } } },
         stackShadowY = { adv = "text", d = -1, t = "int", min = -5, max = 5, kinds = STK, label = "Stack shadow Y", short = "Shadow Y",
-            dep = { { field = "stackText" }, { field = "stackShadow" } } },
+            dep = { STACK_ON, { field = "stackShadow" } } },
         -- not an aura's: the game's button draws that count, and it cannot move in combat
         stackPinTo = { inherit = false, d = "own", t = "enum", values = Schema.PIN_TO, labels = Schema.PIN_LABELS,
             kinds = { spell = true, item = true, timer = true, ammo = true, enchant = true, special = true, groupbuff = true },
@@ -2366,36 +2381,37 @@ Schema.icon = {
         -- The engine prints an aura's count only above 1 unless it is handed a
         -- NumericRuleFormatter. The same formatter carries a color escape per
         -- breakpoint, so the count stays secret and the engine colors it.
-        stackShowSingle = { d = false, t = "bool", kinds = AU, label = "Show count at 1 stack", dep = { field = "stackText" } },
+        stackShowSingle = { d = false, t = "bool", kinds = AAX, showIf = AuraCountShows, label = "Show count at 1 stack", dep = STACK_ON },
         -- stkBandCount bands are in play: one when switched on (from 3
         -- stacks, green), "+ Add band" for more.
-        stackColorBands = { inherit = false, d = false, t = "bool", kinds = AU, label = "Color by stack count", dep = { field = "stackText" } },
-        stkBand1Min = { inherit = false, d = 3, t = "int", min = 1, max = 999, kinds = AU, label = "Band 1: from (stacks)",
-            dep = { { field = "stackText" }, { field = "stackColorBands" } } },
-        stkBand1Color = { inherit = false, d = { 0.48, 0.85, 0.56, 1 }, t = "color", kinds = AU, label = "Band 1 color",
-            dep = { { field = "stackText" }, { field = "stackColorBands" } } },
-        stkBand2Min = { inherit = false, d = 6, t = "int", min = 1, max = 999, kinds = AU, label = "Band 2: from (stacks)",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 2 } } },
-        stkBand2Color = { inherit = false, d = { 0.95, 0.75, 0.2, 1 }, t = "color", kinds = AU, label = "Band 2 color",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 2 } } },
-        stkBand3Min = { inherit = false, d = 10, t = "int", min = 1, max = 999, kinds = AU, label = "Band 3: from (stacks)",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 3 } } },
-        stkBand3Color = { inherit = false, d = { 0.9, 0.15, 0.15, 1 }, t = "color", kinds = AU, label = "Band 3 color",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 3 } } },
-        stkBand4Min = { inherit = false, d = 15, t = "int", min = 1, max = 999, kinds = AU, label = "Band 4: from (stacks)",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 4 } } },
-        stkBand4Color = { inherit = false, d = { 0.4, 0.7, 1, 1 }, t = "color", kinds = AU, label = "Band 4 color",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 4 } } },
-        stkBand5Min = { inherit = false, d = 20, t = "int", min = 1, max = 999, kinds = AU, label = "Band 5: from (stacks)",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 5 } } },
-        stkBand5Color = { inherit = false, d = { 0.75, 0.45, 1, 1 }, t = "color", kinds = AU, label = "Band 5 color",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 5 } } },
-        stkBand6Min = { inherit = false, d = 30, t = "int", min = 1, max = 999, kinds = AU, label = "Band 6: from (stacks)",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 6 } } },
-        stkBand6Color = { inherit = false, d = { 1, 1, 1, 1 }, t = "color", kinds = AU, label = "Band 6 color",
-            dep = { { field = "stackText" }, { field = "stackColorBands" }, { field = "stkBandCount", min = 6 } } },
-        stkBandCount = { inherit = false, d = 1, t = "int", min = 1, max = 6, kinds = AU, adds = "band",
-            label = "Number of stack bands", dep = { { field = "stackText" }, { field = "stackColorBands" } } },
+        stackColorBands = { inherit = false, d = false, t = "bool", kinds = AAX, showIf = AuraCountShows,
+            label = "Color by stack count", dep = STACK_ON },
+        stkBand1Min = { inherit = false, d = 3, t = "int", min = 1, max = 999, kinds = AAX, showIf = AuraCountShows, label = "Band 1: from (stacks)",
+            dep = { STACK_ON, { field = "stackColorBands" } } },
+        stkBand1Color = { inherit = false, d = { 0.48, 0.85, 0.56, 1 }, t = "color", kinds = AAX, showIf = AuraCountShows, label = "Band 1 color",
+            dep = { STACK_ON, { field = "stackColorBands" } } },
+        stkBand2Min = { inherit = false, d = 6, t = "int", min = 1, max = 999, kinds = AAX, showIf = AuraCountShows, label = "Band 2: from (stacks)",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 2 } } },
+        stkBand2Color = { inherit = false, d = { 0.95, 0.75, 0.2, 1 }, t = "color", kinds = AAX, showIf = AuraCountShows, label = "Band 2 color",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 2 } } },
+        stkBand3Min = { inherit = false, d = 10, t = "int", min = 1, max = 999, kinds = AAX, showIf = AuraCountShows, label = "Band 3: from (stacks)",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 3 } } },
+        stkBand3Color = { inherit = false, d = { 0.9, 0.15, 0.15, 1 }, t = "color", kinds = AAX, showIf = AuraCountShows, label = "Band 3 color",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 3 } } },
+        stkBand4Min = { inherit = false, d = 15, t = "int", min = 1, max = 999, kinds = AAX, showIf = AuraCountShows, label = "Band 4: from (stacks)",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 4 } } },
+        stkBand4Color = { inherit = false, d = { 0.4, 0.7, 1, 1 }, t = "color", kinds = AAX, showIf = AuraCountShows, label = "Band 4 color",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 4 } } },
+        stkBand5Min = { inherit = false, d = 20, t = "int", min = 1, max = 999, kinds = AAX, showIf = AuraCountShows, label = "Band 5: from (stacks)",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 5 } } },
+        stkBand5Color = { inherit = false, d = { 0.75, 0.45, 1, 1 }, t = "color", kinds = AAX, showIf = AuraCountShows, label = "Band 5 color",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 5 } } },
+        stkBand6Min = { inherit = false, d = 30, t = "int", min = 1, max = 999, kinds = AAX, showIf = AuraCountShows, label = "Band 6: from (stacks)",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 6 } } },
+        stkBand6Color = { inherit = false, d = { 1, 1, 1, 1 }, t = "color", kinds = AAX, showIf = AuraCountShows, label = "Band 6 color",
+            dep = { STACK_ON, { field = "stackColorBands" }, { field = "stkBandCount", min = 6 } } },
+        stkBandCount = { inherit = false, d = 1, t = "int", min = 1, max = 6, kinds = AAX, showIf = AuraCountShows, adds = "band",
+            label = "Number of stack bands", dep = { STACK_ON, { field = "stackColorBands" } } },
         -- A charge spell's count colored by its charges (Factory.ApplyChargeBands):
         -- chgBandCount bands in play, drawn in the order of their counts. One
         -- when switched on (from 2, green); each added band reaches lower.

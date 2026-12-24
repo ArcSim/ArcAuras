@@ -10899,8 +10899,13 @@ local function BuildIconEditor(parent)
     local stackDef = Block("Text", "Stacks", "Stack & charges", "text", {
         "stackText", "stackFont", "stackSize", "stackColor", "stackOutline", "stackShadow",
         "stackShadowColor", "stackShadowX", "stackShadowY", "stackAnchor", "stackX", "stackY", "stackStrata", "hideChargeAtZero",
-        "stackShowZero", "stackShowSingle",
+        "stackShowZero",
     }, { kindOnly = { spell = true, item = true, timer = true, aura = true, enchant = true } })
+    -- a cooldown icon has it with its Aura stacks, below
+    More(stackDef, "text", { "stackShowSingle" }, { vis = function()
+        local r = SelIcon()
+        return stackDef.vis() and r ~= nil and r.kind == "aura"
+    end })
     -- an aura's count is the game button's, which cannot move in combat
     Options.BuildYield()
     if Options.TextPinRows then
@@ -10914,6 +10919,13 @@ local function BuildIconEditor(parent)
         { vis = function() return stackDef.vis() and AuraOnIcon("spell") end })
     -- the aura's own stack count, the same switch as its Aura stacks effect
     Sub(stackDef, "Aura stacks", "text", { "auraStacks" }, { vis = function() return stackDef.vis() and AuraOnIcon() end })
+    local function AuraCountOn()
+        local r = SelIcon()
+        return stackDef.vis() and r ~= nil and (r.kind == "aura" or Store.Resolve(r, "text", "auraStacks") ~= false)
+    end
+    More(stackDef, "text", { "stackShowSingle" }, { noLook = true, vis = function()
+        return AuraCountOn() and AuraOnIcon()
+    end })
     Sub(stackDef, "Color by count", "text", {
         "stackColorBands",
         "stkBand1Min", "stkBand1Color", "stkBand2Min", "stkBand2Color",
@@ -10921,7 +10933,7 @@ local function BuildIconEditor(parent)
         "stkBand4Min", "stkBand4Color", "stkBand5Min", "stkBand5Color",
         "stkBand6Min", "stkBand6Color",
         "stkBandCount",
-    })
+    }, { vis = AuraCountOn })
     -- a charge spell's count by its charges (the aura's stacks keep the rows above)
     Sub(stackDef, "Color by charges", "text", {
         "chargeColorBands",

@@ -1,4 +1,4 @@
--- AD_Special_DoomWinds: the Doom Winds tracker, a 600-card deck of Maelstrom Weapon stacks holding 3 procs (12.2: a chance rising with each spend since the last proc), read off a Nature wolf's arrival (the wolf path) or the Cooldown Manager's Doom Winds item frame (the CDM path).
+-- AD_Special_DoomWinds: the Doom Winds tracker, a 600-card deck of Maelstrom Weapon stacks holding 3 procs (12.2: a chance rising with the Maelstrom spent since the last Doom Winds), read off a Nature wolf's arrival (the wolf path) or the Cooldown Manager's Doom Winds item frame (the CDM path).
 -- Registers "dw" on the Special hub; the shared MSW engine's consumes draw; a record's driver.forceCDM picks the CDM path while a wolf talent is taken. Every branch, window and order is ProcTracker's deck file.
 -- frame.auraInstanceID is secret even in the open world, so the CDM path keys off which callback fires plus a plain nil-check; it reads Blizzard fields only and hooks frames.
 local ADDON, NS = ...
@@ -24,6 +24,9 @@ local WOLF_WINDOW = 0.25
 local FLAP_WINDOW = 0.5
 local ASC_NODE_ID = 92219
 local ASC_ENTRY_ID = 114291
+-- the two IDs an Ascendance press can report, as the Maelstrom engine reads them
+local ASC_SPELL_ID = 114051
+local ASC_BUFF_ID = 114049
 local CDM_VIEWERS = { "BuffIconCooldownViewer", "BuffBarCooldownViewer", "EssentialCooldownViewer", "UtilityCooldownViewer" }
 local CDM_OWNER = "ArcAurasSpecialDW"
 
@@ -51,30 +54,27 @@ local wolfFired = false
 local rehookPending = false
 local MSW = nil
 
--- 12.2 has no deck: each stack spent outside Ascendance is a try at RISE_B + RISE_A x N, N the
--- spends since the last proc. Doom Winds lasts RISE_UP s from the proc (the wolves): a spend
--- inside it never procs and adds RISE_LOCKED to N. s (stacks since) and exp (procs the rule
--- expected) are for the probe.
+-- 12.2 has no deck: a spender rolls once, at RISE_CAST % per stack it uses plus RISE_SPENT % per
+-- stack spent since the last Doom Winds (s). A proc and pressing Ascendance both start s again.
+-- Doom Winds lasts RISE_UP s from the proc (the wolves): a spend inside it never procs and adds
+-- nothing. n (spends since) is shown, exp (procs the rule expected) is for the probe.
 local IS_122 = ((select(4, GetBuildInfo()) or 0) >= 120200)
-local RISE_A, RISE_B, RISE_LOCKED, RISE_BAR, RISE_UP = 0.012, 0.01, 0, 20, 4
+local RISE_CAST, RISE_SPENT, RISE_BAR, RISE_UP = 2, 1, 20, 4
 local rise = { s = 0, n = 0, procs = 0, exp = 0, last = nil }
 
--- the chance a spend of k stacks procs when it is the Nth since the last proc
-local function RiseChance(n, k)
-    local h = RISE_B + RISE_A * n
-    if h >= 1 then return 100 end
-    return (1 - (1 - h) ^ k) * 100
+-- the chance (0 to 100) that a spend of k stacks procs now
+local function RiseChance(k)
+    if k <= 0 then return 0 end
+    return math.min(100, RISE_CAST * k + RISE_SPENT * rise.s)
 end
 
 local function RiseAdvance(n)
     if not IS_122 then return end
-    if rise.last and GetTime() - rise.last < RISE_UP then
-        rise.n = rise.n + RISE_LOCKED
-    else
+    if not (rise.last and GetTime() - rise.last < RISE_UP) then
         rise.n = rise.n + 1
-        rise.exp = rise.exp + RiseChance(rise.n, n) / 100
+        rise.exp = rise.exp + RiseChance(n) / 100
+        rise.s = rise.s + n
     end
-    rise.s = rise.s + n
     -- a dev probe logs the tracker's own spends and procs, never its own guesses
     if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("ArcAuras.DWSpend", n, rise.s) end
 end
@@ -86,6 +86,13 @@ local function RiseGain()
     if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("ArcAuras.DWProc", at, rise.procs, rise.exp) end
 end
 
+-- Ascendance brings its own Doom Winds: the count starts again, and no proc is counted
+local function RiseAscended()
+    if not IS_122 then return end
+    rise.s, rise.n = 0, 0
+    SP.Update("dw")
+end
+
 -- no deck on 12.2: the Riptide counter's shape (the chance in the middle, spends since
 -- the last proc above it), never spent, no violations
 local function RiseRead(drv)
@@ -95,7 +102,7 @@ local function RiseRead(drv)
     return {
         pos = whole, size = RISE_BAR, left = RISE_BAR - math.min(whole, RISE_BAR), drawn = math.min(n, RISE_BAR),
         procs = 0, max = 1, procsLeft = 1, count = whole, totalProcs = rise.procs,
-        chance = RiseChance(n + 1, spend), viol = 0, deck = 1,
+        chance = RiseChance(spend), viol = 0, deck = 1,
         exp = ("%.1f"):format(rise.exp), expN = rise.exp, nRaw = n,
     }
 end
@@ -371,6 +378,7 @@ local function OnCast(unit, _, spellArg)
     local sid = SP.SpellID(spellArg)
     if not sid then return end
     if sid == DW_CAST_ID then BufPush(hardCastBuf) end
+    if sid == ASC_SPELL_ID or sid == ASC_BUFF_ID then RiseAscended() end
 end
 
 local function OnOverrideUpdated()

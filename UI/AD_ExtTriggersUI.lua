@@ -305,25 +305,18 @@ end
 
 -- Opens the list under the field b for slot k of r.
 function XU.OpenPicker(owner, b, r, k, Relay)
-    local aura = NS.ExtTriggers.Kind(r, k) == "aura"
     local rid = r.id
-    local function pick(sid)
-        local rr = Store.Get(rid)
-        if rr and aura then
-            Set(rr, k, "Spell", sid)
-        elseif rr then
-            XU.SetSpell(rr, k, sid)
-        end
+    if NS.ExtTriggers.Kind(r, k) == "aura" then
+        XU.OpenAuraList(owner, b, r, k, {}, function(ids)
+            local rr = Store.Get(rid)
+            if rr then Set(rr, k, "Spell", ids[1]) end
+        end, Relay)
+        return
     end
-    XU.OpenList(owner, b, { rid = rid, k = k, all = aura and XU.LayoutAuras(r) or XU.LayoutSpells(r),
-        cap = aura and "AURAS IN THIS LAYOUT" or "COOLDOWNS IN THIS LAYOUT",
-        empty = aura and "No aura icons in this layout" or "No other cooldown icons in this layout",
-        miss = "None match: press Enter to use it",
-        pick = pick,
-        enter = function(text)
-            local id = XU.Resolve(text)
-            if id then pop.onPick(id) end
-        end }, Relay)
+    XU.OpenSpellList(owner, b, r, k, {}, function(sid)
+        local rr = Store.Get(rid)
+        if rr then XU.SetSpell(rr, k, sid) end
+    end, Relay)
 end
 
 -- how many found rows a list draws

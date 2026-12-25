@@ -235,7 +235,9 @@ function Options.StackColorSummary(rec)
     local bands = B.StackBands(rec, M)
     local segmented = B.StackSegmented and B.StackSegmented(rec)
     local Tr = AT.Tr
-    if not bands then
+    if NS.Schema.EachStackOn(rec) and Store.Resolve(rec, "stackcolors", "scEnabled") == true then
+        parts[#parts + 1] = Tr("Each stack")
+    elseif not bands then
         parts[#parts + 1] = Tr("Fill color at every stack")
     elseif segmented then
         local lo = 1
@@ -852,9 +854,39 @@ end
 -- row: stored as unit = player + unit2 = target. The icon's own buttons run it
 -- (a spell's aura, an aura icon outside a Dynamic aura group).
 Options.TWO_UNITS = "playertarget"
+-- An aura bar on several units, or on a buff and a debuff (Bars\AD_BarUnits.lua):
+-- where the game can stack one over the other, and never in a packing group,
+-- whose bars ride the group's own buttons.
+function Options.BarUnitsOK(rec)
+    local BU, D = NS.Bars and NS.Bars.Units, NS.DriverAura
+    if not (BU and D and D.EraserAvailable and D.EraserAvailable()) or rec.barKind ~= "aura" then return false end
+    return not (NS.AuraBarRows and NS.AuraBarRows.Packs(rec))
+end
+-- the aura type an aura icon or bar runs, its units moved along
+function Options.SetAuraType(d, v)
+    -- Pin the unit it watches (a petbuff record keeps its pet), then move it off
+    -- a unit this type cannot match on. You, then your target fits either type
+    -- (your buff, then the target's).
+    local unit = NS.DriverAura.ShapeOf(d)
+    local list = NS.DriverAura.UnitList(d) and NS.DriverAura.UnitTokens(d)
+    d.auraType = v
+    if list then
+        -- several units keep the ones this type can match on
+        local keep = {}
+        for _, u in ipairs(list) do
+            if Options.AuraUnitAllowed(d, u, v) then keep[#keep + 1] = u end
+        end
+        if #keep == 0 then keep[1] = "target" end
+        Options.SetUnitList(d, keep)
+        return
+    end
+    if not NS.DriverAura.TwoUnits(d) and not Options.AuraUnitAllowed(d, unit, v) then unit = "target" end
+    d.unit = unit
+end
 function Options.TwoUnitsOK(rec)
     local D = NS.DriverAura
     if not (rec and D and D.IsAvailable()) then return false end
+    if rec.type == "bar" then return Options.BarUnitsOK(rec) end
     if rec.kind == "spell" then return true end
     if rec.kind ~= "aura" then return false end
     local g = rec.groupId and Store.Get(rec.groupId)
@@ -916,7 +948,11 @@ function Options.UnitPickItems(rec, d)
     end
     -- an aura icon's own units (not the aura on a spell icon)
     -- a debuff type draws a piece per unit in a Dynamic aura group's rows too
-    if rec and rec.kind == "aura" and d == rec.driver
+    if rec and rec.type == "bar" and d == rec.driver then
+        if Options.BarUnitsOK(rec) or NS.DriverAura.UnitList(d) then
+            items[#items + 1] = { value = Options.SEVERAL_UNITS, text = "Several units" }
+        end
+    elseif rec and rec.kind == "aura" and d == rec.driver
         and (Options.TwoUnitsOK(rec) or NS.DriverAura.UnitList(d) or NS.DriverAura.TypeOf(d)) then
         if Options.UnitPick(d) == Options.GROUP_PICK or Options.AuraUnitAllowed(d, Options.GROUP_PICK) then
             items[#items + 1] = { value = Options.GROUP_PICK, text = "Any group member" }
@@ -924,6 +960,123 @@ function Options.UnitPickItems(rec, d)
         items[#items + 1] = { value = Options.SEVERAL_UNITS, text = "Several units" }
     end
     return items
+end
+-- Several units: a box per unit, in the order they win (party = party 1 to 4).
+-- Sel() = the record, vis() = its aura rows show, noun = "bar" on a bar.
+function Options.UnitBoxes(pg, Sel, vis, noun)
+    local UNIT_BOXES = { { key = "player", text = "You" }, { key = "target", text = "Target" },
+        { key = "focus", text = "Focus" }, { key = "pet", text = "Pet" }, { key = "party", text = "Party" },
+        { key = "raid", text = "Raid" }, { key = "group", text = "Any group member" },
+        { key = "pets", text = "Group pets" } }
+    -- a bar's units are single ones: every unit is a whole bar of its own
+    if noun == "bar" then for i = #UNIT_BOXES, 6, -1 do UNIT_BOXES[i] = nil end end
+    local function Tokens(key)
+        if key == "party" then return { "party1", "party2", "party3", "party4" } end
+        return { key }
+    end
+    local function Units(d)
+        local set = {}
+        local list = NS.DriverAura.UnitList(d) and NS.DriverAura.UnitTokens(d)
+        for _, u in ipairs(list or { (NS.DriverAura.ShapeOf(d)) }) do set[u] = true end
+        return set
+    end
+    local severalVis = function()
+        local r = Sel()
+        return vis() and r ~= nil and Options.UnitPick(r.driver) == Options.SEVERAL_UNITS
+    end
+    local row = AT.AddRow(pg, AT.LAY.rowH, severalVis)
+    local lbl = AT.RowLabel(row, "Units")
+    -- two lines so the narrowest window fits them: one-unit boxes, then the group words
+    local SECOND = 6
+    local boxes, prev, line = {}, nil, row
+    for i, b in ipairs(UNIT_BOXES) do
+        if i == SECOND then
+            line = AT.AddRow(pg, AT.LAY.rowH, severalVis)
+            prev = nil
+        end
+        local cb = AT.MakeCheckbox(line)
+        if prev then cb:SetPoint("LEFT", prev, "RIGHT", 12, 0) end
+        local fs = line:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(AT.FONT, 12, "")
+        fs:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+        fs:SetText(AT.Tr(b.text))
+        fs:SetPoint("LEFT", cb, "RIGHT", 5, 0)
+        local hit = CreateFrame("Button", nil, line)
+        hit:SetPoint("TOPLEFT", cb, "TOPLEFT", 0, 0)
+        hit:SetPoint("BOTTOMRIGHT", cb, "BOTTOMRIGHT", fs:GetStringWidth() + 5, 0)
+        local function Allowed(d)
+            for _, t in ipairs(Tokens(b.key)) do
+                if not Options.AuraUnitAllowed(d, t) then return false end
+            end
+            return true
+        end
+        local function Flip()
+            AT.CloseDropdown()
+            local r = Sel()
+            if not r then return end
+            local d = r.driver
+            local set = Units(d)
+            local on = not set[Tokens(b.key)[1]]
+            if on and not Allowed(d) then return end
+            for _, t in ipairs(Tokens(b.key)) do set[t] = on or nil end
+            local list = {}
+            for u in pairs(set) do list[#list + 1] = u end
+            -- the last box stays: an item watches at least one unit
+            if #list == 0 then return end
+            Options.SetUnitList(d, list)
+            PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "Master")
+            Store.Dirty("style", r.id)
+            AT.LayoutPage(pg)
+        end
+        cb:SetScript("OnClick", Flip)
+        hit:SetScript("OnClick", Flip)
+        hit:SetScript("OnEnter", function() cb:SetHover(true) end)
+        hit:SetScript("OnLeave", function() cb:SetHover(false) end)
+        local function Tip()
+            local r = Sel()
+            if r and not Allowed(r.driver) then
+                return "The game does not let addons match this aura type on that unit by spell ID."
+            end
+            if b.key == "pets" then
+                return "Your party's pets, and the raid's while Raid or Any group member is ticked."
+            end
+            if b.key == "group" then
+                return "You and your party, or everyone in your raid while you are in one."
+            end
+            return "Watched in this order: the first unit that has the aura is the one you see."
+        end
+        AT.Tooltip(hit, b.text, Tip)
+        AT.Tooltip(cb, b.text, Tip)
+        boxes[i] = { cb = cb, fs = fs, key = b.key, Allowed = Allowed }
+        if i == 1 then row._colLabel, row._colCtrl = lbl, cb end
+        if i == SECOND then line._colCtrl = cb end
+        prev = fs
+    end
+    -- what trails each line's first box: every label and the boxes after it
+    local function Trail(from, to)
+        local t = 0
+        for i = from, to do
+            local x = boxes[i]
+            if i > from then t = t + 12 + (x.cb:GetWidth() or 0) end
+            t = t + 5 + (x.fs:GetStringWidth() or 0)
+        end
+        return math.ceil(t)
+    end
+    row._colTrail = Trail(1, math.min(SECOND - 1, #boxes))
+    if line ~= row then line._colTrail = Trail(SECOND, #boxes) end
+    row._adUnits = boxes
+    row._sync = function()
+        local r = Sel()
+        if not r then return end
+        local set = Units(r.driver)
+        for _, x in ipairs(boxes) do
+            x.cb:SetOn(set[Tokens(x.key)[1]] == true)
+            local ok = x.Allowed(r.driver)
+            x.cb:SetAlpha(ok and 1 or 0.35)
+            x.fs:SetAlpha(ok and 1 or 0.35)
+        end
+    end
+    return row
 end
 -- The row SectionRows just made for a field: the current section's last match.
 function Options.RowFor(pg, section, field)
@@ -9251,6 +9404,13 @@ local function BuildIconEditor(parent)
         function() return auraVis() and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
         "Spell IDs this icon lights for, separated by commas or spaces. One icon covers all of them. The first ID sets its art and name.",
         "e.g. 2825, 32182, 80353")
+    -- what those IDs are
+    Options.BuildYield()
+    if Options.TrackList then
+        Options.TrackList.ListRow(pg, "Auras",
+            function() return auraVis() and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
+            SelIcon, nil, function(r) return NS.DriverAura.SpellIDList(r.driver) end)
+    end
     -- Forever's ranks share only a name: the icon can follow the one you know
     Options.BuildYield()
     AT.RowToggle(pg, "Follow my rank",
@@ -9278,26 +9438,7 @@ local function BuildIconEditor(parent)
         function(v)
             local r = SelIcon()
             if not r then return end
-            local d = r.driver
-            -- Pin the unit the icon watches (a petbuff record keeps its pet),
-            -- then move it off a unit this type cannot match on. You, then
-            -- your target fits either type (your buff, then the target's).
-            local unit = NS.DriverAura.ShapeOf(d)
-            local list = NS.DriverAura.UnitList(d) and NS.DriverAura.UnitTokens(d)
-            d.auraType = v
-            if list then
-                -- several units keep the ones this type can match on
-                local keep = {}
-                for _, u in ipairs(list) do
-                    if Options.AuraUnitAllowed(d, u, v) then keep[#keep + 1] = u end
-                end
-                if #keep == 0 then keep[1] = "target" end
-                Options.SetUnitList(d, keep)
-                Store.Dirty("style", r.id)
-                return
-            end
-            if not NS.DriverAura.TwoUnits(d) and not Options.AuraUnitAllowed(d, unit, v) then unit = "target" end
-            d.unit = unit
+            Options.SetAuraType(r.driver, v)
             Store.Dirty("style", r.id)
         end,
         function() return {
@@ -9329,119 +9470,7 @@ local function BuildIconEditor(parent)
     AT.Tooltip(unitRow, "On unit",
         "Who carries the aura: buffs on you, your pet, party and friends, debuffs on enemies. The game hides the opposite from addons.")
     Options.BuildYield()
-    -- Several units: a box per unit, in the order they win (party = party 1 to 4)
-    do
-        local UNIT_BOXES = { { key = "player", text = "You" }, { key = "target", text = "Target" },
-            { key = "focus", text = "Focus" }, { key = "pet", text = "Pet" }, { key = "party", text = "Party" },
-            { key = "raid", text = "Raid" }, { key = "group", text = "Any group member" },
-            { key = "pets", text = "Group pets" } }
-        local function Tokens(key)
-            if key == "party" then return { "party1", "party2", "party3", "party4" } end
-            return { key }
-        end
-        local function Units(d)
-            local set = {}
-            local list = NS.DriverAura.UnitList(d) and NS.DriverAura.UnitTokens(d)
-            for _, u in ipairs(list or { (NS.DriverAura.ShapeOf(d)) }) do set[u] = true end
-            return set
-        end
-        local severalVis = function()
-            local r = SelIcon()
-            return auraVis() and r ~= nil and Options.UnitPick(r.driver) == Options.SEVERAL_UNITS
-        end
-        local row = AT.AddRow(pg, AT.LAY.rowH, severalVis)
-        local lbl = AT.RowLabel(row, "Units")
-        -- two lines so the narrowest window fits them: one-unit boxes, then the group words
-        local SECOND = 6
-        local boxes, prev, line = {}, nil, row
-        for i, b in ipairs(UNIT_BOXES) do
-            if i == SECOND then
-                line = AT.AddRow(pg, AT.LAY.rowH, severalVis)
-                prev = nil
-            end
-            local cb = AT.MakeCheckbox(line)
-            if prev then cb:SetPoint("LEFT", prev, "RIGHT", 12, 0) end
-            local fs = line:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(AT.FONT, 12, "")
-            fs:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
-            fs:SetText(AT.Tr(b.text))
-            fs:SetPoint("LEFT", cb, "RIGHT", 5, 0)
-            local hit = CreateFrame("Button", nil, line)
-            hit:SetPoint("TOPLEFT", cb, "TOPLEFT", 0, 0)
-            hit:SetPoint("BOTTOMRIGHT", cb, "BOTTOMRIGHT", fs:GetStringWidth() + 5, 0)
-            local function Allowed(d)
-                for _, t in ipairs(Tokens(b.key)) do
-                    if not Options.AuraUnitAllowed(d, t) then return false end
-                end
-                return true
-            end
-            local function Flip()
-                AT.CloseDropdown()
-                local r = SelIcon()
-                if not r then return end
-                local d = r.driver
-                local set = Units(d)
-                local on = not set[Tokens(b.key)[1]]
-                if on and not Allowed(d) then return end
-                for _, t in ipairs(Tokens(b.key)) do set[t] = on or nil end
-                local list = {}
-                for u in pairs(set) do list[#list + 1] = u end
-                -- the last box stays: an icon watches at least one unit
-                if #list == 0 then return end
-                Options.SetUnitList(d, list)
-                PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "Master")
-                Store.Dirty("style", r.id)
-                AT.LayoutPage(pg)
-            end
-            cb:SetScript("OnClick", Flip)
-            hit:SetScript("OnClick", Flip)
-            hit:SetScript("OnEnter", function() cb:SetHover(true) end)
-            hit:SetScript("OnLeave", function() cb:SetHover(false) end)
-            local function Tip()
-                local r = SelIcon()
-                if r and not Allowed(r.driver) then
-                    return "The game does not let addons match this aura type on that unit by spell ID."
-                end
-                if b.key == "pets" then
-                    return "Your party's pets, and the raid's while Raid or Any group member is ticked."
-                end
-                if b.key == "group" then
-                    return "You and your party, or everyone in your raid while you are in one."
-                end
-                return "Watched in this order: the first unit that has the aura is the one you see."
-            end
-            AT.Tooltip(hit, b.text, Tip)
-            AT.Tooltip(cb, b.text, Tip)
-            boxes[i] = { cb = cb, fs = fs, key = b.key, Allowed = Allowed }
-            if i == 1 then row._colLabel, row._colCtrl = lbl, cb end
-            if i == SECOND then line._colCtrl = cb end
-            prev = fs
-        end
-        -- what trails each line's first box: every label and the boxes after it
-        local function Trail(from, to)
-            local t = 0
-            for i = from, to do
-                local x = boxes[i]
-                if i > from then t = t + 12 + (x.cb:GetWidth() or 0) end
-                t = t + 5 + (x.fs:GetStringWidth() or 0)
-            end
-            return math.ceil(t)
-        end
-        row._colTrail = Trail(1, SECOND - 1)
-        line._colTrail = Trail(SECOND, #boxes)
-        row._adUnits = boxes
-        row._sync = function()
-            local r = SelIcon()
-            if not r then return end
-            local set = Units(r.driver)
-            for _, x in ipairs(boxes) do
-                x.cb:SetOn(set[Tokens(x.key)[1]] == true)
-                local ok = x.Allowed(r.driver)
-                x.cb:SetAlpha(ok and 1 or 0.35)
-                x.fs:SetAlpha(ok and 1 or 0.35)
-            end
-        end
-    end
+    Options.UnitBoxes(pg, SelIcon, auraVis)
     Options.BuildYield()
     local casterRow = AT.RowDropdown(pg, win, "Cast by",
         function()
@@ -12809,16 +12838,17 @@ local function BuildBarPane()
         function(v)
             local r = SelBar()
             if not r then return end
-            local d = r.driver
-            -- pin the unit the bar watches now, then move it off a unit this
-            -- type cannot match on (the icons' rule)
-            local unit = NS.DriverAura.ShapeOf(d)
-            d.auraType = v
-            if not Options.AuraUnitAllowed(d, unit, v) then unit = "target" end
-            d.unit = unit
+            Options.SetAuraType(r.driver, v)
             Store.Dirty("style", r.id)
         end,
-        function() return { { value = "buff", text = "Buff" }, { value = "debuff", text = "Debuff" } } end,
+        function()
+            local items = { { value = "buff", text = "Buff" }, { value = "debuff", text = "Debuff" } }
+            local r = SelBar()
+            if r and (Options.BarUnitsOK(r) or r.driver.auraType == "both") then
+                items[#items + 1] = { value = "both", text = "Buff or debuff" }
+            end
+            return items
+        end,
         barAuraVis)
     -- On unit and Cast by, read through NS.DriverAura.ShapeOf, so an older bar
     -- record (no unit, an ownOnly flag) shows what it actually does.
@@ -12826,21 +12856,23 @@ local function BuildBarPane()
     local barUnitRow = AT.RowDropdown(pg, win, "On unit",
         function()
             local r = SelBar()
-            return r and (NS.DriverAura.ShapeOf(r.driver))
+            return r and Options.UnitPick(r.driver)
         end,
         function(v)
             local r = SelBar()
             if not r then return end
-            r.driver.unit = v
+            Options.SetUnitPick(r.driver, v)
             Store.Dirty("style", r.id)
         end,
         function()
             local r = SelBar()
             if not r then return {} end
-            return Options.AuraUnitItems(r.driver, nil, (NS.DriverAura.ShapeOf(r.driver)))
+            return Options.UnitPickItems(r, r.driver)
         end,
         barAuraVis)
     AT.Tooltip(barUnitRow, "On unit", "Who carries the aura: buffs on you, your pet, party and friends, debuffs on enemies. The game hides the opposite from addons.")
+    Options.BuildYield()
+    Options.UnitBoxes(pg, SelBar, barAuraVis, "bar")
     Options.BuildYield()
     local barCasterRow = AT.RowDropdown(pg, win, "Cast by",
         function()
@@ -13439,7 +13471,7 @@ local function BuildBarPane()
     -- A resource bar in pips style draws cells: no bar size, fill, marks or
     -- cost preview; the Style block sizes and colours the cells.
     local function IsPips(r)
-        if r.barKind == "timer" and r.barMode == "stack" then
+        if r.barKind == "timer" and r.barMode == "stack" and Schema.NotRing(r) then
             local s = Store.Resolve(r, "stacklook", "style")
             return s == "pips" or s == "icons"
         end
@@ -13522,9 +13554,9 @@ local function BuildBarPane()
         "cellShape", "cellWidth", "cellHeight", "cellSpacing", "cellEmptyTint",
     })
     BarSub(cellVis, "Icons", "stacklook", { "iconArt", "iconDim", "iconColorUnlit" })
-    BarSub(cellVis, "Segments", "stacklook", { "segGap" })
-    -- aura and cooldown duration bars: a straight bar or a ring (it decides
-    -- the frame, so it leads); per bar, never a default
+    BarSub(cellVis, "Segments", "stacklook", { "segFrame", "segGap" })
+    -- a straight bar or a ring (it decides the frame, so it leads); per bar,
+    -- never a default
     BarBlock("Shape", "fill", "Appearance", { "shape", "ringThick", "ringStart", "ringDir" }, nil, SF, true)
     -- bar style only: the bar's own size
     local sizeVis = BarBlock("Bar Size", "size", "Appearance", {
@@ -13817,14 +13849,32 @@ local function BuildBarPane()
     BarBlock("Fold", "resource", "Appearance", {
         "foldOn", "foldColor",
     }, function(r) return Schema.Foldable(r) end, FC)
+    -- an aura's or a custom bar's stacks, drawn as one bar
+    BarBlock("Fold", "stacklook", "Appearance", {
+        "foldOn", "foldColor",
+    }, function(r) return r._adDefaults ~= nil or Schema.StackFoldable(r) end, FC)
     -- Pips style: the cells' banding by position (an aura stack bar's is
     -- Stack Colors below).
-    local pointVis = BarBlock("Point Colors", "stackcolors", "Effects", {
-        "scEnabled", "sc2Value", "sc2Color", "sc3Value", "sc3Color",
-        "sc4Value", "sc4Color", "scCount", "maxColorEnabled", "maxColor",
-    }, IsPips, "Points")
+    -- a fresh list per block: a block's own list can grow
+    function Options.StackFields()
+        return { "scEnabled", "sc2Value", "sc2Color", "sc3Value", "sc3Color",
+            "sc4Value", "sc4Color", "sc5Value", "sc5Color", "sc6Value", "sc6Color",
+            "scCount", "maxColorEnabled", "maxColor", "scBy", "scEachColors",
+            "scText", "scGlow", "scGlowFrom", "scGlowType", "scGlowColor" }
+    end
+    local pointVis = BarBlock("Point Colors", "stackcolors", "Effects", Options.StackFields(),
+        IsPips, "Points", nil, { rows = function(vis)
+        SectionRows(pg, "bar", "stackcolors", SelBar, vis, { "scEnabled" })
+        local function Steps(on)
+            SectionRows(pg, "bar", "stackcolors", SelBar, on, {
+                "sc2Value", "sc2Color", "sc3Value", "sc3Color", "sc4Value", "sc4Color",
+                "sc5Value", "sc5Color", "sc6Value", "sc6Color", "scCount" })
+            AT.RowDesc(pg, "Each band colors its point and every point after it.", 20, on)
+        end
+        if Options.BarEffects then Options.BarEffects.StackRows(pg, SelBar, vis, SectionRows, Steps) end
+        SectionRows(pg, "bar", "stackcolors", SelBar, vis, { "maxColorEnabled", "maxColor" })
+    end })
     Options.BuildYield()
-    AT.RowDesc(pg, "Each band colors its point and every point after it.", 20, pointVis)
     local segsVis = BarBlock("Segments", "segments", "Appearance", {
         "segmentsShow", "segmentCount", "segmentSpacing", "dividerColor",
     }, nil, FC)
@@ -13833,27 +13883,25 @@ local function BuildBarPane()
     }, nil, "Charges")
     -- Time bands, stack colors, power and health bands and a swing bar's
     -- ability colours, each block gated on kind and mode by the schema.
-    -- an aura bar's bands sit along its length, so an aura ring has none; a
-    -- cooldown ring keeps them (the whole fill takes the colour)
     BarBlock("Thresholds", "thresholds", "Effects", {
         "threshEnabled", "threshAsSeconds", "threshCdSeconds", "threshRef",
         "thresh2Value", "thresh2Color", "thresh3Value", "thresh3Color",
         "thresh4Value", "thresh4Color", "threshCount", "threshText",
-    }, function(r) return not (r.barKind == "aura" and Schema.BarRing(r)) end, "Time left", nil, { noTitle = true, rows = function(vis)
+        "threshGlow", "threshGlowAt", "threshGlowType", "threshGlowColor",
+    }, nil, "Time left", nil, { noTitle = true, rows = function(vis)
         if Options.BarEffects then Options.BarEffects.TimeRows(pg, SelBar, vis, SectionRows) end
     end })
     -- aura stack bars only here: a resource bar's banding is Point Colors
     -- above (pips style), and a continuous fill has no per-point cells
-    BarBlock("Stack Colors", "stackcolors", "Effects", {
-        "scEnabled", "sc2Value", "sc2Color", "sc3Value", "sc3Color",
-        "sc4Value", "sc4Color", "scCount", "maxColorEnabled", "maxColor",
-    }, function(r)
+    BarBlock("Stack Colors", "stackcolors", "Effects", Options.StackFields(), function(r)
         -- a totem bar colours by its totems out, when it counts them
         if r.barKind == "totembar" then return r._adDefaults ~= nil or Schema.TotemBarCounts(r) end
         return r.barKind ~= "resource"
     end, "Stacks", nil, { noTitle = true, rows = function(vis)
-        if Options.BarEffects then Options.BarEffects.StepsRows(pg, SelBar, vis, Options.BarEffects.STEPS.stacks) end
-        SectionRows(pg, "bar", "stackcolors", SelBar, vis, { "maxColorEnabled", "maxColor" })
+        local BE = Options.BarEffects
+        if BE then
+            BE.StackCards(pg, SelBar, vis, SectionRows, function(on) BE.StepsRows(pg, SelBar, on, BE.STEPS.stacks) end)
+        end
     end })
     -- health bars: colour by health percent (a low-health warning, the
     -- execute range); wins over the Bar color while a band applies
@@ -13988,11 +14036,10 @@ local function BuildBarPane()
     -- Appearance > Ticks: tick marks for every counted bar ("Every point" draws
     -- one per unit from the live maximum), laid out once per size or setting
     -- change.
-    -- a ring has no straight edge to mark
     local tickVis = BarBlock("Ticks", "ticks", "Appearance", {
         "ticksShow", "tickMode", "tickPercent", "tickValues", "tickAsPercent",
         "tickScale",
-    }, function(r) return NotPips(r) and Schema.NotRing(r) end)
+    }, function(r) return NotPips(r) and not Schema.EachSegment(r) end)
     -- A swing bar's ticks before the swing lands, in the same box right after
     -- the custom ticks, so both kinds of tick are found in one place. They
     -- are fill fields: a def of their own puts them in the push bar's fill
@@ -15062,7 +15109,7 @@ local function BuildAddWindow()
             return AW.Classic() and addState.cat == "Bar" and (bk == "cooldown" or bk == "aura" or bk == "timer")
         end,
         function() AT.LayoutPage(pg) end)
-    -- an aura or cooldown duration bar can be a ring (fill.shape)
+    -- the bars that can be a ring (fill.shape)
     AT.RowDropdown(pg, addWin, "Shape",
         function() return addState.barShape or "bar" end,
         function(v) addState.barShape = v end,
@@ -15074,7 +15121,7 @@ local function BuildAddWindow()
         end,
         function()
             local bk = addState.barKind or "cooldown"
-            return addState.cat == "Bar" and Schema.RING_KINDS[bk] == true and addState.barMode ~= "stack"
+            return addState.cat == "Bar" and Schema.CanRing(bk, addState.barMode)
                 and Enum ~= nil and Enum.StatusBarRenderMode ~= nil
         end)
     -- a Custom Bar's name and art (UI\AD_CustomOptions.lua)
@@ -15692,7 +15739,7 @@ local function BuildAddWindow()
                 name = (C_Spell.GetSpellName and C_Spell.GetSpellName(sid)) or ("Spell " .. sid) -- raw-id: the Add window's typed spell
             end
             local rec = Store.NewBar(layoutId, bk, driver, name, mode)
-            if rec and addState.barShape == "ring" and Schema.RING_KINDS[bk] and mode ~= "stack" then
+            if rec and addState.barShape == "ring" and Schema.CanRing(bk, mode) then
                 Store.SetBarShape(rec, "ring")
             end
             if rec then
@@ -19225,6 +19272,10 @@ Options.Search.SHAPES = {
     { "auraUnits", function(L, G, add)
         add(Store.NewIcon("aura", { spellID = 100, auraType = "buff", unit = "player", units = { "player", "target" } },
             nil, L.id, "units"))
+    end },
+    { "barUnits", function(L, G, add)
+        add(Store.NewBar(L.id, "aura", { spellID = 100, auraType = "buff", unit = "player", units = { "player", "target" } },
+            "units", "stack"))
     end },
     { "totemSpell", function(L, G, add) add(Store.NewIcon("totem", { spellID = 100 }, nil, L.id, "totem")) end },
     { "auraTotem", function(L, G, add)

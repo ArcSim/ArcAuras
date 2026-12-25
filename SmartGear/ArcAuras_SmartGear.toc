@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 120200, 16001
+## Interface: 120100, 120105, 120107, 120200, 16001
 ## AllowLoadGameType: standard, camelot
 ## Title: Arc Auras: Smart Gear
 ## Notes: Gear that swaps by your rules, slot by slot. Part of Arc Auras; set it up on its Modules page.

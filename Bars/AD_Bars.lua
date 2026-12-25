@@ -208,9 +208,10 @@ local lsmOwner, lsmHooked = {}, false   -- the media library's callback owner
 -- handlers close over it
 local ForEach
 
--- Levels over the fill (F), bottom to top. The aura composition: one engine
--- button + its bar per slot, two levels each, base + up to 8 layers (3 flip
--- bands = 6, a max-colour layer, the shade) = F+1..F+18. Then the border
+-- Levels over the fill (F), bottom to top. The aura composition (Bars.AuraRung):
+-- the game's buttons draw nothing and share F+1, the base fill is on F+2 and each
+-- layer one over the last: up to 15 (5 flip bands = 10, a max-colour layer, 3
+-- time covers, the shade) = F+17, the re-show cover on F+18. Then the border
 -- style's frame, the bar glows, a while-missing glow's button over its glow,
 -- a kind's own marks that ride a frame of their own (a swing bar's off-hand
 -- mark and label, a resource bar's recharge countdowns), and the overlay host
@@ -273,7 +274,7 @@ local function IsEditMode()
 end
 
 -- How many of a section's three bands are in use (1-3; absent = all three).
--- top: the section's own cap (power colors take four, the rest three)
+-- top: the section's own cap (stack colors take five, power colors four, the rest three)
 local function BandCount(rec, section, field, top)
     top = top or 3
     local n = tonumber(R(rec, section, field)) or 3
@@ -363,7 +364,8 @@ end
 
 -- Ring bars (fill.shape "ring", Schema.BarRing): the fill is a ring picture
 -- the game fills radially (StatusBar Radial mode) from the same timer; the
--- background is that picture dimmed. No border, ticks, bands or sheen.
+-- background is that picture dimmed. No sheen. An aura ring's colours, a stack
+-- bar's segments and the tick marks are arcs of the turn (Bars\AD_RingStack.lua).
 -- inner / outer radius per thickness, as ring_bars.lua draws them (thin to thick)
 Bars.RING_RATIO = { xthin = 0.93, thin = 0.86, slim = 0.82, narrow = 0.78, medium = 0.72, bold = 0.63, thick = 0.54 }
 Bars.RING_ART = {}
@@ -397,26 +399,29 @@ function Bars.RingEdge(frame)
     end
     return t
 end
+function Bars.PlaceRingCuts(hole, cut, fill, rec, b)
+    local key = R(rec, "fill", "ringThick")
+    if not Bars.RING_ART[key] then key = "medium" end
+    local d = b / Bars.RING_INNER[key]
+    hole:SetTexture(Bars.RING_DIR .. "AD_RingHole_" .. key, "CLAMPTOWHITE", "CLAMPTOWHITE")
+    hole:ClearAllPoints()
+    hole:SetPoint("TOPLEFT", fill, "TOPLEFT", d, -d)
+    hole:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", -d, d)
+    cut:SetTexture(Bars.RING_DIR .. "AD_RingCut_" .. key, "CLAMPTOWHITE", "CLAMPTOWHITE")
+    cut:ClearAllPoints()
+    cut:SetAllPoints(fill)
+end
 -- outer: the bar's rect; fill: the ring's (pulled in by the thickness b)
 function Bars.PlaceRingEdge(t, outer, fill, rec, b, c, on)
     if not (t and on) then
         if t then t:Hide() end
         return
     end
-    local key = R(rec, "fill", "ringThick")
-    if not Bars.RING_ART[key] then key = "medium" end
     local m = t._adMasks
     m[1]:SetTexture(Bars.RING_DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     m[1]:ClearAllPoints()
     m[1]:SetAllPoints(outer)
-    local d = b / Bars.RING_INNER[key]
-    m[2]:SetTexture(Bars.RING_DIR .. "AD_RingHole_" .. key, "CLAMPTOWHITE", "CLAMPTOWHITE")
-    m[2]:ClearAllPoints()
-    m[2]:SetPoint("TOPLEFT", fill, "TOPLEFT", d, -d)
-    m[2]:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", -d, d)
-    m[3]:SetTexture(Bars.RING_DIR .. "AD_RingCut_" .. key, "CLAMPTOWHITE", "CLAMPTOWHITE")
-    m[3]:ClearAllPoints()
-    m[3]:SetAllPoints(fill)
+    Bars.PlaceRingCuts(m[2], m[3], fill, rec, b)
     t:ClearAllPoints()
     t:SetAllPoints(outer)
     t:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
@@ -456,13 +461,23 @@ end
 
 -- Bar math: pure helpers, exported on Bars for the offline harness.
 
+-- Each stack its own colour, where a bar draws a cell per stack: [i] = stack
+-- i's colour, a hole = the bar's own; nil while the bar colours by steps.
+-- (text: for the stack number, whatever the fill does)
+function Bars.StackEach(rec, text)
+    if R(rec, "stackcolors", "scEnabled") ~= true or not NS.Schema.EachStackOn(rec) then return nil end
+    if not text and not Bars.StackFillOn(rec) then return nil end
+    return NS.Schema.StackList(R(rec, "stackcolors", "scEachColors"))
+end
+
 -- the stack-colour bands of an aura stack bar: sorted ascending, each
 -- { from = stack, color }, only bands inside (1, max]; nil when off. Equal
 -- starts keep the later band.
-local function StackBands(rec, maxStacks)
-    if R(rec, "stackcolors", "scEnabled") ~= true then return nil end
+local function StackBands(rec, maxStacks, text)
+    if R(rec, "stackcolors", "scEnabled") ~= true or Bars.StackEach(rec, text) then return nil end
+    if not text and not Bars.StackFillOn(rec) then return nil end
     local list = {}
-    for i = 2, 1 + BandCount(rec, "stackcolors", "scCount") do
+    for i = 2, 1 + BandCount(rec, "stackcolors", "scCount", NS.Schema.STACK_COLORS) do
         local v = R(rec, "stackcolors", "sc" .. i .. "Value") or 0
         if v > 1 and v <= maxStacks then
             list[#list + 1] = { from = v, n = i,
@@ -479,18 +494,98 @@ local function StackBands(rec, maxStacks)
 end
 Bars.StackBands = StackBands
 
+-- Stacks' Fill color: off, its steps colour the number alone
+function Bars.StackFillOn(rec) return R(rec, "stackcolors", "scFill") ~= false end
+-- the fill's colour at the maximum, or nil
+function Bars.StackMaxColor(rec, text)
+    if R(rec, "stackcolors", "maxColorEnabled") ~= true then return nil end
+    if not text and not Bars.StackFillOn(rec) then return nil end
+    return R(rec, "stackcolors", "maxColor") or { 0, 1, 0, 1 }
+end
+
+-- The stack number's colours (Stacks' Text color): { from, color } from the
+-- lowest count up, color false on the text's own; nil while it is off.
+function Bars.StackTextBands(rec, maxStacks)
+    if R(rec, "stackcolors", "scText") ~= true then return nil end
+    local M = math.max(1, math.floor(tonumber(maxStacks) or 1))
+    local top = Bars.StackMaxColor(rec, true)
+    local out = {}
+    local function Add(from, color)
+        if not (top and from >= M) then out[#out + 1] = { from = from, color = color } end
+    end
+    local each = Bars.StackEach(rec, true)
+    if each then
+        for i = 1, M do Add(i, each[i] or false) end
+    else
+        for _, b in ipairs(StackBands(rec, M, true) or {}) do Add(b.from, b.color) end
+    end
+    if top then out[#out + 1] = { from = M, color = top } end
+    return #out > 0 and out or nil
+end
+
+-- The number of a bar whose count Lua can read (a Custom bar, a totem bar, the
+-- preview): the colour of the highest step reached, else its own.
+function Bars.PaintStackText(e, count, maxStacks)
+    local fs = e.shell and e.shell.texts and e.shell.texts.stk
+    if not fs then return end
+    local c
+    for _, b in ipairs(Bars.StackTextBands(e.rec, maxStacks) or {}) do
+        if count >= b.from then c = b.color or nil end
+    end
+    if not c and not e.stkTinted then return end
+    e.stkTinted = c ~= nil or nil
+    c = c or R(e.rec, "text", "stkColor") or { 0.95, 0.97, 1, 1 }
+    fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+end
+
 -- A count Lua can read (a Custom stack bar's): the colour the whole fill
 -- wears, the highest step reached, nil for the bar's own.
-function Bars.StackFlipColor(rec, count, maxStacks)
+-- On a folded bar (half = its stacks per lap) the second answer is the second
+-- lap's colour: a step past the middle colours that lap alone.
+function Bars.StackFlipColor(rec, count, maxStacks, half)
     local M = math.max(1, tonumber(maxStacks) or 1)
-    local c
+    local c, lap = nil, half and (R(rec, "stacklook", "foldColor") or { 1, 0.5, 0, 1 }) or nil
     for _, b in ipairs(StackBands(rec, M) or {}) do
-        if count >= b.from then c = b.color end
+        if count >= b.from then
+            if half and b.from > half then lap = b.color else c = b.color end
+        end
     end
-    if count >= M and R(rec, "stackcolors", "maxColorEnabled") == true then
-        c = R(rec, "stackcolors", "maxColor") or c
+    if count >= M and Bars.StackMaxColor(rec) then
+        c = Bars.StackMaxColor(rec)
+        if half then lap = c end
     end
-    return c
+    return c, lap
+end
+
+-- The second lap of a bar whose count Lua reads (a custom bar, the preview):
+-- one fill over the bar's own, from the middle on. No half: it goes.
+function Bars.LapBar(entry, half, count, color)
+    local lb = entry.lapBar
+    if not half then
+        if lb then lb:Hide() end
+        return
+    end
+    local shell, rec = entry.shell, entry.rec
+    if not lb then
+        lb = CreateFrame("StatusBar", nil, shell)
+        entry.lapBar = lb
+    end
+    lb:SetFrameLevel(shell.fill:GetFrameLevel() + 1)
+    lb:ClearAllPoints()
+    lb:SetAllPoints(shell.fill)
+    local ring = Bars.RingOn(rec)
+    lb:SetOrientation(not ring and R(rec, "fill", "orientation") == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+    lb:SetReverseFill(not ring and R(rec, "fill", "reverseFill") == true)
+    local path = ring and Bars.RingArt(rec) or ResolveBarTexture(R(rec, "fill", "texture"))
+    if entry.lapPath ~= path then
+        entry.lapPath = path
+        lb:SetStatusBarTexture(path)
+    end
+    Bars.DressRing(lb, lb:GetStatusBarTexture(), rec, ring)
+    lb:SetMinMaxValues(half, 2 * half)
+    lb:SetValue(count)
+    lb:SetStatusBarColor(color[1], color[2], color[3], color[4] or 1)
+    lb:Show()
 end
 
 -- The time bands of a duration bar, sorted ascending by fraction of the full
@@ -541,6 +636,15 @@ function Bars.StacksAbove(rec)
     return Store.BarFxFirst(rec, "Stacks", "Time left") == true
 end
 
+-- A folded stack bar's stacks per lap (half its maximum, an odd one rounded
+-- up, as a resource bar's fold); nil while it runs straight through.
+function Bars.FoldHalf(rec, maxStacks)
+    local M = tonumber(maxStacks) or 0
+    if M < 2 or R(rec, "stacklook", "foldOn") ~= true or not NS.Schema.StackFoldable(rec) then return nil end
+    if rec.barKind == "aura" and Bars.StackSegmented(rec) then return nil end
+    return math.ceil(M / 2)
+end
+
 -- Aura stack composition: the extra engine-driven fills a bar needs and where
 -- they sit. Each layer: { kind, minA, maxA (the engine's applications window),
 -- x0, x1 (fractions of the bar), color, imm }; every layer starts at count 0,
@@ -551,6 +655,8 @@ end
 --   track = a full-length fill masked to [f..1] (side "high"): paints [f..count]
 --   step  = an overhanging fill masked to [0..f]: empty below maxA, full at it
 --           (its edge crosses the window between maxA - 1 and maxA: pv, span)
+--   a step with long = 2 is a folded bar's second lap: two bars long, its
+--           origin one bar before the start, so its edge enters past the middle
 -- Returns the layers and the base fill colour.
 local function StackLayerPlan(rec, maxStacks, segmented)
     -- A step filling the window [0..f] once the count reaches T: on the
@@ -565,6 +671,19 @@ local function StackLayerPlan(rec, maxStacks, segmented)
     local layers = {}
     local baseColor = R(rec, "fill", "color") or { 0.247, 0.788, 0.949, 1 }
     local fillColor = baseColor
+    local half = not segmented and Bars.FoldHalf(rec, M) or nil
+    local lapped = false
+    local function Lap(f, side, color)
+        layers[#layers + 1] = { kind = "step", side = side, f = f, pv = 0.5, long = 2, minA = 0, maxA = 2 * half,
+            x0 = (side == "high") and f or 0, x1 = 1, color = color }
+    end
+    -- the second lap over every colour of the first, under its own
+    local function SecondLap()
+        if half and not lapped then
+            lapped = true
+            Lap(1, "low", R(rec, "stacklook", "foldColor") or { 1, 0.5, 0, 1 })
+        end
+    end
     if bands then
         if segmented then
             -- Position colouring: the base paints the top band's colour
@@ -583,20 +702,36 @@ local function StackLayerPlan(rec, maxStacks, segmented)
             -- colour. P paints [T .. count]; Q paints [0 .. T] once the count
             -- reaches T (the wipe hides inside one integer step). Higher
             -- bands draw on top.
+            local full = half or M
             for k = 1, #bands do
                 local T, c = bands[k].from, bands[k].color
-                if T < M then
+                if half and T > half then
+                    -- past the middle a step colours the second lap alone
+                    SecondLap()
+                    local f = (T - half) / half
+                    if f < 1 then Lap(f, "high", c) end
+                    layers[#layers + 1] = StackStep(T, f, c)
+                elseif half then
+                    if T < full then
+                        layers[#layers + 1] = { kind = "track", side = "high", f = T / full, minA = 0, maxA = full,
+                            x0 = T / full, x1 = 1, color = c }
+                    end
+                    layers[#layers + 1] = StackStep(T, T / full, c)
+                elseif T < M then
                     layers[#layers + 1] = { kind = "track", side = "high", f = T / M, minA = 0, maxA = M,
                         x0 = T / M, x1 = 1, color = c }
+                    layers[#layers + 1] = StackStep(T, T / M, c)
+                else
+                    layers[#layers + 1] = StackStep(T, 1, c)
                 end
-                layers[#layers + 1] = StackStep(T, T / M, c)
             end
         end
     end
+    SecondLap()
     -- offered where the setting is (clients with the applications window)
-    if R(rec, "stackcolors", "maxColorEnabled") == true and NS.AuraAppWindow == true then
+    if Bars.StackMaxColor(rec) and NS.AuraAppWindow == true then
         -- continuous: the whole fill at max; segmented: the last segment
-        local c = R(rec, "stackcolors", "maxColor") or { 0, 1, 0, 1 }
+        local c = Bars.StackMaxColor(rec)
         if segmented then
             layers[#layers + 1] = { kind = "track", side = "high", f = (M - 1) / M, minA = 0, maxA = M,
                 x0 = (M - 1) / M, x1 = 1, color = c, imm = true }
@@ -643,18 +778,18 @@ end
 function Bars.StackCellPlan(rec, maxStacks)
     local M = math.max(1, maxStacks or 1)
     local base = R(rec, "fill", "color") or { 0.247, 0.788, 0.949, 1 }
-    local bands = StackBands(rec, M)
-    local maxC = (R(rec, "stackcolors", "maxColorEnabled") == true)
-        and (R(rec, "stackcolors", "maxColor") or { 0, 1, 0, 1 }) or nil
+    local bands, each = StackBands(rec, M), Bars.StackEach(rec)
+    local maxC = Bars.StackMaxColor(rec)
+    local over = NS.Schema.SegOverlap(rec) or nil
     local layers = {}
     for i = 1, M do
-        local c = base
+        local c = each and each[i] or base
         for _, b in ipairs(bands or {}) do
             if b.from <= i then c = b.color end
         end
         if maxC and i == M then c = maxC end
         layers[i] = { kind = "cell", i = i, n = M, minA = i - 1, maxA = i,
-            x0 = (i - 1) / M, x1 = i / M, color = c, imm = true }
+            x0 = (i - 1) / M, x1 = i / M, color = c, imm = true, over = over }
     end
     return layers, base
 end
@@ -662,7 +797,9 @@ end
 -- Cell i's span in whole physical pixels along a fill of totalPx pixels: the
 -- room left after the gaps is shared by one rounding, so every gap is exactly
 -- gapPx, every cell within a pixel of the others, and the last ends at the end.
+-- A gap under 0 overlaps them, each start still a pixel past the one before.
 function Bars.SegSpan(i, n, totalPx, gapPx)
+    gapPx = math.max(gapPx, math.min(0, n - totalPx))
     local room = math.max(n, totalPx - (n - 1) * gapPx)
     -- every cell the same width; the pixels n does not divide go to the ends
     local w = math.floor(room / n)
@@ -948,8 +1085,6 @@ local function TextBands(entry)
     local rec = entry.rec
     if R(rec, "thresholds", "threshEnabled") ~= true
         or R(rec, "thresholds", "threshText") ~= true then return nil end
-    -- an aura ring has no thresholds (AuraPlan), its text none either
-    if entry.kind == "aura" and Bars.RingOn(rec) then return nil end
     local ref
     if entry.kind == "aura" then
         ref = R(rec, "thresholds", "threshRef") or 30
@@ -1219,6 +1354,7 @@ local function ApplyChromeOwnership(entry)
     for i = 1, entry.tickCount or 0 do
         if sh.ticks[i] then sh.ticks[i]:SetShown(not own) end
     end
+    if entry.ringMarks then Bars.Ring.DrawMarks(sh.overlay, sh.fill, entry, not own) end
     if entry.iconF then entry.iconF:SetAlpha(own and 0 or 1) end
     if own then
         if sh.borderF then sh.borderF:Hide() end
@@ -1339,7 +1475,8 @@ local function CellStyle(entry)
     if entry.kind == "resource" then
         return (R(rec, "resource", "style") == "pips") and "pips" or nil
     end
-    if entry.kind == "timer" and entry.mode == "stack" then
+    -- a ring's segments are arcs (Bars\AD_RingStack.lua)
+    if entry.kind == "timer" and entry.mode == "stack" and not Bars.RingOn(rec) then
         local s = R(rec, "stacklook", "style")
         if s == "pips" or s == "icons" or s == "segmented" then return s end
     end
@@ -1348,6 +1485,12 @@ local function CellStyle(entry)
     return nil
 end
 Bars.CellStyle = CellStyle
+
+-- Segments inside one border and background, the bar's own.
+function Bars.SegWhole(rec)
+    return NS.Schema.SegWhole(rec)
+end
+
 -- where each kind keeps its cell settings
 local RES_CELL = { sec = "resource", shape = "pipShape", w = "pipWidth", h = "pipHeight", gap = "pipSpacing",
     tint = "pipEmptyTint" }
@@ -1359,14 +1502,18 @@ local function ApplyStyle(entry)
 
     -- Pips (one cell per item): the shell's own background, border and sheen
     -- stand down, since every cell carries them (LayoutPips).
-    local pipsOn = CellStyle(entry) ~= nil
+    local cellStyle = CellStyle(entry)
+    local pipsOn = cellStyle ~= nil
     entry.pipsOn = pipsOn
+    -- cells that wear the background and border themselves
+    local ownDress = pipsOn and not (cellStyle == "segmented" and Bars.SegWhole(rec))
+    if ownDress or not pipsOn then entry.segTrim = nil end
     local ring = Bars.RingOn(rec)
     entry.ring = ring
 
     -- The background defaults to the fill's texture, dimmed, so the empty
     -- part of the bar shows the pattern faintly; a ring's is its picture.
-    local bgShow = R(rec, "look", "bgShow") ~= false and not pipsOn
+    local bgShow = R(rec, "look", "bgShow") ~= false and not ownDress
     local bgC = R(rec, "look", "bgColor") or { 0.039, 0.067, 0.125, 1 }
     local bgKey = R(rec, "look", "bgTexture")
     local bgPath = ring and Bars.RingArt(rec)
@@ -1384,7 +1531,7 @@ local function ApplyStyle(entry)
     -- idle icon box)
     entry.bgPath, entry.bgRGBA = bgPath, { bgC[1], bgC[2], bgC[3], bgShow and bgA or 0 }
 
-    local borderOn = R(rec, "look", "borderEnabled") ~= false and not pipsOn
+    local borderOn = R(rec, "look", "borderEnabled") ~= false and not ownDress
     local bc = R(rec, "look", "borderColor") or { 0.114, 0.165, 0.247, 1 }
     if R(rec, "look", "useClassColorBorder") == true then
         local _, tag = UnitClass("player")
@@ -1415,6 +1562,10 @@ local function ApplyStyle(entry)
         edgeOut = Bars.EdgeOut(edgeFile, px, Px(shell))
     end
     entry.edgeOut = edgeOut
+    -- a ring split into segments: each may wear the background and border itself
+    local ringEach = Bars.Ring ~= nil and Bars.Ring.Style(entry, entry.bgRGBA,
+        borderOn and { px = px, rgba = { bc[1], bc[2], bc[3], bc[4] or 1 } } or nil)
+    if ringEach then shell.bg:SetVertexColor(bgC[1], bgC[2], bgC[3], 0) end
     if borderOn and edgeFile then
         local bf = shell.borderF
         if not bf then
@@ -1442,13 +1593,14 @@ local function ApplyStyle(entry)
     -- The fill sits inside the border plus fillInset; in pips style the fill
     -- (the pip host) spans the whole frame.
     local inset = ((borderOn and not edgeFile) and px or 0)
-        + ((pipsOn or ring) and 0 or Px(shell) * (R(rec, "fill", "fillInset") or 0))
+        + ((ownDress or ring) and 0 or Px(shell) * (R(rec, "fill", "fillInset") or 0))
     -- kept for a swing bar's off-hand track, which splits this rect
     entry.fillInset = inset
     -- a counted bar's fill gives up its few spare pixels so every part is equal
     Bars.PlaceFill(entry, pipsOn or ring, true)
     -- a ring's border, kept for the button-owned copy too
-    entry.ringEdge = ring and borderOn and { px = px, rgba = { bc[1], bc[2], bc[3], bc[4] or 1 } } or nil
+    entry.ringEdge = ring and borderOn and not ringEach
+        and { px = px, rgba = { bc[1], bc[2], bc[3], bc[4] or 1 } } or nil
     if entry.ringEdge and not shell.ringEdge then shell.ringEdge = Bars.RingEdge(shell) end
     if shell.ringEdge then
         Bars.PlaceRingEdge(shell.ringEdge, shell, shell.fill, rec, px, bc, entry.ringEdge ~= nil)
@@ -1475,6 +1627,8 @@ local function ApplyStyle(entry)
     shell.sheen:SetAllPoints(shell.fillTex)
     ApplySheen(shell.sheen, rec, entry.texApplied)
     shell.fill:SetRotatesTexture(not ring and R(rec, "fill", "rotateTexture") == true)
+
+    if Bars.Ring and (ring or entry.ringHost) then Bars.Ring.Layout(entry) end
 
     -- Fill colour goes through SetStatusBarColor, reasserted here and after
     -- every refresh write; the curve ticker owns it while it runs.
@@ -1546,6 +1700,7 @@ local function ApplyVisibility(entry)
     -- a trigger on another spell's opacity (Bars\AD_BarTriggers.lua); never in edit sessions
     if Bars.Triggers and not IsEditMode() then alpha = alpha * Bars.Triggers.Alpha(entry) end
     entry.holder:SetAlpha(alpha)
+    if entry.unitHeld then Bars.Units.Fade(entry) end
     if entry.kind == "aura" and entry.traceAlpha ~= alpha and not (issecretvalue and issecretvalue(alpha)) then
         entry.traceAlpha = alpha
         Bars.Trace(entry, "alpha " .. alpha .. (entry.stateHidden and " (hidden)" or ""))
@@ -2635,7 +2790,8 @@ local function TickUnit(entry)
             -- match the cells: typed, else the game's, else 5.
             local m = AuraMaxStacks and AuraMaxStacks(rec)
                 or tonumber(rec.driver and rec.driver.maxStacks) or 5
-            return math.max(1, math.floor(m)), true
+            m = math.max(1, math.floor(m))
+            return Bars.FoldHalf(rec, m) or m, true
         end
         return nil, false
     elseif kind == "timer" then
@@ -2748,6 +2904,9 @@ end
 -- length less the gaps divides by the parts: at most parts - 1, split.
 function Bars.EvenTrim(entry, off)
     local shell, rec = entry.shell, entry.rec
+    -- segments inside one border: the cells' layout worked the spare pixels out
+    local st = entry.segTrim
+    if st and shell then return st[1], st[2] end
     if off or not shell then return 0, 0 end
     -- a bar nothing cuts into equal parts never reads a rect
     local n, gap = Bars.EvenParts(entry)
@@ -2981,6 +3140,14 @@ local function LayoutCostIcons(entry)
     entry.costIconCount = n
 end
 
+-- Color each tick's six colours (c = the first), nil while it is off
+function Bars.TickColors(rec, c)
+    if R(rec, "ticks", "tickColorEach") ~= true then return nil end
+    return { c, R(rec, "ticks", "tickColor2") or c, R(rec, "ticks", "tickColor3") or c,
+        R(rec, "ticks", "tickColor4") or c, R(rec, "ticks", "tickColor5") or c,
+        R(rec, "ticks", "tickColor6") or c }
+end
+
 local function LayoutTicks(entry)
     local shell, rec = entry.shell, entry.rec
     if Bars.RectHidden(shell.fill) then return end   -- pinned to a nameplate
@@ -2990,8 +3157,9 @@ local function LayoutTicks(entry)
     -- a pips bar draws cells. Other counted bars draw "Every point" marks
     -- from the live maximum.
     local fracs, from, markCols
-    -- a ring has no straight edge to mark
-    if not (entry.mode == "stack" and entry.kind == "cooldown") and not entry.pipsOn and not Bars.RingOn(rec) then
+    local ring = Bars.Ring ~= nil and Bars.RingOn(rec)
+    if not (entry.mode == "stack" and entry.kind == "cooldown")
+        and (not entry.pipsOn or entry.segPx) and not (ring and entry.ringEach) then
         local unitMax, integerUnit, costs = TickUnit(entry)
         fracs, from = TickFractions(rec, unitMax, integerUnit, costs)
     end
@@ -3000,6 +3168,11 @@ local function LayoutTicks(entry)
     -- reads, or a colour of its own per mark
     local KT = Bars.KINDS[entry.kind]
     if KT and KT.TickFractions then fracs, from, markCols = KT.TickFractions(entry) end
+    -- a ring's marks run across its band: none of the strips below
+    if ring or entry.ringMarks then
+        Bars.Ring.Marks(entry, ring and fracs or nil, from)
+        if ring then fracs = nil end
+    end
     if not fracs then
         for _, t in ipairs(pool) do t:Hide() end
         entry.tickCount = 0
@@ -3046,12 +3219,7 @@ local function LayoutTicks(entry)
     -- Color each tick: the nth number typed wears colour n (the Tick color
     -- first, the sixth past six), a cost mark the Tick color. Colour only: a
     -- mark's spot and size never depend on it.
-    local cols
-    if from and R(rec, "ticks", "tickColorEach") == true then
-        cols = { c, R(rec, "ticks", "tickColor2") or c, R(rec, "ticks", "tickColor3") or c,
-            R(rec, "ticks", "tickColor4") or c, R(rec, "ticks", "tickColor5") or c,
-            R(rec, "ticks", "tickColor6") or c }
-    end
+    local cols = from and Bars.TickColors(rec, c)
     entry.tickRGBAs = (cols or markCols) and {} or nil
     local len = vertical and H or W
     local cross = vertical and W or H
@@ -3088,6 +3256,9 @@ local function LayoutTicks(entry)
         t:ClearAllPoints()
         -- from the snapped position, measured from the fill origin
         local ev = evenM and Bars.EvenAt(lenPx, evenM, tn, n)
+        -- between two segments: centred in their gap
+        local sp = entry.segPx
+        if sp and evenM == entry.pipCount then ev = n * (sp[1] + sp[2]) - sp[2] + math.floor((sp[2] - tn) / 2) end
         local pos = (ev or (math.floor(len * p / px + 0.5) - lead)) * px
         if vertical then
             t:SetSize(tickCross, thick)
@@ -3459,11 +3630,15 @@ end
 -- each with its alpha, which the lit cell draws
 local function PipColor(entry, i, n, r, g, b, a)
     local rec = entry.rec
-    if i == n and R(rec, "stackcolors", "maxColorEnabled") == true then
-        local c = R(rec, "stackcolors", "maxColor") or { 0, 1, 0, 1 }
+    local top = i == n and Bars.StackMaxColor(rec)
+    if top then
+        local c = top
         return c[1], c[2], c[3], c[4] or 1
     end
     if R(rec, "stackcolors", "scEnabled") == true then
+        local each = Bars.StackEach(rec)
+        local own = each and each[i]
+        if own then return own[1], own[2], own[3], own[4] or 1 end
         local bands = StackBands(rec, n)
         if bands then
             for k = #bands, 1, -1 do
@@ -3591,6 +3766,8 @@ local function LayoutPips(entry)
         for _, p in ipairs(entry.pips or {}) do p.f:Hide() end
         entry.pipCount = 0
         entry.pipsW, entry.pipsH = nil, nil
+        entry.segTrim, entry.segPx = nil, nil
+        if entry.ringHost then Bars.Ring.Layout(entry) end
         -- bar style: recharge slots, charged marks, the fold's second lap
         if res and Bars.ResCells then Bars.ResCells.BarLaid(entry) end
         return
@@ -3617,6 +3794,7 @@ local function LayoutPips(entry)
     -- the centre anchor (rotation and the mask need it; their edges are soft).
     local function P(v) return math.max(px, math.floor(v / px + 0.5) * px) end
     local segs = style == "segmented"
+    local whole = segs and Bars.SegWhole(rec)
     local gap = math.floor((px * (R(rec, CF.sec, segs and "segGap" or CF.gap) or (segs and 2 or 4))) / px + 0.5) * px
     local sc = R(rec, "size", "scale") or 1
     -- each cell's length along the row: one size; segments split the bar's own
@@ -3633,12 +3811,30 @@ local function LayoutPips(entry)
         bh = P(bh or (R(rec, "size", "height") or 16) * sc)
         local total = vertical and bh or bw
         cross = vertical and bw or bh
+        if whole then
+            -- inside the bar's own border and padding
+            local frame = 2 * (entry.fillInset or 0)
+            total, cross = total - frame, math.max(px, cross - frame)
+            -- a gap the bar has no room for gives way before the segments do
+            local most = (n > 1) and math.max(0, math.floor((total / px - n) / (n - 1))) or 0
+            gap = math.min(gap, most * px)
+            -- overlapping: each start stays a pixel past the one before
+            if gap < 0 then gap = math.max(gap, math.min(0, n * px - total)) end
+        end
         local inner = total - gap * (n - 1)
         local base = math.max(px, math.floor(inner / n / px) * px)
         local spare = math.max(0, math.floor((inner - base * n) / px + 0.5))
         for i = 1, n do lens[i] = base end
         endPad = spare * px
         along = base
+        if whole then
+            -- the border closes up on the segments: the spare pixels leave the bar
+            local a = math.floor(spare / 2)
+            entry.segTrim = { a * px, (spare - a) * px }
+            entry.segPx = { math.floor(base / px + 0.5), math.floor(gap / px + 0.5) }
+            endPad = 0
+            Bars.PlaceFill(entry, true)
+        end
     else
         local pw = P(px * (R(rec, CF.sec, CF.w) or 28) * sc)
         local ph = P(px * (R(rec, CF.sec, CF.h) or 28) * sc)
@@ -3656,6 +3852,13 @@ local function LayoutPips(entry)
     -- land its corner on a half pixel, so the corner is re-snapped the way the
     -- engine's SnapPlacement does, unless an anchor owns the position.
     local holder = entry.holder
+    if whole then
+        -- the bar keeps its own size
+        entry.pipsW, entry.pipsH = nil, nil
+        holder = nil
+    else
+        entry.segTrim, entry.segPx = nil, nil
+    end
     -- pinned to a nameplate (secret rect): the rebuild already sized it free
     if holder and not Bars.RectHidden(holder) then
         local wantW = vertical and cross or envAlong
@@ -3686,7 +3889,7 @@ local function LayoutPips(entry)
     local shape = (not segs) and R(rec, CF.sec, CF.shape) or "square"
     local square = shape == "square"
     local rot = (shape == "diamond") and (math.pi / 4) or 0
-    local borderOn = R(rec, "look", "borderEnabled") ~= false
+    local borderOn = R(rec, "look", "borderEnabled") ~= false and not whole
     local bc = R(rec, "look", "borderColor") or { 0.114, 0.165, 0.247, 1 }
     if R(rec, "look", "useClassColorBorder") == true then
         local _, tag = UnitClass("player")
@@ -3702,7 +3905,7 @@ local function LayoutPips(entry)
     local icons = style == "icons"
     local artFile, al, ar, at0, ab = nil, 0, 1, 0, 1
     if icons then artFile, al, ar, at0, ab = CellArt(rec) end
-    local bgShow = R(rec, "look", "bgShow") ~= false
+    local bgShow = R(rec, "look", "bgShow") ~= false and not whole
     local bgC = R(rec, "look", "bgColor") or { 0.039, 0.067, 0.125, 1 }
     local bgA = bgShow and (R(rec, "look", "bgAlpha") or 1) or 0
     local bgKey = R(rec, "look", "bgTexture")
@@ -3720,6 +3923,10 @@ local function LayoutPips(entry)
         local p = EnsurePip(entry, i)
         local cell = lens[i]
         if i > 1 then at = at + lens[i - 1] + gap end
+        -- overlapping segments climb, each over the one before; the rest share a level
+        local low = fill:GetFrameLevel()
+        p.f:SetFrameLevel(gap < 0 and low or low + 2)
+        p.litBar:SetFrameLevel(gap < 0 and low + i or low + 3)
         p.f:ClearAllPoints()
         -- corner anchors, never LEFT / BOTTOM: a centred anchor halves an
         -- odd size difference into a half pixel
@@ -3764,6 +3971,13 @@ local function LayoutPips(entry)
         p.border:SetVertexColor(bc[1], bc[2], bc[3], borderOn and (bc[4] or 1) or 0)
         PlaceTex(p.bg, iw, ih, th)
         PlaceTex(p.dim, iw, ih, th)
+        if gap < 0 and i < n then
+            -- its empty tint ends where the next one starts, so none is drawn twice
+            local far = -gap
+            p.dim:ClearAllPoints()
+            p.dim:SetPoint("TOPLEFT", p.f, "TOPLEFT", (not vertical and rev) and far or 0, (vertical and not rev) and -far or 0)
+            p.dim:SetSize(vertical and iw or iw - far, vertical and ih - far or ih)
+        end
         p.bg:SetTexture(bgPath)
         p.bg:SetVertexColor(bgC[1], bgC[2], bgC[3], bgA)
         p.border:SetShown(not owned)
@@ -5348,6 +5562,47 @@ local function AuraFilter(d)
     return f
 end
 
+-- The lanes an aura bar runs on: its one unit, or one per unit and aura type
+-- (Bars\AD_BarUnits.lua). A packing group's bar rides the group's own button, one
+-- unit, and looks the same while the options are open.
+function Bars.AuraLanes(entry)
+    local BU, ABR = Bars.Units, NS.AuraBarRows
+    local list = BU and not entry.chain and not (ABR and ABR.Packs(entry.rec)) and BU.Lanes(entry) or nil
+    if list then return list end
+    local unit, harmful = AuraShape(entry.rec.driver)
+    return { { unit = unit, harmful = harmful } }
+end
+-- the engine filter of one lane
+function Bars.LaneFilter(d, lane)
+    local f = AuraFilter(d)
+    return (lane.harmful and "HARMFUL" or "HELPFUL") .. f:gsub("^%u+", "")
+end
+-- every slot of a lane, its text slot too
+function Bars.LaneSlots(l, fn)
+    for _, k in ipairs(l.keys) do fn(l.container, k) end
+    if l.tc then fn(l.tc, l.tkey) end
+end
+-- the lane of a composition on your own buffs, whose comings read plain
+function Bars.OwnLane(sub)
+    for _, l in ipairs(sub and sub.lanes or {}) do
+        if l.unit == "player" and not l.harmful then return l end
+    end
+    return nil
+end
+function Bars.HasUnit(sub, unit)
+    for _, l in ipairs(sub and sub.lanes or {}) do
+        if l.unit == unit then return true end
+    end
+    return false
+end
+-- a lane follows a token that can name someone else
+function Bars.OffPlayer(sub)
+    for _, l in ipairs(sub and sub.lanes or {}) do
+        if l.unit ~= "player" then return true end
+    end
+    return false
+end
+
 -- Presence without secrets: a table-or-nil fetch is nil-testable, and the
 -- by-name fetch takes the engine's filter string, so own-only presence matches
 -- own-only display. Returns true, false or nil (unknown): both fetches return
@@ -5355,14 +5610,14 @@ end
 -- instances on retail, where a plain nil comes back buff or not). Guards: the
 -- ShouldAurasBeSecret window, then the zero-value return shape (select("#")).
 local function AuraFetchCount(...) return select("#", ...), (...) end
-local function AuraPresent(entry)
+function Bars.PresentOn(entry, lane)
     local d = entry.rec.driver or {}
     -- the bar's aura or, while it follows your rank, your rank of it
     local ids = Store.TrackedAuraIDs(d)
     local sid = ids[1]
     if not sid then return false end
     if AuraSecretNow() then return nil end
-    local unit, harmful, caster = AuraShape(d)
+    local unit, harmful, caster = lane.unit, lane.harmful, select(3, AuraShape(d))
     local n, data
     -- By name with the lane's own filter string, so a caster choice narrows
     -- presence as it narrows the display; by ID covers any-caster buffs on you.
@@ -5373,7 +5628,7 @@ local function AuraPresent(entry)
         if issecretvalue and issecretvalue(nm) then return nil end
         if not nm then return false end
         n, data = AuraFetchCount(C_UnitAuras.GetAuraDataBySpellName(
-            unit, nm, AuraFilter(d)))
+            unit, nm, Bars.LaneFilter(d, lane)))
     else
         if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return false end
         for _, id in ipairs(ids) do
@@ -5383,6 +5638,16 @@ local function AuraPresent(entry)
     end
     if n == 0 then return nil end
     return data ~= nil
+end
+-- on any of its units: one plain yes answers, one unknown leaves it open
+local function AuraPresent(entry)
+    local some = false
+    for _, lane in ipairs(entry.auraLanes or Bars.AuraLanes(entry)) do
+        local p = Bars.PresentOn(entry, lane)
+        if p == true then return true end
+        if p == nil then some = nil end
+    end
+    return some
 end
 
 local function AuraPresentText(entry)
@@ -5426,17 +5691,21 @@ local function AuraSlotFilters(entry, parked)
     return { includeSpellIDs = parked and { [0] = true } or Bars.AuraIDs(d) }
 end
 
-local function AuraSetParked(entry, parked)
+-- lane nil = every lane of the composition
+local function AuraSetParked(entry, parked, lane)
     local sub = entry.auraSub
-    if not sub or sub.parked == parked then return end
+    if not sub then return end
     -- candidate filters are data-only (combat-legal by the engine contract);
-    -- every slot of the composition parks together
-    local f = AuraSlotFilters(entry, parked)
-    Bars.CoverQuiet()
-    for _, k in ipairs(sub.keys) do
-        sub.container:SetAuraSlotCandidateFilters(k, f)
+    -- every slot of a lane parks together
+    local f
+    for _, l in ipairs(sub.lanes) do
+        if (lane == nil or lane == l) and l.parked ~= parked then
+            f = f or AuraSlotFilters(entry, parked)
+            Bars.CoverQuiet()
+            Bars.LaneSlots(l, function(c, k) c:SetAuraSlotCandidateFilters(k, f) end)
+            l.parked = parked
+        end
     end
-    sub.parked = parked
 end
 
 -- The hide-when-inactive verdict off the non-secret presence. The engine
@@ -5477,15 +5746,22 @@ local function ArmAuraTargetWatch()
         local settled = true
         ForEach("aura", function(e)
             local sub = e.auraSub
-            if sub and sub.unit ~= "player" and (unit == nil or sub.unit == unit) then
-                if sub.hostilePark then
-                    local hostile = TargetHostileNow(sub.unit)
-                    if hostile == nil then settled = false else AuraSetParked(e, not hostile) end
+            local hit = false
+            for _, l in ipairs(sub and sub.lanes or {}) do
+                if l.unit ~= "player" and (unit == nil or l.unit == unit) then
+                    hit = true
+                    if l.hostilePark then
+                        local hostile = TargetHostileNow(l.unit)
+                        if hostile == nil then settled = false else AuraSetParked(e, not hostile, l) end
+                    end
+                    if type(l.container.UpdateAllAuras) == "function" then
+                        Bars.CoverQuiet()
+                        l.container:UpdateAllAuras()
+                        if l.tc then l.tc:UpdateAllAuras() end
+                    end
                 end
-                if type(sub.container.UpdateAllAuras) == "function" then
-                    Bars.CoverQuiet()
-                    sub.container:UpdateAllAuras()
-                end
+            end
+            if hit then
                 AuraPresenceSync(e)
                 Bars.AuraBlindSync(e)
             end
@@ -5534,7 +5810,7 @@ end
 local function ReleaseAuraTargetWatch()
     if not auraTargetArmed then return end
     for _, e in pairs(live) do
-        if e.auraSub and e.auraSub.unit ~= "player" then return end
+        if Bars.OffPlayer(e.auraSub) then return end
     end
     auraTargetArmed = false
     Events.Off("PLAYER_TARGET_CHANGED", "adbarsaura")
@@ -5551,8 +5827,21 @@ end
 function Bars.AuraFillAlpha(e)
     local sub, DA = e.auraSub, NS.DriverAura
     if not sub then return end
-    local blind = NS.AuraEngine1210 and DA and DA.LaneBlind and DA.LaneBlind(sub.unit, sub.harmful, e.rec)
-    sub.container:SetAlpha((blind or sub.returnVeil) and 0 or sub.priming and Bars.PRIME_ALPHA or 1)
+    local own = Bars.OwnLane(sub)
+    for _, l in ipairs(sub.lanes) do
+        local blind = NS.AuraEngine1210 and DA and DA.LaneBlind and DA.LaneBlind(l.unit, l.harmful, e.rec)
+        local a = 1
+        if blind then
+            a = 0
+        elseif l == own and sub.returnVeil then
+            -- a lane over others stays drawn, faintly: its covering piece holds
+            a = #sub.lanes > 1 and Bars.PRIME_ALPHA or 0
+        elseif l == sub.priming then
+            a = Bars.PRIME_ALPHA
+        end
+        l.container:SetAlpha(a)
+        if l.tc then l.tc:SetAlpha(a) end
+    end
 end
 
 -- The game draws a re-shown fill once at its last length before the new one
@@ -5567,8 +5856,7 @@ function Bars.PlainAdded(a)
 end
 -- your buff's plain instance now: id, false (gone) or nil (cannot tell)
 function Bars.PlainInstance(e)
-    local sub = e.auraSub
-    if not sub or sub.unit ~= "player" or sub.harmful or e.chain then return nil end
+    if not Bars.OwnLane(e.auraSub) or e.chain then return nil end
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
     for id in pairs(Bars.AuraIDs(e.rec.driver or {})) do
         if id ~= 0 then
@@ -5612,7 +5900,7 @@ Bars.COVER_EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_R
 Bars.COVER_UNIT_EVENTS = { "UNIT_FLAGS", "UNIT_FACTION" }
 Bars.COVER_UNITS = { "player", "target", "focus" }
 function Bars.CoverWanted(e)
-    return not e.chain and not e.ring and not e.pipsOn
+    return not e.chain and not e.pipsOn and not e.ringCells and (not e.ring or e.mode == "stack" or e.auraSplit == true)
 end
 -- the cover's color: the bar's background, solid unless it is mostly see-through
 function Bars.PaintCover(t, e)
@@ -5682,8 +5970,7 @@ function Bars.WatchReturns(info)
     end
     if not (full or added or removed) then return end
     ForEach("aura", function(e)
-        local sub = e.auraSub
-        if not sub or sub.unit ~= "player" or sub.harmful or e.chain then return end
+        if not Bars.OwnLane(e.auraSub) or e.chain then return end
         if full then
             e.plainInst = Bars.PlainInstance(e)
             return
@@ -5731,31 +6018,36 @@ Bars.PRIME_DELAY, Bars.PRIME_SHOW, Bars.PRIME_SETTLE, Bars.PRIME_ALPHA = 2, 0.3,
 function Bars.PrimeAura(e)
     local sub = e and e.auraSub
     if not (sub and sub.needsPrime) or sub.priming or IsEditMode() then return end
-    if sub.unit ~= "player" then
+    local l
+    for _, x in ipairs(sub.lanes) do
+        if x.unit == "player" then l = x break end
+    end
+    if not l then
         sub.needsPrime = nil
         return
     end
-    if AuraPresent(e) == true then
+    -- over other units' lanes it would cover them: only while all are known gone
+    local up = AuraPresent(e)
+    if up == true or (up == nil and #sub.lanes > 1) then
         sub.needsPrime = nil
         Bars.Trace(e, "prime=skip-aura-up")
         return
     end
-    sub.needsPrime, sub.priming = nil, true
+    sub.needsPrime, sub.priming = nil, l
     Bars.AuraFillAlpha(e)
-    local c = sub.container
-    for _, k in ipairs(sub.keys) do
+    Bars.LaneSlots(l, function(c, k)
         if c.SetAuraSlotFilterString then c:SetAuraSlotFilterString(k, "HELPFUL") end
         c:SetAuraSlotCandidateFilters(k, {})
-    end
+    end)
     Bars.Trace(e, "prime=any-buff")
     Bars.PrimeTexture(e, true)
     C_Timer.After(Bars.PRIME_SHOW, function()
         if e.auraSub ~= sub then return end
-        local fs, cf = AuraFilter(e.rec.driver or {}), AuraSlotFilters(e, sub.parked)
-        for _, k in ipairs(sub.keys) do
+        local fs, cf = Bars.LaneFilter(e.rec.driver or {}, l), AuraSlotFilters(e, l.parked)
+        Bars.LaneSlots(l, function(c, k)
             if c.SetAuraSlotFilterString then c:SetAuraSlotFilterString(k, fs) end
             c:SetAuraSlotCandidateFilters(k, cf)
-        end
+        end)
         Bars.Trace(e, "prime=own-filters")
         C_Timer.After(Bars.PRIME_SETTLE, function()
             sub.priming = nil
@@ -5865,7 +6157,22 @@ function Bars.MaxStacksFor(rec)
         local m = pt and cachedMax[pt]
         if m and m >= 2 and m <= 20 then return math.floor(m) end
     end
+    -- a custom bar's own Max stacks
+    if rec.barKind == "timer" then
+        local m = tonumber(rec.driver and rec.driver.maxStacks)
+        if m and m >= 1 then return math.floor(m) end
+    end
     return 5
+end
+
+-- The cells a bar draws one per stack: a folded row draws half, twenty at most.
+function Bars.StackCells(rec)
+    local n = tonumber(Bars.MaxStacksFor(rec)) or 5
+    if rec.barKind == "resource" and R(rec, "resource", "foldOn") == true and NS.Schema.Foldable(rec)
+        and Bars.ResCells then
+        n = Bars.ResCells.Half(n)
+    end
+    return math.max(1, math.min(NS.Schema.STACK_CELLS, math.floor(n)))
 end
 
 -- the countdown text recipe: decimals, M:SS and colour bands, one shared formatter
@@ -5886,7 +6193,33 @@ end
 -- The stack count from 1: the engine's default hides 0 and 1; this one hides
 -- only 0.
 local auraCountFmt
-local function AuraCountFormatter()
+-- its colours by count: a rule of the game's number format per step, so the
+-- count is never read; one formatter per set of steps
+Bars.countFmts = {}
+function Bars.StackTextRecipe(entry)
+    if entry.mode ~= "stack" then return "", nil end
+    local bands = Bars.StackTextBands(entry.rec, AuraMaxStacks(entry.rec))
+    if not bands then return "", nil end
+    local sig = {}
+    for i, b in ipairs(bands) do sig[i] = b.from .. ":" .. (b.color and Bars.ColorKey(b.color):sub(1, 6) or "own") end
+    return table.concat(sig, ","), bands
+end
+local function AuraCountFormatter(entry)
+    local sig, bands = Bars.StackTextRecipe(entry)
+    if bands and C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
+        local f = Bars.countFmts[sig]
+        if not f then
+            f = C_StringUtil.CreateNumericRuleFormatter()
+            f:AddBreakpoint({ threshold = 0, format = "" })
+            if bands[1].from > 1 then f:AddBreakpoint({ threshold = 1, format = "%d" }) end
+            for _, b in ipairs(bands) do
+                f:AddBreakpoint({ threshold = b.from,
+                    format = b.color and ("|cff" .. Bars.ColorKey(b.color):sub(1, 6) .. "%d|r") or "%d" })
+            end
+            Bars.countFmts[sig] = f
+        end
+        return f
+    end
     if auraCountFmt ~= nil then return auraCountFmt or nil end
     if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
         local f = C_StringUtil.CreateNumericRuleFormatter()
@@ -5910,6 +6243,7 @@ local function ColorKey(c)
         math.floor((c[1] or 1) * 255 + 0.5), math.floor((c[2] or 1) * 255 + 0.5),
         math.floor((c[3] or 1) * 255 + 0.5), math.floor((c[4] or 1) * 255 + 0.5))
 end
+Bars.ColorKey = ColorKey
 
 -- Computed before styling on every rebuild: the layer plan, whether the base
 -- fill goes flat, the base colour and the composition signature (lane, filter,
@@ -5925,9 +6259,20 @@ local function AuraPlan(entry)
         local M = AuraMaxStacks(rec)
         layers, fillColor = Bars.StackCellPlan(rec, M)
         parts[#parts + 1] = "Q" .. M .. ":" .. (tonumber(R(rec, "stacklook", "segGap")) or 2)
+            .. (Bars.SegWhole(rec) and "w" or "")
         for _, L in ipairs(layers) do
             parts[#parts + 1] = "c" .. L.minA .. ":" .. ColorKey(L.color)
         end
+        if not Bars.TimeFillOn(rec) then parts[#parts + 1] = "nf" end
+        for _, b in ipairs(TextBands(entry) or {}) do
+            parts[#parts + 1] = string.format("b%.1f:%s", b.t, ColorKey(b.c))
+        end
+    elseif entry.mode == "stack" and Bars.Ring and Bars.RingOn(rec) then
+        local M = AuraMaxStacks(rec)
+        local above
+        layers, fillColor, above = Bars.Ring.Plan(entry, M)
+        parts[#parts + 1] = Bars.Ring.Sig(entry, layers, M)
+        if above then parts[#parts + 1] = "oS" end
         if not Bars.TimeFillOn(rec) then parts[#parts + 1] = "nf" end
         for _, b in ipairs(TextBands(entry) or {}) do
             parts[#parts + 1] = string.format("b%.1f:%s", b.t, ColorKey(b.c))
@@ -5936,11 +6281,13 @@ local function AuraPlan(entry)
         local M = AuraMaxStacks(rec)
         local segmented = Bars.StackSegmented(rec)
         layers, fillColor = StackLayerPlan(rec, M, segmented)
-        local _, above = Bars.TimeCoverPlan(layers, rec, M, segmented)
-        parts[#parts + 1] = "S" .. M .. (segmented and "g" or "c")
+        -- a folded bar's own fill runs over its first lap, a time colour with it
+        local half = not segmented and Bars.FoldHalf(rec, M) or nil
+        local _, above = Bars.TimeCoverPlan(layers, rec, half or M, segmented)
+        parts[#parts + 1] = "S" .. M .. (segmented and "g" or "c") .. (half and "f" or "")
         for _, L in ipairs(layers) do
             parts[#parts + 1] = string.format("%s:%d:%d:%.4f:%.4f", L.kind, L.minA, L.maxA, L.x0, L.x1)
-                .. (L.kind == "tcover" and string.format(":%.4f", L.f) or "")
+                .. (L.kind == "tcover" and string.format(":%.4f", L.f) or "") .. (L.long and "l" or "")
         end
         -- the order and Fill color decide the levels and the covers, set at init
         if above then parts[#parts + 1] = "oS" end
@@ -5950,11 +6297,14 @@ local function AuraPlan(entry)
             parts[#parts + 1] = string.format("b%.1f:%s", b.t, ColorKey(b.c))
         end
     else
-        -- a ring has no straight length for the colour bands to sit along
-        local bands = not Bars.RingOn(rec) and DurationBands(rec, R(rec, "thresholds", "threshRef") or 30) or nil
+        local bands = DurationBands(rec, R(rec, "thresholds", "threshRef") or 30)
         local fillOn = Bars.TimeFillOn(rec)
-        layers = DurationLayerPlan(fillOn and bands or nil, drain,
-            R(rec, "fill", "color") or { 0.247, 0.788, 0.949, 1 }) or {}
+        if Bars.Ring and Bars.RingOn(rec) then
+            layers, fillColor = Bars.Ring.TimePlan(rec)
+        else
+            layers = DurationLayerPlan(fillOn and bands or nil, drain,
+                R(rec, "fill", "color") or { 0.247, 0.788, 0.949, 1 }) or {}
+        end
         parts[#parts + 1] = "D" .. (drain and "d" or "f")
         for _, L in ipairs(layers) do
             parts[#parts + 1] = string.format("%s:%s:%.4f", L.kind, L.side, L.f)
@@ -5975,6 +6325,8 @@ local function AuraPlan(entry)
     parts[#parts + 1] = (R(rec, "fill", "smoothing") ~= false) and "sm" or "im"
     parts[#parts + 1] = "d" .. (AuraTextWanted(entry, "dur") and 1 or 0)
         .. "k" .. (AuraTextWanted(entry, "stk") and 1 or 0)
+    local textSteps = AuraTextWanted(entry, "stk") and Bars.StackTextRecipe(entry) or ""
+    if textSteps ~= "" then parts[#parts + 1] = "kc" .. textSteps end
     -- Orientation and reverse are baked into the layer masks at init
     -- (AuraMaskRect cuts one axis and pads the other), so a flip builds a
     -- fresh composition instead of restyling the old one.
@@ -5986,8 +6338,8 @@ local function AuraPlan(entry)
             .. ":" .. (R(rec, "fill", "ringDir") or "cw")
     end
     local split = #layers > 0
-    entry.auraCells = (#layers > 0 and layers[1].kind == "cell") or nil
-    local shade = split and texPath ~= WHITE and not entry.auraCells
+    entry.auraCells = (#layers > 0 and (layers[1].kind == "cell" or layers[1].cell ~= nil)) or nil
+    local shade = split and texPath ~= WHITE and not entry.auraCells and not Bars.RingOn(rec)
     if shade then layers[#layers + 1] = { kind = "shade" } end
     entry.auraPlan = layers
     entry.auraSplit = split
@@ -6001,6 +6353,8 @@ local function AuraPlan(entry)
     local ABR = NS.AuraBarRows
     entry.chain = (ABR ~= nil and ABR.On(rec)) or nil
     if entry.chain then entry.chromeOwned = true end
+    entry.auraLanes = Bars.AuraLanes(entry)
+    if #entry.auraLanes > 1 then parts[#parts + 1] = "u" .. Bars.Units.Sig(entry.auraLanes) end
     Events.Coalesce("adbars_auraunits", function() Bars.SyncAuraUnits() end)
     entry.auraSig = (AuraShape(d))
         .. "|" .. AuraFilter(d) .. "|" .. table.concat(parts, "|") .. (shade and "|sh" or "")
@@ -6033,6 +6387,25 @@ local function AuraLayerHost(entry, i, geo)
     lay = { host = host, stepRect = step }
     entry.auraLayers[i] = lay
     return lay
+end
+
+-- The level over the fill of layer i's bar (0 = the base fill): one rung per
+-- layer, the later ones on top. Segments share one, over their own cells'
+-- backgrounds and borders, so a long row stays under the ticks and texts;
+-- overlapping ones climb from the first rung, their cells moved under it.
+Bars.CELL_RUNG = 4
+function Bars.AuraRung(plan, i)
+    local L = i > 0 and plan and plan[i] or nil
+    if L and L.rung then return L.rung end
+    if L and L.kind == "cell" then return L.over and L.i or Bars.CELL_RUNG end
+    return 2 + i
+end
+-- the re-show cover's: over the highest layer
+function Bars.CoverRung(plan)
+    local top = Bars.AuraRung(plan, #(plan or {}))
+    local L = plan and plan[1]
+    if L and L.over then return top + 1 end
+    return math.min(top + 1, Bars.LADDER.auraTop)
 end
 
 -- anchor a frame to the window [a..b] (pixels from the fill origin) along
@@ -6137,10 +6510,11 @@ local function AuraStyleSlot(entry, s)
     -- Colour/texture split: with colour layers the base and every layer go
     -- flat and the shade carries the texture, MOD-blended over them, so no
     -- seam shows two shades; otherwise the base carries the user's texture.
-    -- A ring has no layers: its base carries the ring picture.
+    -- A ring's base and every fill over it carry the ring picture.
     local texPath = ring and Bars.RingArt(rec) or ResolveBarTexture(R(rec, "fill", "texture"))
     -- segmented: every cell wears the texture, the base under them is see-through
     local want = (kind == "shade" or kind == "cell" or (kind == "base" and not entry.auraSplit)) and texPath or WHITE
+    if ring then want = kind == "pop" and WHITE or texPath end
     if s.texApplied ~= want then
         s.texApplied = want
         bar:SetStatusBarTexture(want)
@@ -6160,8 +6534,10 @@ local function AuraStyleSlot(entry, s)
         end
         if s.tex.SetBlendMode then s.tex:SetBlendMode(kind == "shade" and "MOD" or "BLEND") end
     end
-    if kind == "base" then Bars.DressRing(bar, s.tex, rec, ring) end
-    if kind == "shade" then
+    if kind == "base" or (ring and kind ~= "pop") then Bars.DressRing(bar, s.tex, rec, ring) end
+    if L and L.ring then
+        Bars.Ring.StyleLayer(entry, s, L)
+    elseif kind == "shade" then
         bar:SetStatusBarColor(1, 1, 1, 1)
     elseif kind == "base" and entry.auraCells then
         local r, g, b = FillBaseColor(entry)
@@ -6176,8 +6552,21 @@ local function AuraStyleSlot(entry, s)
         ApplySheen(s.sheen, rec, s.texApplied)
         s.sheen:SetShown(R(rec, "fill", "useGradient") ~= false and not ring and not (entry.auraCells and kind == "base"))
     end
+    Bars.StyleTexts(entry, s)
+end
+function Bars.StyleTexts(entry, s)
     if s.dur then AuraStyleText(s.dur, entry, TEXT_DEF_BY_KEY.dur) end
     if s.stk then AuraStyleText(s.stk, entry, TEXT_DEF_BY_KEY.stk) end
+end
+-- every wired slot of a composition, the text slots of several units too
+function Bars.LiveSlots(sub)
+    if #sub.lanes == 1 then return sub.slots end
+    local out = {}
+    for _, l in ipairs(sub.lanes) do
+        for _, s in ipairs(l.slots) do out[#out + 1] = s end
+        if l.texts then out[#out + 1] = l.texts end
+    end
+    return out
 end
 
 -- Access probe: the engine forbids its button hierarchy while auras are secret
@@ -6193,14 +6582,17 @@ end
 -- presence reads (those fail closed under secrecy). Each copy takes its
 -- original's geometry; only colours, textures, text and the border style are
 -- mirrored, while the button is accessible. The shell's originals go silent.
-local function AuraOwnChromeBuild(entry, b, s)
+-- lane: a bar on several units draws them in two layers (Bars\AD_BarUnits.lua),
+-- so this builds the low half; Bars.OwnChromeHigh follows on the lane's text button.
+local function AuraOwnChromeBuild(entry, b, s, lane)
     local sh = entry.shell
     local A = s.geo or sh
-    local oc = {}
+    -- the lane's two buttons share one set, whichever is born first
+    local oc = lane and lane.own or {}
+    if lane then lane.own = oc end
     s.own = oc
     local lvl = b:GetFrameLevel()
-    local ovl = sh.overlay:GetFrameLevel()
-    local rung = sh.fill:GetFrameLevel() + Bars.LADDER.border
+    local rung = lane and lane.border or sh.fill:GetFrameLevel() + Bars.LADDER.border
     -- background: the button's own level, under its bar (one level up)
     oc.bgHost = Bars.CreateFrame("Frame", nil, b)
     oc.bgHost:SetAllPoints(A)
@@ -6218,6 +6610,7 @@ local function AuraOwnChromeBuild(entry, b, s)
     end
     -- a ring's border (a ring builds a new composition, so this one stays one)
     if Bars.RingOn(entry.rec) then oc.ringEdge = Bars.RingEdge(oc.bgHost) end
+    if entry.ringEach then Bars.Ring.Make(oc.bgHost, entry.ringN) end
     -- border strips + the border-style backdrop, on the border rung (under
     -- the glows); the strips take the shell's own corner anchors
     -- (BuildShell's), their thickness follows in the sync
@@ -6242,6 +6635,14 @@ local function AuraOwnChromeBuild(entry, b, s)
     oc.borderF:SetFrameLevel(rung)
     oc.borderF:EnableMouse(false)
     oc.borderF:Hide()
+    if not lane then Bars.OwnChromeHigh(entry, b, s, oc, sh.overlay:GetFrameLevel()) end
+    AuraOwnChromeSync(entry)
+end
+
+-- The marks, the name and the icon, on button b from level ovl up.
+function Bars.OwnChromeHigh(entry, b, s, oc, ovl)
+    local sh = entry.shell
+    local A = s.geo or sh
     -- ticks: one copy per laid mark, anchored over it
     oc.tickHost = Bars.CreateFrame("Frame", nil, b)
     oc.tickHost:SetAllPoints(A.overlay)
@@ -6278,7 +6679,6 @@ local function AuraOwnChromeBuild(entry, b, s)
             oc.iconEdges[k] = t
         end
     end
-    AuraOwnChromeSync(entry)
 end
 
 -- Segmented: each cell's background and border copy, on its cell's own rect,
@@ -6325,14 +6725,15 @@ end
 -- hierarchy is forbidden - the next accessible style pass catches up.
 AuraOwnChromeSync = function(entry)
     local sub = entry.auraSub
-    if not sub then return end
-    local s
-    for _, sl in ipairs(sub.slots) do
-        if sl.i == 0 then s = sl break end
+    for _, l in ipairs(sub and sub.lanes or {}) do
+        for _, sl in ipairs(l.slots) do
+            if sl.i == 0 and sl.own and AuraTouchable(sl.button) then Bars.OwnChromeSync(entry, sl, sl.own) end
+        end
     end
-    local oc = s and s.own
-    if not oc then return end
-    if not AuraTouchable(s.button) then return end
+end
+
+-- one lane's copies
+function Bars.OwnChromeSync(entry, s, oc)
     local sh, rec = entry.shell, entry.rec
     local A = s.geo or sh
     -- pinned to a nameplate (secret rect): colours still copy, the sizes and
@@ -6376,6 +6777,9 @@ AuraOwnChromeSync = function(entry)
         oc.borderF:Hide()
     end
     Bars.OwnCellsSync(entry, oc)
+    if oc.bgHost._adCells then Bars.Ring.Dress(oc.bgHost, A, A.fill, entry, entry.ringEach == true) end
+    -- the marks, name and icon are not built yet
+    if not oc.tickHost then return end
     local n = entry.tickCount or 0
     for i = 1, n do
         local srcT = sh.ticks[i]
@@ -6398,6 +6802,9 @@ AuraOwnChromeSync = function(entry)
         t:Show()
     end
     for i = n + 1, #oc.ticks do oc.ticks[i]:Hide() end
+    if (entry.ringMarks or oc.tickHost._adMarks) and rectOK then
+        Bars.Ring.DrawMarks(oc.tickHost, A.fill, entry, true)
+    end
     local def = TEXT_DEF_BY_KEY.name
     if TextRunWanted(entry, def) then
         StyleFont(oc.name, entry, "name", R(rec, "text", def.size) or 12,
@@ -6434,9 +6841,9 @@ end
 function AuraRestyle(entry)
     local sub = entry.auraSub
     if not sub or sub.sig ~= entry.auraSig then return end
-    for _, s in ipairs(sub.slots) do
+    for _, s in ipairs(Bars.LiveSlots(sub)) do
         if not AuraTouchable(s.button) then return end
-        AuraStyleSlot(entry, s)
+        if s.bar then AuraStyleSlot(entry, s) else Bars.StyleTexts(entry, s) end
         if s.coverTex then Bars.PaintCover(s.coverTex, entry) end
     end
 end
@@ -6471,7 +6878,9 @@ local function AuraLayoutLayers(entry)
             end
         end
         if lay then
-            if L.kind == "shade" then
+            if L.ring then
+                Bars.Ring.LayLayer(lay, fill, L, W, H)
+            elseif L.kind == "shade" then
                 AuraAxisRect(lay.host, fill, 0, len, vertical, rev)
             elseif L.kind == "tcover" then
                 -- a cover held to the base-coloured cells ends where that step's overlay does
@@ -6487,12 +6896,12 @@ local function AuraLayoutLayers(entry)
                 lay.host:ClearAllPoints()
                 lay.host:SetAllPoints(entry.pips[L.i].litBar)
             elseif L.kind == "cell" then
-                local gapPx = math.max(0, math.floor((tonumber(R(rec, "stacklook", "segGap")) or 2) + 0.5))
+                local gapPx = math.floor((tonumber(R(rec, "stacklook", "segGap")) or 2) + 0.5)
                 local a, b = Bars.SegSpan(L.i, L.n, math.floor(len / px + 0.5), gapPx)
                 AuraAxisRect(lay.host, fill, a * px, b * px, vertical, rev)
             else
                 local X = Snap(len * L.f)
-                if L.kind == "track" and L.side == "high" then
+                if L.side == "high" then
                     AuraAxisRect(lay.host, fill, X, len, vertical, rev)
                 else
                     AuraAxisRect(lay.host, fill, 0, X, vertical, rev)
@@ -6504,7 +6913,10 @@ local function AuraLayoutLayers(entry)
                     -- the aura's life; a stack step crosses it between two
                     -- counts (span windows long, pivot pv)
                     local Lg, back
-                    if L.span then
+                    if L.long then
+                        Lg = len * L.long
+                        back = Lg * L.pv
+                    elseif L.span then
                         Lg = math.min(AURA_STEP_MAXLEN, math.max(1, X * L.span))
                         back = Lg * L.pv
                     else
@@ -6533,6 +6945,8 @@ local function AuraLayoutLayers(entry)
         end
     end
 end
+
+Bars.LayoutAuraLayers = AuraLayoutLayers
 
 -- The time step of a stack bar's time colour: Lg long, its origin Lg * f
 -- before the bar origin, so its fill edge sits at Lg * (left - f).
@@ -6597,7 +7011,14 @@ local function AuraLayoutAll(entry)
     end
 end
 
--- Creates the container and slots once per composition; false means retry on a
+function Bars.HideLanes(sub)
+    for _, l in ipairs(sub.lanes) do
+        l.container:Hide()
+        if l.tc then l.tc:Hide() end
+    end
+end
+
+-- Creates the containers and slots once per composition; false means retry on a
 -- later rebuild (engine absent or auras secret-restricted; EnsureBar re-runs on
 -- every rebuild, REGEN and PEW included). AuraPlan has already run.
 local function AuraBarEnsure(entry)
@@ -6605,9 +7026,6 @@ local function AuraBarEnsure(entry)
     local d = rec.driver or {}
     local wantSig = entry.auraSig
     if not d.spellID or not wantSig then return false end
-    local wantUnit, harmful = AuraShape(d)
-    local filter = AuraFilter(d)
-
     local sub = entry.auraSub
     if sub then
         if sub.sig == wantSig then
@@ -6616,14 +7034,15 @@ local function AuraBarEnsure(entry)
             if sub.idSig ~= idSig then
                 sub.idSig, sub.spellID = idSig, d.spellID
                 Bars.Trace(entry, "new ids")
-                if not sub.parked then
-                    local f = AuraSlotFilters(entry, false)
-                    Bars.CoverQuiet()
-                    for _, k in ipairs(sub.keys) do
-                        sub.container:SetAuraSlotCandidateFilters(k, f)
+                local f = AuraSlotFilters(entry, false)
+                Bars.CoverQuiet()
+                for _, l in ipairs(sub.lanes) do
+                    if not l.parked then
+                        Bars.LaneSlots(l, function(c, k) c:SetAuraSlotCandidateFilters(k, f) end)
                     end
                 end
             end
+            if entry.unitHeld then Bars.Units.Place(entry) end
             return true
         end
         -- a new composition cannot be created while the engine is absent or
@@ -6631,7 +7050,7 @@ local function AuraBarEnsure(entry)
         -- look beats a dead bar); the next rebuild swaps it
         if not AuraEngineUp() or (AuraSecretNow() and not Bars.loadWindow) then return true end
         AuraSetParked(entry, true)
-        sub.container:Hide()
+        Bars.HideLanes(sub)
         entry.auraSub = nil
     end
 
@@ -6645,16 +7064,26 @@ local function AuraBarEnsure(entry)
         C_AddOns.LoadAddOn("Blizzard_AuraContainer")
     end
     local shell = entry.shell
+    -- Several units: a lane each, in layers of their own (Bars\AD_BarUnits.lua)
+    local want, BU = entry.auraLanes, Bars.Units
+    if #want > 1 and not BU.Hold(entry) then want = { want[1] } end
+    local many = #want > 1
+    if not many and entry.unitHeld then BU.Release(entry) end
     -- parented to the shell: the holder's alpha (opacity, hide when
     -- inactive, conditions) reaches the engine-drawn fill through it
-    local c = entry.chain and NS.AuraBarRows.Proxy(entry)
-        or Bars.CreateFrame("AuraContainer", nil, shell, "CustomAuraContainerTemplate")
-    if not c or type(c.AddAuraSlot) ~= "function" then return false end
-    c:SetSize(1, 1)
-    c:SetPoint("TOPLEFT", shell, "TOPLEFT", 0, 0)
-    c:SetUnit(wantUnit)
-    c:SetEnabled(true)
-    c:Show()
+    local function Box(unit, parent)
+        local c = entry.chain and NS.AuraBarRows.Proxy(entry)
+            or Bars.CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
+        if not c or type(c.AddAuraSlot) ~= "function" then return nil end
+        c:SetSize(1, 1)
+        c:SetPoint("TOPLEFT", shell, "TOPLEFT", 0, 0)
+        c:SetUnit(unit)
+        c:SetEnabled(true)
+        c:Show()
+        return c
+    end
+    local c = Box(want[1].unit, many and entry.unitFill._adDim or shell)
+    if not c then return false end
 
     entry.auraGen = (entry.auraGen or 0) + 1
     Bars.Trace(entry, "build composition " .. entry.auraGen)
@@ -6665,15 +7094,35 @@ local function AuraBarEnsure(entry)
     -- hostility (a secret answer) parks too, until the next swap or combat end.
     -- Debuffs on you, your pet or party are offered only for never-secret ids,
     -- which the engine always honours.
-    local hostilePark = harmful and (wantUnit == "target" or wantUnit == "focus")
-    local parked = hostilePark and not TargetHostileNow(wantUnit)
-    local cf = { includeSpellIDs = parked and { [0] = true } or Bars.AuraIDs(d) }
     local plan = entry.auraPlan or {}
+    local rungs = Bars.CoverRung(plan)
+    local wantDur = AuraTextWanted(entry, "dur")
+    local wantStk = AuraTextWanted(entry, "stk")
+    local function Lane(l, n, box)
+        local w = want[n]
+        l.container, l.keys, l.slots = box, {}, {}
+        l.unit, l.harmful = w.unit, w.harmful
+        l.hostilePark = w.harmful and (w.unit == "target" or w.unit == "focus")
+        l.parked = l.hostilePark and not TargetHostileNow(w.unit)
+        if many then
+            l.over = n < #want
+            l.base, l.tbase = BU.Levels(entry, n, #want, rungs)
+            l.border = l.base + rungs + 1
+            if wantDur or wantStk or entry.chromeOwned then
+                l.tc = Box(w.unit, entry.unitText._adDim)
+                l.tkey = keyBase .. "_t" .. n
+            end
+        end
+        return l
+    end
     -- The sub exists before the slots: the initializer runs inside
-    -- AddAuraSlot and must already find it.
-    sub = { container = c, keys = {}, slots = {}, unit = wantUnit, harmful = harmful,
-        hostilePark = hostilePark, spellID = d.spellID, idSig = Bars.AuraIDSig(d),
-        parked = parked, sig = wantSig, plan = plan }
+    -- AddAuraSlot and must already find it. It is its own first lane.
+    sub = Lane({ spellID = d.spellID, idSig = Bars.AuraIDSig(d), sig = wantSig, plan = plan }, 1, c)
+    sub.lanes = { sub }
+    for n = 2, #want do
+        local box = Box(want[n].unit, entry.unitFill._adDim)
+        if box then sub.lanes[#sub.lanes + 1] = Lane({}, n, box) end
+    end
     entry.auraSub = sub
     entry.plainInst = Bars.PlainInstance(entry)
     Bars.AuraBlindSync(entry)
@@ -6685,10 +7134,9 @@ local function AuraBarEnsure(entry)
     local drain = (R(rec, "fill", "fillMode") or "drain") == "drain"
     local dir = drain and DIR_REMAIN or DIR_ELAPSED
     local M = AuraMaxStacks(rec)
+    M = Bars.FoldHalf(rec, M) or M   -- the bar's own fill: one lap
     local durFmt = AuraDurFormatter(entry)
-    local countFmt = AuraCountFormatter()
-    local wantDur = AuraTextWanted(entry, "dur")
-    local wantStk = AuraTextWanted(entry, "stk")
+    local countFmt = AuraCountFormatter(entry)
     local stackMode = entry.mode == "stack"
     -- the sheen rides the top fill: the shade layer when there is one
     local topIndex = 0
@@ -6705,7 +7153,54 @@ local function AuraBarEnsure(entry)
     -- The init window: the one moment the button hierarchy is ours to build.
     -- Everything made here descends from the button (the engine checks), is
     -- anchored to our frames and is never moved again.
-    local function Wire(b, i)
+    -- The dur and stk texts on button b, on a host of their own at `level`. Font
+    -- before the binding: SetDurationText and SetApplicationCount write text on
+    -- attach, and a FontString without a font throws "Font not set" in
+    -- the initializer, aborting AddAuraSlot before the slot registers.
+    local function WireTexts(e2, b, sh, s, level)
+        local th = Bars.CreateFrame("Frame", nil, b)
+        th:SetAllPoints(sh.overlay)
+        th:SetFrameLevel(level)
+        if wantDur then
+            local fs = th:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            fs:SetWordWrap(false)
+            fs._adOverlay = sh.overlay
+            AuraStyleText(fs, e2, TEXT_DEF_BY_KEY.dur)
+            s.dur = fs
+            b:SetDurationText(fs, durFmt and { textFormatter = durFmt } or {})
+        end
+        if wantStk then
+            local fs = th:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            fs:SetWordWrap(false)
+            fs._adOverlay = sh.overlay
+            AuraStyleText(fs, e2, TEXT_DEF_BY_KEY.stk)
+            s.stk = fs
+            b:SetApplicationCount(fs, countFmt and { formatter = countFmt } or {})
+        end
+    end
+
+    -- A lane's text button (several units): the texts, and with Hide when
+    -- inactive the marks, the name and the icon.
+    local function WireText(b, lane)
+        local e2 = Live()
+        if not e2 then return end
+        local sh = e2.shell
+        b:EnableMouse(false)
+        b:SetAlpha(1)
+        b:SetFrameLevel(lane.tbase)
+        b:ClearAllPoints()
+        b:SetAllPoints(sh.overlay)
+        if lane.over then BU.Cover(b, e2.unitText) end
+        local s = { i = "text", button = b }
+        if wantDur or wantStk then WireTexts(e2, b, sh, s, lane.tbase + 2) end
+        if e2.chromeOwned then
+            lane.own = lane.own or {}
+            Bars.OwnChromeHigh(e2, b, s, lane.own, lane.tbase + 1)
+        end
+        lane.texts = s
+    end
+
+    local function Wire(b, i, lane)
         local e2 = Live()
         if not e2 then return end
         e2.auraWired = (e2.auraWired or 0) + 1   -- /adbars diag: the engine reached us
@@ -6722,8 +7217,10 @@ local function AuraBarEnsure(entry)
         -- The first draw is primed instead (Bars.PrimeAura).
         -- The button's level first: SetFrameLevel on a parent shifts its
         -- children by the delta.
-        local base = e2.shell.fill:GetFrameLevel()
-        b:SetFrameLevel(base + 1 + 2 * i)
+        local base = lane.base or e2.shell.fill:GetFrameLevel()
+        b:SetFrameLevel(base + Bars.LADDER.aura)
+        -- under this lane's own look, over every lane below it
+        if i == 0 and lane.over then BU.Cover(b, e2.unitFill) end
         -- the button is the layer window: base and shade span the fill,
         -- every other layer takes its window frame. A chain button is placed by
         -- the game's flow layout, so its window is a frame of its own inside it.
@@ -6740,12 +7237,13 @@ local function AuraBarEnsure(entry)
         end
         local s = { i = i, button = b, geo = e2.chain and sh or nil }
 
+        local rung = base + Bars.AuraRung(plan, i)
         local bar = Bars.CreateFrame("StatusBar", nil, b)
-        bar:SetFrameLevel(base + 2 + 2 * i)
+        bar:SetFrameLevel(rung)
         s.bar = bar
         if kind == "track" or (kind == "tcover" and L.x1 >= 1) then
             bar:SetAllPoints(sh.fill)                          -- full length, masked to the window
-        elseif kind == "step" then
+        elseif kind == "step" or kind == "pop" then
             bar:SetAllPoints(AuraLayerHost(e2, i, sh).stepRect)    -- the overhang, masked to [0..X]
         else
             bar:SetAllPoints(win)
@@ -6757,7 +7255,7 @@ local function AuraBarEnsure(entry)
         -- texture object leaves no fill. The object is read back here, in the
         -- init window (the one allowed read); exact-edge sampling for seams.
         -- A ring's picture and render mode go on before the binding.
-        local ringArt = (i == 0 and Bars.RingOn(rec)) and Bars.RingArt(rec) or nil
+        local ringArt = ((i == 0 or (L.ring and kind ~= "pop")) and Bars.RingOn(rec)) and Bars.RingArt(rec) or nil
         bar:SetStatusBarTexture(ringArt or WHITE)
         local t = bar:GetStatusBarTexture()
         if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
@@ -6766,9 +7264,14 @@ local function AuraBarEnsure(entry)
         if ringArt then
             s.texApplied = ringArt
             Bars.DressRing(bar, t, rec, true)
+            if L then Bars.Ring.Length(t, L.len) end
         end
 
-        if kind == "track" or kind == "step" then
+        if kind == "pop" then
+            Bars.Ring.Wire(s, bar, win)
+        elseif kind == "late" then
+            Bars.Ring.WireCuts(s, bar, AuraLayerHost(e2, i, sh).stepRect)
+        elseif kind == "track" or kind == "step" then
             local m = bar:CreateMaskTexture()
             -- CLAMPTOBLACKADDITIVE masks out everything outside the rect.
             -- NEAREST, since bilinear fades the outer half texel of the 8x8
@@ -6779,7 +7282,9 @@ local function AuraBarEnsure(entry)
             local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
             local rev = R(rec, "fill", "reverseFill") == true
             local px = Px(e2.shell)
-            if kind == "step" then
+            if kind == "step" and L.side == "high" then
+                AuraMaskRect(m, win, vertical, rev, "over", "exact", px)
+            elseif kind == "step" then
                 AuraMaskRect(m, win, vertical, rev, "exact", Bars.StepMaskFar(L), px)
             elseif L.side == "high" then
                 AuraMaskRect(m, win, vertical, rev, "over", "pad", px)
@@ -6791,13 +7296,13 @@ local function AuraBarEnsure(entry)
         elseif kind == "tcover" then
             -- the hidden time step whose fill edge carries the cover's window
             local gate = Bars.CreateFrame("StatusBar", nil, b)
-            gate:SetFrameLevel(base + 2 + 2 * i)
+            gate:SetFrameLevel(rung)
             gate:SetAllPoints(AuraLayerHost(e2, i, sh).stepRect)
             gate:SetMinMaxValues(0, 1)
             gate:SetStatusBarTexture(WHITE)
             gate:SetStatusBarColor(1, 1, 1, 0)
-            local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
-            local rev = R(rec, "fill", "reverseFill") == true
+            local vertical = not L.ring and R(rec, "fill", "orientation") == "VERTICAL"
+            local rev = not L.ring and R(rec, "fill", "reverseFill") == true
             gate:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
             gate:SetReverseFill(rev)
             local m = bar:CreateMaskTexture()
@@ -6851,7 +7356,7 @@ local function AuraBarEnsure(entry)
         -- refreshes, which re-show the button with the right length.
         if i == 0 and Bars.CoverWanted(e2) then
             local cov = Bars.CreateFrame("Frame", nil, b)
-            cov:SetFrameLevel(math.min(base + 3 + 2 * #plan, base - Bars.LADDER.aura + Bars.LADDER.auraTop))
+            cov:SetFrameLevel(base + Bars.CoverRung(plan))
             cov:SetAllPoints(Bars.CoverAnchor(e2))
             cov:SetAlpha(0)
             local ct = cov:CreateTexture(nil, "ARTWORK")
@@ -6868,62 +7373,47 @@ local function AuraBarEnsure(entry)
             Bars.ArmCover()
         end
 
-        -- Texts ride the base slot on a host above the overlay. Font before
-        -- the binding: SetDurationText and SetApplicationCount write text on
-        -- attach, and a FontString without a font throws "Font not set" in
-        -- the initializer, aborting AddAuraSlot before the slot registers.
-        if i == 0 and (wantDur or wantStk) then
-            local th = Bars.CreateFrame("Frame", nil, b)
-            th:SetAllPoints(sh.overlay)
-            th:SetFrameLevel(sh.overlay:GetFrameLevel() + 1)
-            if wantDur then
-                local fs = th:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-                fs:SetWordWrap(false)
-                fs._adOverlay = sh.overlay
-                AuraStyleText(fs, e2, TEXT_DEF_BY_KEY.dur)
-                s.dur = fs
-                b:SetDurationText(fs, durFmt and { textFormatter = durFmt } or {})
-            end
-            if wantStk then
-                local fs = th:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-                fs:SetWordWrap(false)
-                fs._adOverlay = sh.overlay
-                AuraStyleText(fs, e2, TEXT_DEF_BY_KEY.stk)
-                s.stk = fs
-                b:SetApplicationCount(fs, countFmt and { formatter = countFmt } or {})
-            end
+        -- One unit: the texts ride the base slot, above the overlay.
+        if i == 0 and not many and (wantDur or wantStk) then
+            WireTexts(e2, b, sh, s, sh.overlay:GetFrameLevel() + 1)
         end
 
         -- Button-owned chrome (Hide when inactive): the engine shows and hides
         -- the whole bar with the aura.
-        if i == 0 and e2.chromeOwned then AuraOwnChromeBuild(e2, b, s) end
+        if i == 0 and e2.chromeOwned then AuraOwnChromeBuild(e2, b, s, many and lane or nil) end
 
         AuraStyleSlot(e2, s)
         -- The record lands last: /adbars diag's `slots` counts only fully
         -- wired slots, so wired > slots means an initializer threw (the engine
         -- calls it through securecallfunction: silent with scriptErrors off).
-        sub.slots[#sub.slots + 1] = s
+        lane.slots[#lane.slots + 1] = s
     end
 
-    -- slot 0: the base fill + the texts; one slot per colour layer
-    local k0 = keyBase .. "_0"
-    sub.keys[#sub.keys + 1] = k0
-    c:AddAuraSlot(k0, filter, {
-        initializeFrame = function(b) Wire(b, 0) end,
-        candidateFilters = cf,
-    })
-    for i = 1, #plan do
-        local k = keyBase .. "_" .. i
-        sub.keys[#sub.keys + 1] = k
-        c:AddAuraSlot(k, filter, {
-            initializeFrame = function(b) Wire(b, i) end,
-            candidateFilters = cf,
-        })
+    -- slot 0: the base fill (one unit: the texts too); one slot per colour layer
+    for n, lane in ipairs(sub.lanes) do
+        local filter = Bars.LaneFilter(d, lane)
+        local cf = { includeSpellIDs = lane.parked and { [0] = true } or Bars.AuraIDs(d) }
+        local box = lane.container
+        for i = 0, #plan do
+            local k = keyBase .. (n > 1 and ("_u" .. n) or "") .. "_" .. i
+            lane.keys[#lane.keys + 1] = k
+            box:AddAuraSlot(k, filter, {
+                initializeFrame = function(b) Wire(b, i, lane) end,
+                candidateFilters = cf,
+            })
+        end
+        if lane.tc then
+            lane.tc:AddAuraSlot(lane.tkey, filter, {
+                initializeFrame = function(b) WireText(b, lane) end,
+                candidateFilters = cf,
+            })
+            if type(lane.tc.UpdateAllAuras) == "function" then lane.tc:UpdateAllAuras() end
+        end
+        -- a fresh composition takes over from the retired container: ask the
+        -- engine for a full pass now
+        if type(box.UpdateAllAuras) == "function" then box:UpdateAllAuras() end
     end
-    -- a fresh composition takes over from the retired container: ask the
-    -- engine for a full pass now
-    if type(c.UpdateAllAuras) == "function" then c:UpdateAllAuras() end
-    if wantUnit ~= "player" then ArmAuraTargetWatch() end
+    if Bars.OffPlayer(sub) then ArmAuraTargetWatch() end
     if entry.chain then NS.AuraBarRows.Built(entry) end
     sub.needsPrime = true
     Bars.PrimeSoon(entry)
@@ -6934,9 +7424,10 @@ local function AuraBarRelease(entry)
     if entry.auraSub then
         Bars.Trace(entry, "release composition")
         AuraSetParked(entry, true)
-        entry.auraSub.container:Hide()
+        Bars.HideLanes(entry.auraSub)
         entry.auraSub = nil
     end
+    if entry.unitHeld then Bars.Units.Release(entry) end
     ReleaseAuraTargetWatch()
 end
 
@@ -6982,7 +7473,7 @@ local function OnUnitAura(_, unit, info)
     end
     ForEach("aura", function(e)
         local sub = e.auraSub
-        if sub and sub.unit == unit and NeedsPresence(e) then AuraPresenceSync(e) end
+        if Bars.HasUnit(sub, unit) and NeedsPresence(e) then AuraPresenceSync(e) end
     end)
 end
 
@@ -7666,8 +8157,7 @@ end
 -- the duration band colour a plain remaining fraction falls in (the timer
 -- rule: the smallest band the value fits under wins)
 function PV.DurationColor(e, frac, ref)
-    -- a live aura ring has no colour bands (AuraPlan); a cooldown ring keeps its curve
-    local bands = not (e.kind == "aura" and e.ring) and DurationBands(e.rec, ref) or nil
+    local bands = DurationBands(e.rec, ref)
     if bands then
         for _, b in ipairs(bands) do
             if frac <= b.f then return b.color, true end
@@ -7678,18 +8168,9 @@ end
 
 -- the stack colour a plain count shows (flip: the highest band reached;
 -- the max colour on top at the maximum); second: whether a stack step holds
-function PV.StackColor(e, count, M)
-    local rec = e.rec
-    if count >= M and R(rec, "stackcolors", "maxColorEnabled") == true then
-        return R(rec, "stackcolors", "maxColor") or { 0, 1, 0, 1 }, true
-    end
-    local bands = StackBands(rec, M)
-    if bands then
-        for k = #bands, 1, -1 do
-            if count >= bands[k].from then return bands[k].color, true end
-        end
-    end
-    return { BarColorOf(rec) }, false
+function PV.StackColor(e, count, M, half)
+    local c, lap = Bars.StackFlipColor(e.rec, count, M, half)
+    return c or { BarColorOf(e.rec) }, c ~= nil, lap
 end
 
 -- the cooldown parts a preview needs: the text-only Cooldown and the slot
@@ -7904,13 +8385,18 @@ end
 -- restart: true = a new stack starts it over, false = none shows, nil = it runs on
 function PV.PaintTimerStack(e, count, M, restart)
     local shell, rec = e.shell, e.rec
-    shell.fill:SetMinMaxValues(0, M)
+    local half = Bars.FoldHalf(rec, M)
+    shell.fill:SetMinMaxValues(0, half or M)
     -- cells light one by one; the bar's own fill stays empty under them
-    shell.fill:SetValue(e.pipsOn and 0 or count)
+    shell.fill:SetValue((e.pipsOn or e.ringCells) and 0 or count)
     if e.pipsOn then FeedCells(e, count) end
-    shell.fill:SetStatusBarColor(BarColorOf(rec))
+    if e.ringCells then Bars.Ring.Feed(e, count) end
+    local col, _, lap = PV.StackColor(e, count, M, half)
+    shell.fill:SetStatusBarColor(col[1], col[2], col[3], col[4] or 1)
+    Bars.LapBar(e, half, count, lap)
     SetRunText(shell, "dur", "")
     SetRunText(shell, "stk", StackCount(rec, count))
+    Bars.PaintStackText(e, count, M)
     if not e.durCD then return end
     if restart == true and count > 0 then
         e.durCD:SetCooldown(GetTime(), e.pvLen or 8)
@@ -7925,17 +8411,24 @@ end
 -- steps with Text color
 function PV.PaintAuraStack(e, count, M, remaining, len)
     local shell, rec = e.shell, e.rec
-    shell.fill:SetMinMaxValues(0, M)
+    local half = Bars.FoldHalf(rec, M)
+    shell.fill:SetMinMaxValues(0, half or M)
     -- segmented: the cells light one by one, the one fill stays empty under them
-    shell.fill:SetValue(e.pipsOn and 0 or count)
+    shell.fill:SetValue((e.pipsOn or e.ringRuns) and 0 or count)
     if e.pipsOn then
         PaintPips(e)
         FeedCells(e, count)
     end
-    local col, held = PV.StackColor(e, count, M)
+    local col, held, lap = PV.StackColor(e, count, M, half)
+    local tint, above
     if remaining and len and len > 0 then
         local tc, hit = PV.DurationColor(e, remaining / len, len)
-        if hit and Bars.TimeFillOn(rec) and not (held and Bars.StacksAbove(rec)) then col = tc end
+        if hit and Bars.TimeFillOn(rec) then
+            -- a time colour covers both laps; under the stacks' own it stays below the second
+            tint, above = tc, Bars.StacksAbove(rec)
+            if not (held and above) then col = tc end
+            if lap and not above then lap = tc end
+        end
         SetRunText(shell, "dur", PV.DurText(e, remaining))
         local fs = shell.texts.dur
         if fs then
@@ -7945,7 +8438,10 @@ function PV.PaintAuraStack(e, count, M, remaining, len)
         end
     end
     shell.fill:SetStatusBarColor(col[1], col[2], col[3], col[4] or 1)
+    if e.ringRuns then Bars.Ring.Feed(e, count, tint, above) end
+    Bars.LapBar(e, half, count, lap)
     SetRunText(shell, "stk", StackCount(rec, count))
+    Bars.PaintStackText(e, count, M)
 end
 
 -- The current moment of the current mode

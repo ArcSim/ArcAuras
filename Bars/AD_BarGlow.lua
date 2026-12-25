@@ -22,6 +22,8 @@ G.LANE_KINDS = { "up", "miss", "zero", "stk" }
 -- An icon's glow laps its 36 x 36 rect once per period; a bar's lap is
 -- stretched by its own perimeter, so both move at the same pixels a second.
 G.ICON_PERIM = 144
+-- the most dots a Pixel glow round a ring draws, all its lines together
+G.RING_DOTS = 480
 -- how far past the glow rect the missing lane's button reaches (sparkles overhang)
 G.REACH = 32
 -- how far past the "0" the zero lane's button reaches (outline and shadow)
@@ -90,7 +92,69 @@ function G.Count(rec)
     if n < 1 then n = 1 end
     return math.min(G.Slots(), math.floor(n))
 end
+
+-- Two triggers of the bar's own carry a glow, on the slots past the numbered
+-- ones: Stacks (from a stack count on) and Time left (under a time left).
+G.TRIG = {
+    stacks = { sec = "stackcolors", on = "scGlow", style = "scGlowType", color = "scGlowColor" },
+    time = { sec = "thresholds", on = "threshGlow", style = "threshGlowType", color = "threshGlowColor" },
+}
+function G.All() return G.Slots() + 2 end
+function G.Trig(k)
+    local n = k - G.Slots()
+    return (n == 1 and "stacks") or (n == 2 and "time") or nil
+end
+
+-- the share of the aura's length Time left's glow starts under
+function G.TimeFrac(rec)
+    local at = tonumber(Store.Resolve(rec, "thresholds", "threshGlowAt")) or 5
+    local whole = 100
+    if Store.Resolve(rec, "thresholds", "threshAsSeconds") == true then
+        whole = tonumber(Store.Resolve(rec, "thresholds", "threshRef")) or 30
+    end
+    return at / math.max(1, whole)
+end
+
+function G.TrigOn(rec, what)
+    local t = G.TRIG[what]
+    if G.FromRows(rec) or not G.KINDS[rec.barKind] then return false end
+    if Store.Resolve(rec, t.sec, t.on) ~= true then return false end
+    if what == "time" then
+        return rec.barKind == "aura" and Store.Resolve(rec, t.sec, "threshEnabled") == true
+    end
+    if Store.Resolve(rec, t.sec, "scEnabled") ~= true and Store.Resolve(rec, t.sec, "maxColorEnabled") ~= true then
+        return false
+    end
+    if rec.barKind == "totembar" then
+        local S = NS.Schema
+        return S ~= nil and S.TotemBarCounts ~= nil and S.TotemBarCounts(rec) == true
+    end
+    return (rec.barKind == "aura" or rec.barKind == "timer") and rec.barMode == "stack"
+end
+
+-- its look, the numbered glows' defaults behind it; need / frac: what it waits for
+function G.TrigLook(rec, what)
+    local t = G.TRIG[what]
+    local gf = NS.Schema.bar.glows.fields
+    local c = Store.Resolve(rec, t.sec, t.color) or gf.barGlowColor.d
+    local look = { when = "up", combat = false,
+        style = (Store.Resolve(rec, t.sec, t.style) == "autocast") and "autocast" or "pixel",
+        r = c[1] or 1, g = c[2] or 1, b = c[3] or 1, a = c[4] or 1,
+        speed = gf.barGlowSpeed.d, lines = gf.barGlowLines.d, th = gf.barGlowThickness.d, len = gf.barGlowLength.d,
+        parts = gf.barGlowParticles.d, scale = gf.barGlowScale.d, xo = gf.barGlowXOffset.d, yo = gf.barGlowYOffset.d }
+    if what == "time" then
+        local f = G.TimeFrac(rec)
+        -- the whole length: nothing to wait for
+        look.frac = f < 1 and f or nil
+    else
+        look.need = math.max(1, math.floor(tonumber(Store.Resolve(rec, "stackcolors", "scGlowFrom")) or 5))
+    end
+    return look
+end
+
 function G.On(rec, k)
+    local what = G.Trig(k)
+    if what then return G.TrigOn(rec, what) end
     if G.FromRows(rec) then return G.Row(rec, k) ~= nil end
     return G.KINDS[rec.barKind] ~= nil and k <= G.Count(rec) and GR(rec, "glows", "barGlow", k) == true
 end
@@ -122,8 +186,15 @@ end
 
 -- What drives glow k: "up" / "miss" (an aura lane), "cd" (a spell's cooldown
 -- states), "row" (a state row the rows judge), or nil when its trigger
--- cannot run here.
+-- cannot run here. "cnt": a count Lua can read (a Custom bar's, a totem bar's).
 function G.Kind(rec, k)
+    local what = G.Trig(k)
+    if what then
+        if what == "stacks" and rec.barKind ~= "aura" then return "cnt" end
+        if not (NS.Schema and NS.Schema.BarGlowAuraOK(false)) then return nil end
+        -- a count's gate needs the game's stack window
+        return (what == "time" or NS.AuraAppWindow == true) and "up" or nil
+    end
     local when = G.When(rec, k)
     if when == "row" then return "row" end
     local S = NS.Schema
@@ -236,6 +307,8 @@ function G.SetTrack(rec, k, v)
 end
 
 function G.Look(rec, k)
+    local what = G.Trig(k)
+    if what then return G.TrigLook(rec, what) end
     if G.FromRows(rec) then return G.RowLook((G.Row(rec, k))) end
     local c = GR(rec, "glows", "barGlowColor", k) or { 0.95, 0.95, 0.32, 1 }
     return {
@@ -310,7 +383,7 @@ end
 -- True when a glow of this bar rides an aura lane (the login prebuild asks).
 function G.WantsLanes(rec)
     if not (rec and rec.type == "bar" and G.KINDS[rec.barKind]) then return false end
-    for k = 1, G.Count(rec) do
+    for k = 1, G.All() do
         if G.On(rec, k) then
             local kd = G.Kind(rec, k)
             if kd == "up" or kd == "miss" or kd == "stk" then return true end
@@ -357,7 +430,8 @@ function G.Geom(e, look)
         return n * px
     end
     local ox, oy = Off(look.xo, bw), Off(look.yo, bh)
-    return { ox = ox, oy = oy, W = bw + 2 * ox, H = bh + 2 * oy, th = Bars.StripPx(e.shell, look.th) }
+    return { ox = ox, oy = oy, W = bw + 2 * ox, H = bh + 2 * oy, th = Bars.StripPx(e.shell, look.th),
+        ring = Bars.RingOn(e.rec) or nil }
 end
 
 -- corner anchors at whole-pixel offsets
@@ -367,18 +441,26 @@ function G.Place(host, rel, gm)
     host:SetPoint("BOTTOMRIGHT", rel, "BOTTOMRIGHT", gm.ox, -gm.oy)
 end
 
--- The art: the icons' Pixel and Autocast builders, redrawn only when the look
--- or the size changes (a redraw restarts the loops).
+-- The art: the icons' Pixel and Autocast builders, on a ring the ones that run
+-- round a circle, redrawn only when the look or the size changes (a redraw
+-- restarts the loops).
 function G.Paint(host, look, gm)
     local A = NS.Factory and NS.Factory.GlowArt
     if not A then return end
-    local period = (1 / look.speed) * (2 * (gm.W + gm.H)) / G.ICON_PERIM
+    local round = gm.ring and NS.Factory.GlowShaped or nil
+    -- the way round it: a ring's outline or the bar's four sides
+    local way = round and math.pi * (gm.W + gm.H) / 2 or 2 * (gm.W + gm.H)
+    local period = (1 / look.speed) * way / G.ICON_PERIM
     local sig = table.concat({ look.style, gm.W, gm.H, gm.th, look.lines, look.len, look.parts,
-        look.scale, period, look.r, look.g, look.b, look.a }, ":")
+        look.scale, period, look.r, look.g, look.b, look.a }, ":") .. (round and ":o" or "")
     if host._adBarSig == sig then return end
     host._adBarSig = sig
-    A.hide(host, look.style)
-    if look.style == "autocast" then
+    A.hide(host, round and "shaped" or look.style)
+    if round then
+        round(host, look.style, "circle", gm.W, gm.H, gm.W, gm.H, { r = look.r, g = look.g, bl = look.b, a = look.a,
+            speed = 1 / period, lines = look.lines, th = gm.th, len = look.len, dots = G.RING_DOTS,
+            parts = look.parts, scale = look.scale })
+    elseif look.style == "autocast" then
         A.autocast(host, gm.W, gm.H, look.parts, look.scale, period, look.r, look.g, look.b, look.a)
     else
         A.pixel(host, gm.W, gm.H, look.lines, gm.th, period, look.r, look.g, look.b, look.a, look.len)
@@ -399,6 +481,11 @@ function G.Wake(host)
     for _, it in ipairs(host._adSpk or {}) do
         if it.tex:IsShown() and not it.ag:IsPlaying() then it.ag:Play() end
     end
+    for _, pool in pairs(host._adShaped and host._adShaped.riders or {}) do
+        for _, it in ipairs(pool) do
+            if it.tex:IsShown() and not it.ag:IsPlaying() then it.ag:Play() end
+        end
+    end
 end
 
 -- Combat-only glows show while the options window is open, as icons' do.
@@ -409,7 +496,7 @@ end
 local function State(id)
     local st = G.state[id]
     if not st then
-        st = { cd = {}, row = {}, up = {}, miss = {}, zero = {}, stk = {}, retired = {}, gen = 0 }
+        st = { cd = {}, row = {}, cnt = {}, up = {}, miss = {}, zero = {}, stk = {}, retired = {}, gen = 0 }
         G.state[id] = st
     end
     return st
@@ -417,6 +504,34 @@ end
 
 -- Lanes (one container each, made once, never shown or hidden again: a
 -- glow switched off parks its filter and goes to alpha 0).
+-- A lane on a bar's own aura, where the bar watches several units, has a mate per
+-- further unit: a container and a button of its own in the lane's one layer, all
+-- else read through the lane (its look, geometry, stage, state).
+
+-- the lane and its mates, the first unit first
+function G.Each(lane)
+    local out = { lane }
+    for _, m in ipairs(lane.mates or {}) do out[#out + 1] = m end
+    return out
+end
+
+-- what a lane on the bar's own aura watches: { unit, harmful } per unit, the
+-- first on top; the glow's own aura has one unit
+function G.LaneUnits(lane, shape, own, rec)
+    local BU = Bars.Units
+    local held = lane ~= nil and lane.on == true and lane.mates ~= nil
+    local ABR = NS.AuraBarRows
+    local packs = own and ABR ~= nil and rec ~= nil and ABR.Packs(rec)
+    local list = (own and not packs and BU and BU.Room(1, held)) and BU.Want(shape) or nil
+    if list and #list > 1 then return list end
+    local unit, harmful = NS.DriverAura.LaneOf(shape)
+    return { { unit = unit, harmful = harmful } }
+end
+function G.UnitSig(list)
+    local t = {}
+    for i, l in ipairs(list) do t[i] = l.unit .. (l.harmful and ":h" or ":b") end
+    return table.concat(t, ",")
+end
 
 -- Filter edits are data only; sent outside combat, and never resent unchanged.
 function G.Refilter(lane, parked)
@@ -425,6 +540,10 @@ function G.Refilter(lane, parked)
         return
     end
     G.queue[lane] = nil
+    for _, m in ipairs(lane.mates or {}) do G.FilterLane(m, parked) end
+    G.FilterLane(lane, parked)
+end
+function G.FilterLane(lane, parked)
     local DA = NS.DriverAura
     local shape = (not parked) and G.LaneShape(lane) or nil
     if not shape then parked = true end
@@ -475,6 +594,7 @@ function G.WireLane(lane, b)
         cut:EnableMouse(false)
         lane.host, lane.gate, lane.cut = host, gate, cut
         lane.low, lane.high = NS.Factory.CountPiece(cut), NS.Factory.CountPiece(cut)
+        G.CoverUnder(lane, b, host)
         G.PaintStk(lane)
         return
     end
@@ -492,8 +612,21 @@ function G.WireLane(lane, b)
     end
     local host = CreateFrame("Frame", nil, b)
     host:EnableMouse(false)
+    -- drawn in a layer of its own (Factory.GlowBlend)
+    if lane.stage then host._adFlat = true end
     lane.host = host
+    G.CoverUnder(lane, b, host)
     G.PaintUp(lane)
+end
+
+-- on a unit over others: the piece under its glow that covers theirs
+function G.CoverUnder(lane, b, host)
+    if not lane.over then return end
+    local er = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+    er:SetColorTexture(0, 0, 0, 0)
+    er:SetBlendMode("DISABLE")
+    er:SetPoint("TOPLEFT", host, "TOPLEFT", -G.REACH, G.REACH)
+    er:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", G.REACH, -G.REACH)
 end
 
 -- a lane button's rung: over the glow it carries, the glow its piece covers,
@@ -505,9 +638,15 @@ function G.BtnRung(kind)
     return (kind == "miss") and L.missBtn or L.glow
 end
 
+-- a lane's own rung: with several units, a step over the next unit's
+G.UNIT_STEP = 5
+function G.RungOf(lane)
+    return (lane.rung or G.BtnRung(lane.kind)) + (lane.step or 0)
+end
+
 function G.LevelButton(lane, b)
     local st = lane.st
-    local lvl = (st.base or 1) + (lane.rung or G.BtnRung(lane.kind))
+    local lvl = (st.base or 1) + G.RungOf(lane)
     if st.strata then b:SetFrameStrata(st.strata) end
     b:SetFrameLevel(lvl)
     lane.level, lane.strata = lvl, st.strata
@@ -517,9 +656,50 @@ end
 function G.PaintUp(lane)
     local host, b = lane.host, lane.frame
     if not (host and b and lane.look and lane.gm) then return end
-    host:SetFrameLevel(lane.level or 1)
+    -- several units: a level over the button, whose covering piece lies under it
+    host:SetFrameLevel((lane.level or 1) + (lane.step and 1 or 0))
     G.Place(host, b, lane.gm)
     G.Paint(host, lane.look, lane.gm)
+    G.Gate(lane)
+end
+
+-- A glow that waits for a time left or a stack count: its art is cut to the
+-- fill of a hidden bar the game drives on the same button. Nothing is read.
+function G.Gate(lane)
+    local look, F = lane.look, NS.Factory
+    if look.frac and F.ApplyTimeGate then
+        F.ApplyTimeGate(lane.frame, lane.host, look.frac, lane.gm.W, lane.gm.H, 0, 0)
+    elseif look.need then
+        G.CountGate(lane, look.need)
+    end
+end
+
+-- the count's window: 0 .. n + 1 on the bar, a count over n + 1 reads as full
+function G.CountGate(lane, n)
+    local b, host, F = lane.frame, lane.host, NS.Factory
+    if not (b.SetApplicationBar and Enum and Enum.StatusBarInterpolation and F.CountMask) then return end
+    local gate = b._adCountBar
+    if not gate then
+        gate = CreateFrame("StatusBar", nil, b)
+        gate:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+        gate:GetStatusBarTexture():SetColorTexture(0, 0, 0, 0)
+        gate:EnableMouse(false)
+        b._adCountBar = gate
+    end
+    if gate._adTop ~= n then
+        gate._adTop = n
+        b:SetApplicationBar(gate, { minApplications = 0, maxApplications = n + 1,
+            interpolation = Enum.StatusBarInterpolation.Immediate })
+    end
+    local gm = F.CountGeom({ kind = "least", a = n, max = n, inside = true }, lane.gm.W, lane.gm.H, G.REACH)
+    gate:ClearAllPoints()
+    gate:SetSize(gm.barW, gm.gh)
+    gate:SetPoint("TOPLEFT", host, "TOPLEFT", gm.barX, gm.m)
+    gate:Show()
+    local fill = gate:GetStatusBarTexture()
+    for _, pair in ipairs(F.GlowTextures(host)) do
+        F.SetGated(pair[1], F.CountMask(pair[2], fill, gm))
+    end
 end
 
 -- a stack count lane's glow and its gate, on its button (accessible passes
@@ -534,7 +714,7 @@ function G.PaintStk(lane)
         b:SetApplicationBar(lane.gate, { minApplications = 0, maxApplications = n + 1,
             interpolation = Enum.StatusBarInterpolation.Immediate })
     end
-    local lvl = lane.level or 1
+    local lvl = (lane.level or 1) + (lane.step and 1 or 0)
     lane.host:SetFrameLevel(lvl)
     lane.gate:SetFrameLevel(lvl)
     lane.cut:SetFrameLevel(lvl + 1)
@@ -545,6 +725,15 @@ function G.PaintStk(lane)
     NS.Factory.PlaceCountGate(lane.gate, lane.low, lane.high, b, gm)
     lane.gate:Show()
     lane.cut:Show()
+end
+
+-- The layer a glow in the game's button draws in sits where the glow belongs:
+-- it is one picture at its own level, whatever the levels inside it are.
+function G.LevelStage(lane)
+    local s, st = lane.stage, lane.st
+    if not s then return end
+    if st.strata then s:SetFrameStrata(st.strata) end
+    s:SetFrameLevel((st.base or 1) + Bars.LADDER.glow)
 end
 
 -- a missing lane's glow: our own frames, writable any time
@@ -592,14 +781,18 @@ end
 
 -- look, gm: the glow's look and geometry, in place before the button can be born;
 -- extra: a bar trigger's own fields (its shape, wiring, rung), in place as well
-function G.MakeLane(st, k, kind, shape, unit, harmful, look, gm, extra)
+-- units: the bar's own list when it watches several (G.LaneUnits)
+function G.MakeLane(st, k, kind, shape, unit, harmful, look, gm, extra, units)
     if not CanCreate() then return nil end
     local DA = NS.DriverAura
+    local many = units ~= nil and #units > 1
     local lane = { kind = kind, slot = k, unit = unit, harmful = harmful, st = st,
         look = look, gm = gm, on = true, combat = look and look.combat }
     for f, v in pairs(extra or {}) do lane[f] = v end
+    lane.usig = units and G.UnitSig(units) or nil
+    if many then lane.step, lane.over = (#units - 1) * G.UNIT_STEP, true end
     local parent
-    if kind ~= "up" then
+    if kind ~= "up" or many then
         if not DA.EraserAvailable() then return nil end
         local stage = CreateFrame("Frame", nil, UIParent)
         stage:SetFlattensRenderLayers(true)
@@ -612,6 +805,7 @@ function G.MakeLane(st, k, kind, shape, unit, harmful, look, gm, extra)
         local host = CreateFrame("Frame", nil, stage)
         host:EnableMouse(false)
         lane.stage, lane.host = stage, host
+        if kind == "up" or kind == "stk" then G.LevelStage(lane) end
         if kind == "zero" then
             local fs = host:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
             fs:SetWordWrap(false)
@@ -636,22 +830,36 @@ function G.MakeLane(st, k, kind, shape, unit, harmful, look, gm, extra)
     end
     c:SetAlpha(kind == "up" and 0 or 1)
     lane.container = c
+    for i = 2, many and #units or 1 do
+        local mc = DA.CreateIconContainer(units[i].unit, parent)
+        if mc then
+            mc:SetAlpha(kind == "up" and 0 or 1)
+            lane.mates = lane.mates or {}
+            -- its own frames start unset, never the lane's
+            lane.mates[#lane.mates + 1] = setmetatable({ unit = units[i].unit, harmful = units[i].harmful,
+                container = mc, frame = false, top = false, level = false, strata = false, mates = false,
+                filterSig = false, fstr = false, step = (#units - i) * G.UNIT_STEP, over = i < #units },
+                { __index = lane })
+        end
+    end
     st.gen = st.gen + 1
-    lane.key = ((kind == "zero") and "adbarzero" or ("adbarglow" .. k)) .. "_" .. tostring(st.id) .. "_" .. unit
-        .. (harmful and "_h" or "_b") .. "_g" .. st.gen
     local ids = DA.IncludeMap(shape)
-    lane.filterSig = DA.FilterSig(ids)
-    lane.fstr = DA.FilterForLane(shape, lane)
-    -- in place before the slot: its initializer can run inside AddAuraSlot
+    -- in place before the slots: an initializer can run inside AddAuraSlot
     st[kind][k] = lane
-    c:AddAuraSlot(lane.key, lane.fstr, {
-        maxFrameCount = 1,
-        initializeFrame = function(b)
-            lane.frame = b
-            G.WireLane(lane, b)
-        end,
-        candidateFilters = { includeSpellIDs = ids },
-    })
+    for _, l in ipairs(G.Each(lane)) do
+        l.key = ((kind == "zero") and "adbarzero" or ("adbarglow" .. k)) .. "_" .. tostring(st.id) .. "_" .. l.unit
+            .. (l.harmful and "_h" or "_b") .. "_g" .. st.gen
+        l.filterSig = DA.FilterSig(ids)
+        l.fstr = DA.FilterForLane(shape, l)
+        l.container:AddAuraSlot(l.key, l.fstr, {
+            maxFrameCount = 1,
+            initializeFrame = function(b)
+                l.frame = b
+                G.WireLane(l, b)
+            end,
+            candidateFilters = { includeSpellIDs = ids },
+        })
+    end
     return lane
 end
 
@@ -670,7 +878,7 @@ function G.Retire(st, lane)
     st[lane.kind][lane.slot] = nil
     st.retired[#st.retired + 1] = lane
     G.Refilter(lane, true)
-    lane.container:SetAlpha(0)
+    for _, l in ipairs(G.Each(lane)) do l.container:SetAlpha(0) end
     if lane.stage then
         lane.stage:SetAlpha(0)
         -- never shown again: hidden, it gives its picture back
@@ -693,14 +901,15 @@ function G.SlotLane(st, e, k, kind, look)
     end
     local DA = NS.DriverAura
     local shape = G.Shape(e.rec, k)
-    local unit, harmful = DA.LaneOf(shape)
-    if lane and (lane.unit ~= unit or lane.harmful ~= harmful) then
+    local units = G.LaneUnits(lane, shape, G.AuraOwn(e.rec, k), e.rec)
+    -- another time left is another lane: a new range would let go of a running time
+    if lane and (lane.usig ~= G.UnitSig(units) or (lane.look and lane.look.frac) ~= look.frac) then
         G.Retire(st, lane)
         lane = nil
     end
     local gm = G.Geom(e, look)
     if not lane then
-        lane = G.MakeLane(st, k, kind, shape, unit, harmful, look, gm)
+        lane = G.MakeLane(st, k, kind, shape, units[1].unit, units[1].harmful, look, gm, nil, units)
         if not lane then
             st.pending = true
             return
@@ -712,6 +921,7 @@ function G.SlotLane(st, e, k, kind, look)
     end
     G.Hold(lane)
     G.Refilter(lane, false)
+    if kind == "up" or kind == "stk" then G.LevelStage(lane) end
     local b = lane.frame
     -- born on UIParent: the bar's layout scale, so the glow counts in its units
     local LE = NS.LayoutEngine
@@ -719,15 +929,18 @@ function G.SlotLane(st, e, k, kind, look)
         LE.FollowScale(lane.stage or lane.container, e.shell)
     end
     if kind == "miss" then G.PaintMiss(lane) end
-    if b then
-        if DA.IsAccessible(b) then
-            if lane.level ~= (st.base or 1) + G.BtnRung(kind) or lane.strata ~= st.strata then
-                G.LevelButton(lane, b)
+    for _, l in ipairs(G.Each(lane)) do
+        b = l.frame
+        if b then
+            if DA.IsAccessible(b) then
+                if l.level ~= (st.base or 1) + G.RungOf(l) or l.strata ~= st.strata then
+                    G.LevelButton(l, b)
+                end
+                if kind == "up" then G.PaintUp(l) end
+                if kind == "stk" then G.PaintStk(l) end
+            else
+                st.pending = true
             end
-            if kind == "up" then G.PaintUp(lane) end
-            if kind == "stk" then G.PaintStk(lane) end
-        else
-            st.pending = true
         end
     end
 end
@@ -746,13 +959,13 @@ function G.SlotZero(st, e, on)
     end
     local DA = NS.DriverAura
     local shape = e.rec.driver
-    local unit, harmful = DA.LaneOf(shape)
-    if lane and (lane.unit ~= unit or lane.harmful ~= harmful) then
+    local units = G.LaneUnits(lane, shape, true, e.rec)
+    if lane and lane.usig ~= G.UnitSig(units) then
         G.Retire(st, lane)
         lane = nil
     end
     if not lane then
-        lane = G.MakeLane(st, 1, "zero", shape, unit, harmful)
+        lane = G.MakeLane(st, 1, "zero", shape, units[1].unit, units[1].harmful, nil, nil, nil, units)
         if not lane then
             st.pending = true
             return
@@ -768,8 +981,11 @@ function G.SlotZero(st, e, on)
         LE.FollowScale(lane.stage, e.shell)
     end
     G.PaintZero(lane)
-    if b and (lane.level ~= (st.base or 1) + G.BtnRung("zero") or lane.strata ~= st.strata) then
-        if DA.IsAccessible(b) then G.LevelButton(lane, b) else st.pending = true end
+    for _, l in ipairs(G.Each(lane)) do
+        b = l.frame
+        if b and (l.level ~= (st.base or 1) + G.RungOf(l) or l.strata ~= st.strata) then
+            if DA.IsAccessible(b) then G.LevelButton(l, b) else st.pending = true end
+        end
     end
 end
 
@@ -864,6 +1080,51 @@ function G.CdShow(st, k)
     end
 end
 
+-- A glow from a count Lua can read (a Custom bar's stacks, a totem bar's totems
+-- out): a plain frame of ours over the bar, shown at the count.
+function G.SlotCount(st, e, k, look)
+    local host = st.cnt[k]
+    if not look then
+        if host then
+            G.Unpaint(host)
+            host:Hide()
+            host._adNeed = nil
+        end
+        return
+    end
+    if not host then
+        host = CreateFrame("Frame", nil, e.shell)
+        host:EnableMouse(false)
+        host:Hide()
+        st.cnt[k] = host
+    end
+    if host:GetParent() ~= e.shell then host:SetParent(e.shell) end
+    host:SetFrameLevel((st.base or 1) + Bars.LADDER.glow)
+    local gm = G.Geom(e, look)
+    G.Place(host, e.shell, gm)
+    G.Paint(host, look, gm)
+    host._adNeed = look.need
+    G.CountShow(st)
+end
+
+function G.CountShow(st)
+    local n = st.entry and st.entry.glowCount or 0
+    for _, host in pairs(st.cnt) do
+        local want = host._adNeed ~= nil and n >= host._adNeed
+        if want ~= (host:IsShown() == true) then
+            host:SetShown(want)
+            if want then G.Wake(host) end
+        end
+    end
+end
+
+-- the bar's count, from its painter; kept, as the first one comes before the glows are laid
+function G.Counted(e, count)
+    e.glowCount = tonumber(count) or 0
+    local st = G.state[e.rec and e.rec.id]
+    if st and st.entry == e then G.CountShow(st) end
+end
+
 -- A state row's glow (any row but an aura's): a plain frame of ours over the
 -- bar, shown while its row holds (Bars\AD_ResColors.lua judges it, e.crRows).
 function G.SlotRow(st, e, k, look, row)
@@ -951,7 +1212,7 @@ function G.Styled(e)
     local st = G.state[id]
     local any = false
     if G.KINDS[rec.barKind] then
-        for k = 1, G.Count(rec) do
+        for k = 1, G.All() do
             if G.On(rec, k) then any = true end
         end
     end
@@ -980,14 +1241,15 @@ function G.Styled(e)
     -- a bar packed in an Aura Bar Group rides the game's aura groups: its glows ride them too
     -- (Drivers\AD_AuraBarRows.lua), and the ones with no spot there stay dark
     local ABR = NS.AuraBarRows
-    for k = 1, G.Slots() do
-        local kind = (k <= n and G.On(rec, k)) and G.Kind(rec, k) or nil
+    for k = 1, G.All() do
+        local kind = ((k <= n or G.Trig(k)) and G.On(rec, k)) and G.Kind(rec, k) or nil
         local look = kind and G.Look(rec, k) or nil
         if look and look.combat then st.combat = true end
         local gate = (e.chain and ABR) and ABR.GlowGate(rec, k, kind) or nil
         if e.chain then kind = nil end
         G.SlotCd(st, e, k, (kind == "cd") and look or nil)
         if kind == "cd" or gate == "cd" then st.hasCd = true end
+        G.SlotCount(st, e, k, (kind == "cnt") and look or nil)
         G.SlotRow(st, e, k, (kind == "row") and look or nil, (kind == "row") and select(2, G.Row(rec, k)) or nil)
         G.SlotLane(st, e, k, "up", (kind == "up") and look or nil)
         G.SlotLane(st, e, k, "miss", (kind == "miss") and look or nil)
@@ -1055,13 +1317,15 @@ function G.Visible(e)
             local la = a
             if not lane.on or (lane.combat and not combatOK) then la = 0 end
             if CRm and CRm.Off(e, select(2, G.Row(e.rec, lane.slot))) then la = 0 end
-            if kind == "up" and G.Blind(lane) then la = 0 end
-            local f = (kind == "up") and lane.container or lane.stage
-            -- a stage only shows or hides; its fade rides the host, or on a
-            -- stack count lane (its glow is in the game's button) the container
+            local staged = lane.stage ~= nil
+            if not staged and G.Blind(lane) then la = 0 end
+            local f = lane.stage or lane.container
+            -- a stage only shows or hides; its fade rides the host, or where
+            -- the glow is in the game's button the container
+            local onBtn = kind == "stk" or kind == "up"
             local fade = la
-            if kind ~= "up" then
-                if kind ~= "stk" and lane.halpha ~= la then
+            if staged then
+                if not onBtn and lane.halpha ~= la then
                     lane.halpha = la
                     lane.host:SetAlpha(la)
                 end
@@ -1075,12 +1339,12 @@ function G.Visible(e)
                 lane.alpha = la
                 f:SetAlpha(la)
             end
-            if kind ~= "up" then
-                local ca = G.Blind(lane) and 0 or 1
-                if kind == "stk" then ca = ca * fade end
-                if lane.calpha ~= ca then
-                    lane.calpha = ca
-                    lane.container:SetAlpha(ca)
+            for _, l in ipairs(staged and G.Each(lane) or {}) do
+                local ca = G.Blind(l) and 0 or 1
+                if onBtn then ca = ca * fade end
+                if rawget(l, "calpha") ~= ca then
+                    l.calpha = ca
+                    l.container:SetAlpha(ca)
                 end
             end
         end
@@ -1106,7 +1370,9 @@ function G.SyncUnit(unit)
         local hit = false
         for _, kind in ipairs(G.LANE_KINDS) do
             for _, lane in pairs(st[kind]) do
-                if lane.unit == unit then hit = true end
+                for _, l in ipairs(G.Each(lane)) do
+                    if l.unit == unit then hit = true end
+                end
             end
         end
         if hit and st.entry then G.Visible(st.entry) end
@@ -1125,8 +1391,11 @@ function G.Release(e)
             lane.on = false
             G.Refilter(lane, true)
             -- kept in step, so the bar's return lights a staged lane's button again
-            lane.alpha, lane.calpha = 0, 0
-            lane.container:SetAlpha(0)
+            lane.alpha = 0
+            for _, l in ipairs(G.Each(lane)) do
+                l.calpha = 0
+                l.container:SetAlpha(0)
+            end
             if lane.stage then lane.stage:SetAlpha(0) end
             G.Hold(lane)
         end
@@ -1143,6 +1412,7 @@ function G.Release(e)
         host:Hide()
         host._adRow = nil
     end
+    for k in pairs(st.cnt) do G.SlotCount(st, e, k, nil) end
     G.SyncEvents()
 end
 
@@ -1236,9 +1506,14 @@ function G.Preview(e)
     local rows = rec and G.FromRows(rec)
     local CRm = Bars.ResColor
     local sel = rows and CRm and CRm.PreviewRow(rec)
-    for k = 1, G.Slots() do
+    -- Stacks' or Time left's own while its Glow is the open effect
+    local trig = rec and G.PreviewTrig and G.PreviewTrig(rec) or nil
+    for k = 1, G.All() do
         local host = e.pvGlow[k]
-        local look = (open and rec and G.On(rec, k) and G.Kind(rec, k)) and G.Look(rec, k) or nil
+        local what = G.Trig(k)
+        local show = open
+        if what then show = what == trig end
+        local look = (show and rec and G.On(rec, k) and G.Kind(rec, k)) and G.Look(rec, k) or nil
         if look and rows and (select(2, G.Row(rec, k)) ~= sel or CRm.Off(e, sel)) then look = nil end
         if look then
             if not host then

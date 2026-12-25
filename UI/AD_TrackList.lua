@@ -17,6 +17,8 @@ TL.ITEM_H, TL.ITEM_GAP = 22, 3
 TL.FIELD_W = 170
 -- a long list fills rows across its column, at most this wide, before it goes down
 TL.LIST_W = 420
+-- a list that only shows its spells turns to bare squares past this many lines
+TL.SHOW_LINES = 3
 TL.LIST_ROWS, TL.LIST_ROW_H = 10, 22
 TL.POP_W = 260
 TL.SPELL_COLOR = { 0.95, 0.76, 0.31 }
@@ -299,9 +301,24 @@ function TL.ListRoom(row)
     return math.min(TL.LIST_W, room)
 end
 
+-- the game's tooltip for a listed spell; no sid, or an ID no spell has: none
+function TL.SpellTip(owner, sid, withID)
+    if sid and SpellName(sid) then
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+        GameTooltip:SetSpellByID(sid) -- raw-id: a listed ID's own tooltip
+        if withID then
+            GameTooltip:AddLine(Tr("Spell ID: %s"):format(tostring(sid)), COL.arc[1], COL.arc[2], COL.arc[3])
+        end
+        GameTooltip:Show()
+    elseif GameTooltip:IsOwned(owner) then
+        GameTooltip:Hide()
+    end
+end
+
 -- The list of what a step tracks: one small item each, all as wide as the
 -- longest, filling rows across before going down.
--- getList() -> { sid, ... }; the open one is drawn selected.
+-- getList() -> { sid, ... }; the open one is drawn selected. No `which`: the
+-- list only shows its spells (nothing to open, no x).
 function TL.ListRow(pg, label, vis, Rec, which, getList, onRemove, Relay)
     local row = AT.AddRow(pg, 26, vis)
     row._tlSec, row._tlPage = pg._curSection, pg
@@ -334,33 +351,40 @@ function TL.ListRow(pg, label, vis, Rec, which, getList, onRemove, Relay)
         it.id:SetPoint("LEFT", it.name, "RIGHT", 6, 0)
         b:SetScript("OnClick", function()
             local r = Rec()
-            if not r then return end
+            if not (r and which) then return end
             SetSel(r, which, it.i)
             if Relay then Relay() end
         end)
+        b:SetScript("OnEnter", function() TL.SpellTip(b, it.sid, row.bare) end)
+        b:SetScript("OnLeave", function() TL.SpellTip(b) end)
         it.btn = b
-        it.x = TL.RemoveButton(it, nil, function()
-            local r = Rec()
-            if r and onRemove(r, it.i) and Relay then Relay() end
-        end)
-        it.x:SetPoint("RIGHT", it, "RIGHT", -2, 0)
+        if onRemove then
+            it.x = TL.RemoveButton(it, nil, function()
+                local r = Rec()
+                if r and onRemove(r, it.i) and Relay then Relay() end
+            end)
+            it.x:SetPoint("RIGHT", it, "RIGHT", -2, 0)
+        end
         row.items[i] = it
         return it
     end
     row._sync = function()
         local r = Rec()
         local list = r and getList(r) or {}
-        local sel = r and Sel(r, which) or 1
-        if sel > #list then sel = math.max(1, #list) end
+        local sel = 0
+        if which then
+            sel = r and Sel(r, which) or 1
+            if sel > #list then sel = math.max(1, #list) end
+        end
         local widest = 0
         for i, sid in ipairs(list) do
             local it = Item(i)
-            it.i = i
+            it.i, it.sid = i, sid
             it.art:SetTexture(SpellTex(sid))
             it.name:SetText(SpellName(sid) or (Tr("Spell") .. " " .. sid))
             it.id:SetText(tostring(sid))
-            local can = #list > 1
-            it.x:SetShown(can)
+            local can = it.x ~= nil and #list > 1
+            if it.x then it.x:SetShown(can) end
             local w = 3 + 16 + 6 + (it.name:GetStringWidth() or 0) + 6 + (it.id:GetStringWidth() or 0) + 6
             it.btn:SetWidth(math.ceil(w))
             w = math.ceil(w + (can and 20 or 0))
@@ -374,10 +398,21 @@ function TL.ListRow(pg, label, vis, Rec, which, getList, onRemove, Relay)
         end
         for i = #list + 1, #row.items do row.items[i]:Hide() end
         -- as many across as the column holds, then the next row
-        local cols = math.floor((TL.ListRoom(row) + TL.ITEM_GAP) / (widest + TL.ITEM_GAP))
-        cols = math.max(1, math.min(#list, cols))
+        local room = TL.ListRoom(row)
+        local function Across(w)
+            return math.max(1, math.min(#list, math.floor((room + TL.ITEM_GAP) / (w + TL.ITEM_GAP))))
+        end
+        local cols = Across(widest)
+        row.bare = not which and math.ceil(#list / cols) > TL.SHOW_LINES
+        if row.bare then
+            widest = TL.ITEM_H
+            cols = Across(widest)
+        end
         for i = 1, #list do
             local it = row.items[i]
+            it.name:SetShown(not row.bare)
+            it.id:SetShown(not row.bare)
+            if row.bare then it.btn:SetWidth(widest) end
             local c, l = (i - 1) % cols, math.floor((i - 1) / cols)
             it:SetWidth(widest)
             it:ClearAllPoints()

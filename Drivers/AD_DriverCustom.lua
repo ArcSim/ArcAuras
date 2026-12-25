@@ -935,7 +935,9 @@ function CU.PaintBar(st)
     if e.mode == "stack" then
         if e.running then K.TimerStop(e) end
         local cap = CU.BarCap(st)
-        e.shell.fill:SetMinMaxValues(0, cap)
+        -- folded: half the stacks across, the second half over the first
+        local half = NS.Bars.FoldHalf and NS.Bars.FoldHalf(rec, tonumber(d.maxStacks))
+        e.shell.fill:SetMinMaxValues(0, half or cap)
         -- cells (pips, icons, segments) light one by one over an empty fill;
         -- with no Max stacks a new count past the row adds a cell
         if e.pipsOn then
@@ -945,10 +947,16 @@ function CU.PaintBar(st)
             end
             e.shell.fill:SetValue(0)
             K.FeedCells(e, shown)
+        elseif e.ringCells then
+            e.cellCount = cap
+            e.shell.fill:SetValue(0)
+            NS.Bars.Ring.Feed(e, shown)
         else
             e.shell.fill:SetValue(shown)
         end
-        local step = K.StackFlipColor and K.StackFlipColor(rec, shown, cap)
+        local step, lap
+        if K.StackFlipColor then step, lap = K.StackFlipColor(rec, shown, cap, half) end
+        if NS.Bars.LapBar then NS.Bars.LapBar(e, half, shown, lap) end
         if step then
             e.shell.fill:SetStatusBarColor(step[1], step[2], step[3], step[4] or 1)
         else
@@ -977,6 +985,11 @@ function CU.PaintBar(st)
         e.cuStart, e.cuDur = nil, nil
     end
     K.SetRunText(e.shell, "stk", K.StackCount(rec, shown))
+    if e.mode == "stack" then
+        local B = NS.Bars
+        if B.PaintStackText then B.PaintStackText(e, shown, CU.BarCap(st)) end
+        if B.Glow and B.Glow.Counted then B.Glow.Counted(e, shown) end
+    end
     e.stateHidden = (not CU.Active(st)) and Store.Resolve(rec, "behavior", "hideWhenInactive") == true
     K.ApplyVisibility(e)
 end
@@ -1124,7 +1137,7 @@ function CU.BarTickUnit(e)
     if e.mode == "stack" then
         local cap = tonumber(d.maxStacks)
         if not (cap and cap > 0) then cap = math.max(st and st.stacks or 0, 1) end
-        return cap, true
+        return NS.Bars.FoldHalf and NS.Bars.FoldHalf(e.rec, tonumber(d.maxStacks)) or cap, true
     end
     if st and CU.Running(st) then return st.dur, true end
     return tonumber(d.duration), true

@@ -39,7 +39,19 @@ function Options.BarGlowsOpen()
     if not (ui and ui.barTab == "Effects") then return false end
     return (ui.barSec and ui.barSec.Effects) == "Glows"
 end
-if NS.Bars and NS.Bars.Glow then NS.Bars.Glow.PreviewOpen = Options.BarGlowsOpen end
+-- the trigger whose own Glow is the open effect: "stacks", "time" or nil
+function Options.BarGlowTrig(r)
+    local ui, BX = Options.ui, Options.BarEffects
+    if not (r and BX and ui and ui.barTab == "Effects") then return nil end
+    local sub = ui.barSec and ui.barSec.Effects
+    if sub ~= "Stacks" and sub ~= "Time left" then return nil end
+    if BX.FxOpen(r, sub) ~= "glow" then return nil end
+    return sub == "Stacks" and "stacks" or "time"
+end
+if NS.Bars and NS.Bars.Glow then
+    NS.Bars.Glow.PreviewOpen = Options.BarGlowsOpen
+    NS.Bars.Glow.PreviewTrig = Options.BarGlowTrig
+end
 
 -- glow k's own record (rec.driver.glows[k]): the aura pick and the spell pick; make = create it
 function BGO.Aura(r, k, make)
@@ -557,7 +569,7 @@ function Options.BarGlowRows(pg, ctx, win, c)
         BGO.hooked = true
         hooksecurefunc(NS.AT, "LayoutPage", function(p)
             if p ~= pg then return end
-            local open = Options.BarGlowsOpen()
+            local open = Options.BarGlowsOpen() or Options.BarGlowTrig(ctx()) or false
             if open ~= BGO.lastOpen then
                 BGO.lastOpen = open
                 local G = NS.Bars and NS.Bars.Glow

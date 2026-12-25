@@ -54,11 +54,11 @@ function BT.Wants(rec, k)
     local kind = X and X.Kind(rec, k)
     if not kind then return nil end
     if kind == "aura" and not X.TakesAura(rec) then return nil end
-    -- a While trigger's opacity is the conditions' fade, and it has no glow
+    -- a While trigger's opacity is the conditions' fade
     return {
         alpha = kind == "spell" and R(rec, k, "AlphaOn") == true,
         fill = R(rec, k, "FillOn") == true and BT.FillOK(rec),
-        glow = kind ~= "while" and R(rec, k, "Glow") == true,
+        glow = R(rec, k, "Glow") == true,
     }, kind
 end
 
@@ -403,6 +403,15 @@ function BT.Changed(id)
     if Bars.ApplyVisibility then Bars.ApplyVisibility(e) else BT.Visible(e) end
 end
 
+-- A flag that hides the bar may be secret: a look of ours hides by it too.
+local function Fade(h, a, gate)
+    if gate ~= nil and h.SetAlphaFromBoolean then
+        h:SetAlphaFromBoolean(gate, 0, a)
+    else
+        h:SetAlpha(a)
+    end
+end
+
 -- The bar's shown alpha onto every look of ours that hangs off UIParent; a
 -- spell trigger's looks only while it holds.
 function BT.Visible(e)
@@ -426,14 +435,15 @@ function BT.Visible(e)
         local on = h._want and h.layer ~= nil and (kd == "spell" or kd == "while") and X.Holds(nil, rec, k) == true
             and R(rec, k, "FillOn") == true
         h:SetShown(on and a > 0)
-        h:SetAlpha(a)
+        Fade(h, a, gate)
     end
     for k, h in pairs(st.glow) do
-        local on = h._look ~= nil and X.Kind(rec, k) == "spell" and R(rec, k, "Glow") == true
+        local kd = X.Kind(rec, k)
+        local on = h._look ~= nil and (kd == "spell" or kd == "while") and R(rec, k, "Glow") == true
             and X.Holds(nil, rec, k) == true and a > 0
         if on then
             h:Show()
-            h:SetAlpha(a)
+            Fade(h, a, gate)
             G().Paint(h, h._look, h._gm)
             G().Wake(h)
         else

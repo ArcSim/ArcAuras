@@ -1369,6 +1369,12 @@ IA.V1.DEFAULT_ICON_SETTINGS = {
     },
     zoom = 0.08,
 }
+-- the time text's own colour steps (seconds left), where a step was never set
+IA.V1.TIME_TEXT_DEFAULT_VALUES = { [2] = 75, [3] = 50, [4] = 25, [5] = 10 }
+IA.V1.TIME_TEXT_DEFAULT_COLORS = {
+    [2] = { r = 0.8, g = 0.8, b = 0, a = 1 }, [3] = { r = 1, g = 0.5, b = 0, a = 1 },
+    [4] = { r = 1, g = 0.3, b = 0, a = 1 }, [5] = { r = 1, g = 0, b = 0, a = 1 },
+}
 IA.V1.DURATION_THRESHOLD_DEFAULT_COLORS = {
     [2] = {
         a = 1,

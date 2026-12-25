@@ -1,5 +1,34 @@
 # Arc Auras
 
+## 3.5.8
+
+Stack bar upgrades, rings and fixes.
+
+### New Features
+
+- **Stack bars** - Up to 5 colors, or one for each stack.
+- **Stack bars** - Fold in half: the second half fills over the first.
+- **Rings** - Stack, Custom and totem bars can be a ring.
+- **Buff and debuff bars** - One bar can watch several units.
+
+### Improvements
+
+- **Rings** - Tick marks, Time left colors and round glows.
+- **Stack bars** - One border around a segmented bar.
+- **Stack bars** - Segments can overlap.
+- **Bar effects** - Stacks can color the number and glow.
+- **Bar effects** - Time left and While can glow.
+- **Tracking tab** - Aura icons list the auras their spell IDs match.
+
+### Bug Fixes
+
+- **Cast bars** - Trigger colors and glows hide with casts you can't interrupt.
+- **Stack bars** - Long segmented bars no longer cover their ticks and number.
+- **Custom stack bars** - Color steps above 5 stacks save.
+- **Import from Arc UI** - Stack bars keep their colors, border, fold and units.
+- **Import from Arc UI** - Debuff bars count only your own stacks.
+- **Import from Arc UI** - Time text colors come along.
+
 ## 3.5.7
 
 Pingable icons, resource bar triggers and fixes.

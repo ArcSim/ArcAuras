@@ -385,7 +385,8 @@ function ABR.SlotGlow(st, e, k, gate, look)
     local px = e.auraSub and e.auraSub.container
     if not (px and px._adChain) then px = nil end
     local lane = st.chain[k]
-    if lane and (not look or lane.px ~= px) then
+    -- another time left is another piece (Bars\AD_BarGlow.lua G.SlotLane)
+    if lane and (not look or lane.px ~= px or lane.look.frac ~= look.frac) then
         Drop(st, k)
         lane = nil
     end

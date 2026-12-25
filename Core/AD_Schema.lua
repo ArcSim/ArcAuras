@@ -3848,6 +3848,19 @@ function Schema.Foldable(rec)
     if raw == nil or raw < 0 then return true end
     return Schema.FoldsPower(raw)
 end
+-- a stack bar drawn as one fill: an aura's or a custom bar's
+Schema.RING_FOLD = 40
+function Schema.StackFoldable(rec)
+    if not rec or rec.barMode ~= "stack" or (rec.barKind ~= "aura" and rec.barKind ~= "timer") then return false end
+    if NS.Store.Resolve(rec, "stacklook", "style") ~= "bar" then return false end
+    -- a custom bar with no Max stacks has no middle
+    if rec.barKind == "timer" then return (tonumber(rec.driver and rec.driver.maxStacks) or 0) >= 2 end
+    if NS.AuraAppWindow ~= true then return false end
+    -- an aura ring's second half is an arc per stack, twenty at most
+    local B = NS.Bars
+    return not Schema.BarRing(rec) or B == nil or B.MaxStacksFor == nil
+        or (tonumber(B.MaxStacksFor(rec)) or 5) <= Schema.RING_FOLD
+end
 function Schema.HasBlizzardBar(rec)
     local pt = Schema.ResPower(rec)
     local RC = NS.Bars and NS.Bars.ResCells
@@ -3874,16 +3887,36 @@ function Schema.CdSolid(rec)
     return type(rec) == "table" and rec.barKind == "cooldown" and (rec.barMode or "duration") == "duration"
         and S ~= nil and S.Resolve ~= nil and S.Resolve(rec, "fill", "fillMode") == "solid"
 end
--- The bars that can be a ring (fill.shape): aura and cooldown bars in duration mode.
-Schema.RING_KINDS = { cooldown = true, aura = true }
+-- The bars that can be a ring (fill.shape): aura, custom and totem bars, and
+-- cooldown bars that show the time (a charge bar is a row of slots).
+Schema.RING_KINDS = { cooldown = true, aura = true, timer = true, totembar = true }
+Schema.RING_MODES = { cooldown = { duration = true } }
+function Schema.CanRing(kind, mode)
+    local m = Schema.RING_MODES[kind]
+    return Schema.RING_KINDS[kind] == true and (m == nil or m[mode or "duration"] == true)
+end
 function Schema.BarRing(rec)
     local S = NS.Store
-    return type(rec) == "table" and Schema.RING_KINDS[rec.barKind] == true
-        and (rec.barMode or "duration") == "duration"
+    return type(rec) == "table" and Schema.CanRing(rec.barKind, rec.barMode)
         and S ~= nil and S.Resolve ~= nil and S.Resolve(rec, "fill", "shape") == "ring"
 end
 -- a straight bar's rows (border, orientation, gradient, padding): gone on a ring
 function Schema.NotRing(rec) return not Schema.BarRing(rec) end
+-- A stack bar whose segments each wear their own border: no one fill to pad or mark
+function Schema.EachSegment(rec)
+    local S = NS.Store
+    return rec ~= nil and rec.barMode == "stack" and (rec.barKind == "aura" or rec.barKind == "timer")
+        and S.Resolve(rec, "stacklook", "style") == "segmented" and not Schema.SegWhole(rec)
+end
+-- one background and border around the row of segments: picked, or segments
+-- that overlap (a gap under 0), which have no room for a border each
+function Schema.SegWhole(rec)
+    local S = NS.Store
+    return S.Resolve(rec, "stacklook", "segFrame") == "whole" or Schema.SegOverlap(rec)
+end
+function Schema.SegOverlap(rec)
+    return (tonumber(NS.Store.Resolve(rec, "stacklook", "segGap")) or 2) < 0
+end
 -- a castbar of your own casts: the only one whose spell ID reads plain in combat
 function Schema.PlayerCast(rec)
     return type(rec) == "table" and rec.barKind == "cast"
@@ -4034,6 +4067,68 @@ Schema.StageColorsShow = function(rec)
     return S.Resolve(rec, "fill", "castStageColors") == true
         or (S.Resolve(rec, "ticks", "castStageMarks") == true and S.Resolve(rec, "ticks", "castStageMarkColors") == true)
 end
+-- Stack colours: up to this many steps after the fill colour; a bar's own
+-- colour per stack covers the most cells a bar draws.
+Schema.STACK_COLORS, Schema.STACK_CELLS = 5, 20
+-- the rows of step n: the switch, that many steps, colouring by steps
+local function StepDep(n)
+    local by = { field = "scBy", notValue = "each" }
+    if n < 2 then return { { field = "scEnabled" }, by } end
+    return { { field = "scEnabled" }, { field = "scCount", min = n }, by }
+end
+-- a bar that draws a coloured cell per stack: an aura bar's segments, a custom
+-- bar's pips and segments, a resource bar's points
+function Schema.EachStack(rec)
+    local S = NS.Store
+    if not (rec and S and S.Resolve) then return false end
+    if rec.barKind == "resource" then return S.Resolve(rec, "resource", "style") == "pips" end
+    if (rec.barKind ~= "aura" and rec.barKind ~= "timer") or rec.barMode ~= "stack" then return false end
+    local style = S.Resolve(rec, "stacklook", "style")
+    return style == "segmented" or (style == "pips" and rec.barKind == "timer")
+end
+function Schema.EachStackOn(rec)
+    return Schema.EachStack(rec) and NS.Store.Resolve(rec, "stackcolors", "scBy") == "each"
+end
+-- The saved colours of a bar's stacks: [i] = { r, g, b, a }, a stack never
+-- picked left out. The last lists read are kept, so a repaint parses nothing.
+local stackLists, stackListN = {}, 0
+function Schema.StackList(s)
+    s = type(s) == "string" and s or ""
+    local out = stackLists[s]
+    if out then return out end
+    out = {}
+    for i = 1, math.min(Schema.STACK_CELLS, math.floor(#s / 8)) do
+        local hex = s:sub(i * 8 - 7, i * 8)
+        if hex:find("^%x%x%x%x%x%x%x%x$") then
+            local c = {}
+            for k = 1, 4 do c[k] = tonumber(hex:sub(k * 2 - 1, k * 2), 16) / 255 end
+            out[i] = c
+        end
+    end
+    if stackListN > 40 then stackLists, stackListN = {}, 0 end
+    stackLists[s], stackListN = out, stackListN + 1
+    return out
+end
+-- the saved text of a list, holes kept; list = [i] = colour
+function Schema.StackListText(list)
+    local top = 0
+    for i in pairs(list) do if i > top then top = i end end
+    local out = {}
+    for i = 1, math.min(top, Schema.STACK_CELLS) do
+        local c = list[i]
+        if c then
+            local h = {}
+            for k = 1, 4 do
+                h[k] = string.format("%02x", math.floor(math.max(0, math.min(1, c[k] or 1)) * 255 + 0.5))
+            end
+            out[i] = table.concat(h)
+        else
+            out[i] = "--------"
+        end
+    end
+    return table.concat(out)
+end
+
 -- Color each tick's rows past the first: one per number in the list.
 local function EachTickDep(n)
     return { { field = "tickColorEach" }, { field = "ticksShow" }, { field = "tickMode", value = "custom" },
@@ -4160,7 +4255,7 @@ Schema.bar = {
         -- it square and centres its time (Store.SetBarShape).
         shape = { inherit = false, d = "bar", t = "enum", values = { "bar", "ring" },
             labels = { bar = "A straight bar", ring = "A ring" }, kinds = Schema.RING_KINDS,
-            modes = { duration = true }, label = "Shape",
+            kindModes = Schema.RING_MODES, label = "Shape",
             showIf = function() return Enum ~= nil and Enum.StatusBarRenderMode ~= nil end,
             onSet = function(rec, v)
                 if NS.Store and NS.Store.SetBarShape then NS.Store.SetBarShape(rec, v, true) end
@@ -4169,13 +4264,13 @@ Schema.bar = {
             values = { "xthin", "thin", "slim", "narrow", "medium", "bold", "thick" },
             labels = { xthin = "Extra thin", thin = "Thin", slim = "Slim", narrow = "Narrow", medium = "Medium",
                 bold = "Bold", thick = "Thick" }, kinds = Schema.RING_KINDS,
-            modes = { duration = true }, label = "Ring thickness", dep = { field = "shape", value = "ring" } },
+            kindModes = Schema.RING_MODES, label = "Ring thickness", dep = { field = "shape", value = "ring" } },
         ringStart = { inherit = false, d = 0, t = "int", min = 0, max = 359, kinds = Schema.RING_KINDS,
-            modes = { duration = true }, label = "Ring starts at (degrees from the top)",
+            kindModes = Schema.RING_MODES, label = "Ring starts at (degrees from the top)",
             dep = { field = "shape", value = "ring" } },
         ringDir = { inherit = false, d = "cw", t = "enum", values = { "cw", "ccw" },
             labels = { cw = "Clockwise", ccw = "Counterclockwise" }, kinds = Schema.RING_KINDS,
-            modes = { duration = true }, label = "Ring runs", dep = { field = "shape", value = "ring" } },
+            kindModes = Schema.RING_MODES, label = "Ring runs", dep = { field = "shape", value = "ring" } },
         orientation = { inherit = false, d = "HORIZONTAL", t = "enum", values = { "HORIZONTAL", "VERTICAL" }, label = "Orientation",
             labels = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" },
             kindModes = { cooldown = { duration = true } },
@@ -4269,12 +4364,14 @@ Schema.bar = {
             dep = { { field = "swingTicks" }, { field = "swingTickCount", min = 3 } }, label = "Swing tick 3 color" },
         -- Swing and timer bars: a bright line on the fill's moving edge while
         -- it runs (Bars\AD_BarSpark.lua), on each half with the closing fill.
-        edgeSpark = { d = false, t = "bool", kinds = { swing = true, timer = true },
+        edgeSpark = { d = false, t = "bool", kinds = { swing = true, timer = true }, showIf = Schema.NotRing,
             kindModes = { timer = { duration = true } }, label = "Spark" },
         edgeSparkColor = { d = { 1, 1, 1, 0.9 }, t = "color", alpha = true, kinds = { swing = true, timer = true },
-            kindModes = { timer = { duration = true } }, dep = { field = "edgeSpark" }, label = "Spark color" },
+            kindModes = { timer = { duration = true } }, dep = { field = "edgeSpark" }, showIf = Schema.NotRing,
+            label = "Spark color" },
         edgeSparkWidth = { d = 3, t = "int", min = 2, max = 16, kinds = { swing = true, timer = true },
-            kindModes = { timer = { duration = true } }, dep = { field = "edgeSpark" }, label = "Spark width" },
+            kindModes = { timer = { duration = true } }, dep = { field = "edgeSpark" }, showIf = Schema.NotRing,
+            label = "Spark width" },
         -- Main-hand swing bars: each next-swing ability marked where it comes off
         -- cooldown (Bars\AD_SwingAbilities.lua). The spell IDs live on the driver
         -- (rec.driver.swingAbilIDs), so the editor draws that row itself.
@@ -4336,7 +4433,8 @@ Schema.bar = {
             label = "Gradient direction", dep = { field = "useGradient" }, showIf = Schema.NotRing },
         gradientColor = { d = { 0, 0, 0, 0.45 }, t = "color", alpha = true, label = "Gradient end color",
             dep = { field = "useGradient" }, showIf = Schema.NotRing },
-        fillInset   = { d = 0, t = "int", min = 0, max = 12, label = "Fill padding", showIf = Schema.NotRing },
+        fillInset   = { d = 0, t = "int", min = 0, max = 12, label = "Fill padding",
+            showIf = function(r) return Schema.NotRing(r) and not Schema.EachSegment(r) end },
         -- A built-in key, or a LibSharedMedia key when an LSM addon is loaded
         -- (never bundled). Hidden: the bar editor draws its own dropdown.
         texture = { d = "", t = "text", hidden = true, media = "statusbar", label = "Bar texture" },
@@ -4399,7 +4497,21 @@ Schema.bar = {
             dep = { field = "style", value = "icons" } },
         iconColorUnlit = { d = false, t = "bool", label = "Unlit icons in color",
             desc = "Off: an icon not yet reached is greyed out.", dep = { field = "style", value = "icons" } },
-        segGap = { d = 2, t = "int", min = 0, max = 10, label = "Gap between segments",
+        segGap = { d = 2, t = "int", min = -20, max = 20, label = "Gap between segments",
+            desc = "Below 0 the segments overlap, each one over the one before.",
+            dep = { field = "style", value = "segmented" } },
+        -- Half the stacks across the bar, the second half filling again over the
+        -- first in its own colour, as a resource bar's fold.
+        foldOn = { d = false, t = "bool", label = "Fold in half",
+            desc = "The bar shows half the stacks; past the middle it fills again in the second half color.",
+            showIf = function(rec) return Schema.StackFoldable(rec) end },
+        foldColor = { d = { 1, 0.5, 0, 1 }, t = "color", alpha = true, label = "Second half color",
+            dep = { field = "foldOn" }, showIf = function(rec) return Schema.StackFoldable(rec) end },
+        -- each: every segment is a small bar of its own, the gaps see-through.
+        -- whole: one background and one border, the segments side by side inside.
+        segFrame = { d = "each", t = "enum", values = { "each", "whole" },
+            labels = { each = "Around each segment", whole = "Around the whole bar" }, label = "Border and background",
+            showIf = function(rec) return not Schema.SegOverlap(rec) end,
             dep = { field = "style", value = "segmented" } },
     } },
     segments = { push = true, inherit = true, kinds = { cooldown = true, stack = true }, modes = { stack = true }, fields = {
@@ -4771,6 +4883,23 @@ Schema.bar = {
         -- no row of its own. On by default, so every bar keeps its look.
         threshFill = { d = true, t = "bool", noDefault = true, inherit = false, label = "Fill color",
             dep = { field = "threshEnabled" } },
+        -- An aura bar's glow under a time left (Bars\AD_BarGlow.lua), in seconds
+        -- or percent as the thresholds are.
+        threshGlow = { d = false, t = "bool", kinds = { aura = true }, label = "Glow under a time left",
+            dep = { field = "threshEnabled" } },
+        threshGlowAt = { d = 5, t = "num", min = 0.5, max = 3600, step = 0.5, fmt = "%g", input = true, kinds = { aura = true },
+            label = "Glow under this time left",
+            labelFn = function(r)
+                local S = NS.Store
+                if not (r and S) then return nil end
+                return S.Resolve(r, "thresholds", "threshAsSeconds") == true and "Glow under this many seconds left"
+                    or "Glow under this % left"
+            end,
+            dep = { { field = "threshEnabled" }, { field = "threshGlow" } } },
+        threshGlowType = { d = "pixel", t = "enum", values = { "pixel", "autocast" }, labels = GLOW_STYLE_LABELS,
+            kinds = { aura = true }, label = "Glow style", dep = { { field = "threshEnabled" }, { field = "threshGlow" } } },
+        threshGlowColor = { d = { 0.95, 0.95, 0.32, 1 }, t = "color", alpha = true, kinds = { aura = true },
+            label = "Glow color", dep = { { field = "threshEnabled" }, { field = "threshGlow" } } },
     } },
     -- Swing bars: the fill wears an ability's colour while it is queued on the
     -- next swing, or from its cast until that swing lands, over the threshold
@@ -4801,17 +4930,40 @@ Schema.bar = {
         scEnabled = { d = false, t = "bool", label = "Color by stack count" },
         -- Colour 1 is the fill colour; each extra colour takes over from a
         -- stack count, on a slider from 2 to the bar's maximum (maxFn).
-        scCount = { d = 2, t = "int", min = 1, max = 3, adds = "color", label = "Extra colors (after the fill color)", dep = { field = "scEnabled" } },
-        sc2Value = { d = 3, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 2 from stack", dep = { field = "scEnabled" } },
-        sc2Color = { d = { 1, 1, 0, 1 }, t = "color", alpha = true, label = "Color 2", dep = { field = "scEnabled" } },
-        sc3Value = { d = 5, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 3 from stack",
-            dep = { { field = "scEnabled" }, { field = "scCount", min = 2 } } },
-        sc3Color = { d = { 1, 0.5, 0, 1 }, t = "color", alpha = true, label = "Color 3",
-            dep = { { field = "scEnabled" }, { field = "scCount", min = 2 } } },
-        sc4Value = { d = 7, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 4 from stack",
-            dep = { { field = "scEnabled" }, { field = "scCount", min = 3 } } },
-        sc4Color = { d = { 0, 1, 0, 1 }, t = "color", alpha = true, label = "Color 4",
-            dep = { { field = "scEnabled" }, { field = "scCount", min = 3 } } },
+        scCount = { d = 2, t = "int", min = 1, max = Schema.STACK_COLORS, adds = "color",
+            label = "Extra colors (after the fill color)", dep = StepDep(1) },
+        sc2Value = { d = 3, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 2 from stack", dep = StepDep(1) },
+        sc2Color = { d = { 1, 1, 0, 1 }, t = "color", alpha = true, label = "Color 2", dep = StepDep(1) },
+        sc3Value = { d = 5, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 3 from stack", dep = StepDep(2) },
+        sc3Color = { d = { 1, 0.5, 0, 1 }, t = "color", alpha = true, label = "Color 3", dep = StepDep(2) },
+        sc4Value = { d = 7, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 4 from stack", dep = StepDep(3) },
+        sc4Color = { d = { 0, 1, 0, 1 }, t = "color", alpha = true, label = "Color 4", dep = StepDep(3) },
+        sc5Value = { d = 9, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 5 from stack", dep = StepDep(4) },
+        sc5Color = { d = { 0.25, 0.8, 1, 1 }, t = "color", alpha = true, label = "Color 5", dep = StepDep(4) },
+        sc6Value = { d = 11, t = "int", min = 2, max = 99, maxFn = Schema.MaxStacksFn, label = "Color 6 from stack", dep = StepDep(5) },
+        sc6Color = { d = { 1, 0.4, 0.9, 1 }, t = "color", alpha = true, label = "Color 6", dep = StepDep(5) },
+        -- Where a stack has a cell of its own: by the steps above, or every
+        -- stack its own colour (scEachColors, eight hex digits a stack).
+        scBy = { noDefault = true, inherit = false, d = "steps", t = "enum", values = { "steps", "each" },
+            labels = { steps = "Steps", each = "Each stack" }, label = "Color by", dep = { field = "scEnabled" },
+            showIf = function(rec) return Schema.EachStack(rec) end },
+        scEachColors = { hidden = true, noDefault = true, inherit = false, d = "", t = "text", maxLen = 160,
+            label = "Color of each stack" },
+        -- What the steps paint, the Effects tab's cards on Stacks: the card is
+        -- the switch. The fill is on by default, so every bar keeps its look.
+        scFill = { d = true, t = "bool", noDefault = true, inherit = false, label = "Fill color",
+            kinds = { aura = true, timer = true, totembar = true } },
+        scText = { d = false, t = "bool", label = "Color stack text too",
+            kinds = { aura = true, timer = true, totembar = true } },
+        -- a glow from a stack count on (Bars\AD_BarGlow.lua)
+        scGlow = { d = false, t = "bool", label = "Glow at a stack count",
+            kinds = { aura = true, timer = true, totembar = true } },
+        scGlowFrom = { d = 5, t = "int", min = 1, max = 99, input = true, label = "Glow from this many stacks",
+            kinds = { aura = true, timer = true, totembar = true }, dep = { field = "scGlow" } },
+        scGlowType = { d = "pixel", t = "enum", values = { "pixel", "autocast" }, labels = GLOW_STYLE_LABELS,
+            kinds = { aura = true, timer = true, totembar = true }, label = "Glow style", dep = { field = "scGlow" } },
+        scGlowColor = { d = { 0.95, 0.95, 0.32, 1 }, t = "color", alpha = true, label = "Glow color",
+            kinds = { aura = true, timer = true, totembar = true }, dep = { field = "scGlow" } },
         maxColorEnabled = { d = false, t = "bool", showIf = Schema.NewEngineFill, label = "Max stacks color" },
         maxColor = { d = { 0, 1, 0, 1 }, t = "color", alpha = true, showIf = Schema.NewEngineFill,
             label = "Max stacks color value", dep = { field = "maxColorEnabled" } },
@@ -5782,12 +5934,13 @@ Schema.NumberBarGlows()
 
 -- An aura stack bar takes Bar, Banded or Segmented: pips and icons need a count
 -- it cannot read; banded and segments need the stack window (not on 12.1.0,
--- where every stack bar is banded already). Banded is an aura bar's only.
+-- where every stack bar is banded already). Banded is an aura bar's only. A
+-- ring is one fill or segments: pips and icons stand in a row.
 do
     local st = Schema.bar.stacklook.fields.style
     st.valueIf = {
-        pips = function(r) return r == nil or r.barKind ~= "aura" end,
-        icons = function(r) return r == nil or r.barKind ~= "aura" end,
+        pips = function(r) return r == nil or (r.barKind ~= "aura" and Schema.NotRing(r)) end,
+        icons = function(r) return r == nil or (r.barKind ~= "aura" and Schema.NotRing(r)) end,
         banded = function(r) return r == nil or (r.barKind == "aura" and NS.AuraAppWindow == true) end,
         segmented = function(r) return r == nil or r.barKind ~= "aura" or NS.AuraAppWindow == true end,
     }

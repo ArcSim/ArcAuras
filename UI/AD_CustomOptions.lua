@@ -489,6 +489,8 @@ function CO.TrackRows(pg, Rec, vis, owner, isBar)
                 if not r or r.barMode == v then return end
                 r.barMode = v
                 if Store.StackModeTicks then Store.StackModeTicks(r, v == "stack") end
+                -- a ring's middle text is its time or its count
+                if NS.Schema.BarRing(r) then Store.SetBarShape(r, "ring", true) end
                 Store.Dirty("tree", r.id)
             end,
             function() return {

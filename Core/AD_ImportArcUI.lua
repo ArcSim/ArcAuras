@@ -140,7 +140,12 @@ IA.CONV = {
     end,
     ["not"] = function(v) return not v end,
     -- a bar text's anchor; FREE (a dragged text) is placed by the freeText special instead
-    barAnchor = function(v) if v == "FREE" then return nil end return v end,
+    -- v1's outer center spots are its outer left and right
+    barAnchor = function(v)
+        if v == "FREE" then return nil end
+        if type(v) == "string" then v = v:gsub("^OUTERCENTER", "OUTER") end
+        return v
+    end,
     dec = function(v) return (tonumber(v) or 0) > 0 end,
     strata = function(v) return IA.GLOW_STRATA[v] and v or "inherit" end,
     -- the game's own face is what an unset font reads: none is written, so the
@@ -475,7 +480,7 @@ IA.BAR_MAP = {
     ["display.readyTextOffsetX"] = { gap = "the Ready text takes the duration text's place" },
     ["display.readyTextOffsetY"] = { gap = "the Ready text takes the duration text's place" },
     ["display.readyTextPosition"] = { gap = "the Ready text takes the duration text's place" },
-    ["display.durationTextColorEnabled"] = { gap = "the time text takes the bar's threshold colours, not bands of its own" },
+    ["display.durationTextColorEnabled"] = { special = "timeText" },
     ["display.matchSlotsOnly"] = { gap = "a matched width spans the group's frame, not only its slots (it comes in centred, as v1 drew it)" },
     ["display.matchIconEdges"] = { gap = "a matched width spans the group's frame" },
     ["display.mirrorStaticTexture"] = { gap = "a Cooldown Manager bar drains only" },
@@ -580,7 +585,7 @@ IA.BAR_MAP = {
 -- v1's own bands on the time text (the bar's own are its thresholds)
 for i = 2, 5 do
     for _, k in ipairs({ "Enabled", "Value", "Color" }) do
-        IA.BAR_MAP["display.durationTextThreshold" .. i .. k] = { gap = "the time text takes the bar's threshold colours, not bands of its own" }
+        IA.BAR_MAP["display.durationTextThreshold" .. i .. k] = { special = "timeText" }
     end
 end
 
@@ -595,10 +600,11 @@ IA.BAR_SPECIALS = {
     chargeText = "a cooldown bar's charge text (stk*) and a charge bar's timer text (dur*), which win over the generic text keys there",
     font = "text.font (the first text font the player changed from v1's default: stack, duration, name, recharge)",
     layers = "resource: powerthresholds.pth2..5 / pthEnabled / Count / Direction / Absolute from the colour-curve keys (colorCurve mode, or the old granular / threshold layers); aura stack: stackcolors.sc2..4 / scEnabled / Count (+ scPosition per stack); charge: segments.fullColor",
-    fold = "resource.foldOn + foldColor (the second lap), fill.color (the first)",
+    fold = "resource.foldOn + foldColor (the second lap), fill.color (the first); aura stack: the second colour as a stack colour from half on",
+    timeText = "aura bars: thresholds.thresh2..4 with threshText on and threshFill off (the text's own colours by time left)",
     maxColor = "stackcolors.maxColor / powerthresholds.pthFullColor / segments.fullColor (by bar kind)",
     pipColors = "stackcolors.sc2..4 + scPosition (each pip its own colour; a secondary power in a point mode)",
-    padding = "fill.fillInset (the largest side)", costTicks = "ticks.tickSpells + ticksShow",
+    padding = "fill.fillInset (the largest side, never more than leaves half the bar)", costTicks = "ticks.tickSpells + ticksShow",
     predict = "predict.predictEnabled (v1's Show prediction) + predictColor / predictAlpha",
     textThresh = "ptextcolors.ptx2..5 / ptxEnabled / Count / Direction / BaseColor (the texts' own bands)",
     recharge = "resource.rechargeColorEnabled / rechargeColor (runes, essence): v1's own colour or grey, off for Auto Charging",
@@ -2401,6 +2407,8 @@ function IA.MapBarLook(B, cfg, map, ctx)
         if tonumber(d.timerTextOffsetY) then Put(o, "text", "durOffsetY", Round(d.timerTextOffsetY)) end
         if (tonumber(d.slotHeight) or 0) >= 1 then Put(o, "size", "height", Round(d.slotHeight)) end
     end
+    -- v1's decimals show at every time: under a minute is the most ours reaches
+    if (tonumber(d.durationDecimals) or 0) > 0 then Put(o, "text", "durDecimalThreshold", 60) end
     -- a free-dragged text: v1 saved a screen position (each renderer its own key); here it
     -- is offsets from the bar's centre
     local function FreeText(anchorKey, prefix, ...)
@@ -2458,7 +2466,14 @@ function IA.MapBarLook(B, cfg, map, ctx)
     -- the fill inset: the largest of v1's four sides
     local inset = 0
     for _, side in ipairs({ "L", "R", "T", "B" }) do inset = math.max(inset, tonumber(d["barPadding" .. side]) or 0) end
-    if inset > 0 then Put(o, "fill", "fillInset", math.floor(inset + 0.5)) end
+    -- one value goes round the whole bar: a wide side alone must leave a fill
+    inset = math.floor(inset + 0.5)
+    if inset > 0 then
+        local thin = math.min(tonumber(d.width) or 200, tonumber(d.height) or 20) * (tonumber(d.barScale) or 1)
+        local bt = d.showBorder == true and tonumber(d.drawnBorderThickness or 2) or 0
+        inset = math.min(inset, math.max(0, math.floor((thin - 2 * bt) / 4)))
+    end
+    if inset > 0 then Put(o, "fill", "fillInset", inset) end
     -- duration colour bands: v1's colour curve, behind its master switch; bands 2 to 5 (a
     -- band never set takes v1's value and colour for that bar kind) in value order, the
     -- most urgent three in Arc Auras' three slots. A cooldown bar's seconds count against
@@ -2490,8 +2505,37 @@ function IA.MapBarLook(B, cfg, map, ctx)
             end
         end
     end
+    -- the time text's own colours: v1 counts them in seconds, the most urgent three. On an
+    -- aura bar whose fill takes no colour by time they are the same steps, painting the text
+    if d.durationTextColorEnabled == true and d.showDuration ~= false then
+        local bands = {}
+        for i = 2, 5 do
+            if d["durationTextThreshold" .. i .. "Enabled"] == true then
+                local v = tonumber(d["durationTextThreshold" .. i .. "Value"]) or IA.V1.TIME_TEXT_DEFAULT_VALUES[i]
+                local col = Color(d["durationTextThreshold" .. i .. "Color"]) or Color(IA.V1.TIME_TEXT_DEFAULT_COLORS[i])
+                if v > 0 then bands[#bands + 1] = { v = v, c = col } end
+            end
+        end
+        table.sort(bands, function(a, b) return a.v < b.v end)
+        if #bands > 0 and kind == "aura" and not (o.thresholds and o.thresholds.threshEnabled) then
+            local n = math.min(3, #bands)
+            for i = 1, n do
+                Put(o, "thresholds", "thresh" .. (i + 1) .. "Value", bands[i].v)
+                Put(o, "thresholds", "thresh" .. (i + 1) .. "Color", bands[i].c)
+            end
+            Put(o, "thresholds", "threshEnabled", true)
+            Put(o, "thresholds", "threshCount", n)
+            Put(o, "thresholds", "threshAsSeconds", true)
+            Put(o, "thresholds", "threshText", true)
+            Put(o, "thresholds", "threshFill", false)
+        elseif #bands > 0 then
+            Dropped(cov, "bar:display.durationTextColorEnabled", "the time text takes the bar's colours by time left, not colours of its own")
+        end
+    end
     -- colour layers by value: v1's threshold layers, colour ranges and per-stack colours
-    IA.MapLayers(o, cfg, d, kind, isStack)
+    if (IA.MapLayers(o, cfg, d, kind, isStack) or 0) > 0 then
+        Dropped(cov, "bar:stackColors.more", "a stack bar changes color five times at most: the later colors are left out")
+    end
     -- the full colour: by bar kind
     local maxc = d.enableMaxColor == true and Color(d.maxColor)
     if maxc then
@@ -2809,6 +2853,17 @@ function IA.ActiveCountBands(o, cfg, d)
     end
 end
 
+-- a bar's own colour per stack: list = [i] = colour, the others wear the bar's
+function IA.EachColors(o, list)
+    for i = 2, NS.Schema.STACK_COLORS + 1 do
+        if o.stackcolors then
+            o.stackcolors["sc" .. i .. "Value"], o.stackcolors["sc" .. i .. "Color"] = nil, nil
+        end
+    end
+    Put(o, "stackcolors", "scBy", "each")
+    Put(o, "stackcolors", "scEachColors", NS.Schema.StackListText(list))
+end
+
 -- v1 coloured a bar by its value three ways: threshold layers ({ enabled, minValue,
 -- maxValue, color }; layer 1 is the base), colour ranges ({ from, to, color }) and
 -- per-stack colours ({ [n] = color }, segmented). A resource bar takes them as
@@ -2824,18 +2879,28 @@ function IA.MapLayers(o, cfg, d, kind, isStack)
         local pointMode = type(cfg.tracking) == "table" and cfg.tracking.resourceCategory == "secondary"
             and (d.thresholdMode == "fragmented" or d.thresholdMode == "icons")
         local pips = pointMode and type(d.fragmentedColors) == "table" and d.fragmentedColors or {}
-        local m = 0
-        for i = 2, 4 do
+        local m, each, holes = 0, {}, false
+        for i = 2, NS.Schema.STACK_CELLS do
             local col = Color(pips[i])
             if col then
+                each[i] = col
+                holes = holes or m ~= i - 2
                 m = m + 1
-                Put(o, "stackcolors", "sc" .. i .. "Value", i)
-                Put(o, "stackcolors", "sc" .. i .. "Color", col)
+                if i <= NS.Schema.STACK_COLORS + 1 and not holes then
+                    Put(o, "stackcolors", "sc" .. i .. "Value", i)
+                    Put(o, "stackcolors", "sc" .. i .. "Color", col)
+                end
             end
         end
         if m > 0 then
             Put(o, "stackcolors", "scEnabled", true)
-            Put(o, "stackcolors", "scCount", m)
+            -- more pips than there are steps, or one between two on the bar's
+            -- own colour: a colour per pip
+            if holes or m > NS.Schema.STACK_COLORS then
+                IA.EachColors(o, each)
+            else
+                Put(o, "stackcolors", "scCount", m)
+            end
             Put(o, "stackcolors", "scPosition", true)
             local first = Color(pips[1])
             if first and d.barColor == nil then
@@ -2864,9 +2929,10 @@ function IA.MapLayers(o, cfg, d, kind, isStack)
     -- colour ranges only feed those through the options), granular ("Thresholds"
     -- ticked) the threshold layers, simple and folded neither. Ranges left from
     -- another mode never count.
-    local n = 0
+    local n, lost = 0, 0
     local function Band(from, col)
-        if n >= 3 or not (from and col) then return end
+        if not (from and col) then return end
+        if n >= NS.Schema.STACK_COLORS then lost = lost + 1 return end
         n = n + 1
         Put(o, "stackcolors", "sc" .. (n + 1) .. "Value", math.floor(from + 0.5))
         Put(o, "stackcolors", "sc" .. (n + 1) .. "Color", col)
@@ -2885,12 +2951,25 @@ function IA.MapLayers(o, cfg, d, kind, isStack)
                 prev = c
             end
         end
+        -- more changes than there are steps: an aura bar's segments take a colour each
+        if lost > 0 and kind == "aura" and maxS <= NS.Schema.STACK_CELLS then
+            local each = {}
+            for i = 1, maxS do each[i] = Color(perStack[i]) or nil end
+            IA.EachColors(o, each)
+            n, lost = NS.Schema.STACK_COLORS, 0
+        end
         if n > 0 then Put(o, "stackcolors", "scPosition", true) end
         if first and d.barColor == nil then Put(o, "fill", "color", first) end
         -- an aura stack bar draws its segments as v1 did, apart by its spacing
         if kind == "aura" then
             Put(o, "stacklook", "style", "segmented")
-            Put(o, "stacklook", "segGap", math.max(0, math.min(10, math.floor((tonumber(d.segmentedSpacing) or 1) + 0.5))))
+            -- one border and one background round them all, a mark on every seam
+            Put(o, "stacklook", "segFrame", "whole")
+            local gap = math.floor((tonumber(d.segmentedSpacing) or 1) + 0.5)
+            if d.showTickMarks == true and d.tickMode == "all" then
+                gap = math.max(gap, math.floor((tonumber(d.tickThickness) or 2) + 0.5))
+            end
+            Put(o, "stacklook", "segGap", math.max(-20, math.min(20, gap)))
         end
     elseif mode == "granular" then
         -- v1's GetThresholdValue: an unset value is its layer's share of the max,
@@ -2913,11 +2992,19 @@ function IA.MapLayers(o, cfg, d, kind, isStack)
         for _, b in ipairs(list) do Band(b.from, b.c) end
         local first = type(layers[1]) == "table" and layers[1].enabled ~= false and Color(layers[1].color)
         if first and d.barColor == nil then Put(o, "fill", "color", first) end
+    elseif mode == "folded" and kind == "aura" then
+        -- the first half on the fill's colour, the second over it (v1's own two when unset)
+        Put(o, "fill", "color", Color(d.foldedColor1) or { 0, 0.5, 1, 1 })
+        if maxS > 1 then
+            Put(o, "stacklook", "foldOn", true)
+            Put(o, "stacklook", "foldColor", Color(d.foldedColor2) or { 0, 1, 0, 1 })
+        end
     end
     if n > 0 then
         Put(o, "stackcolors", "scEnabled", true)
         Put(o, "stackcolors", "scCount", n)
     end
+    return lost
 end
 
 -- A table's keys, numbers first in order, then the rest by name: a stable order
@@ -3402,18 +3489,12 @@ function IA.PlanBars(ctx, charDB, L, own)
                     if tr.auraUnits[u] == true or (u == "party1" and tr.auraUnits.party == true) then units[#units + 1] = u end
                 end
             end
-            if #units > 1 then
-                Dropped(cov, "bar:tracking.auraUnits.several", "an aura bar watches one unit: the first of v1's comes in")
-            end
-            if tt == "both" then
-                -- v1 builds the debuff half only on a target or focus: without one, nothing is lost
-                local hostile = false
-                for _, u in ipairs(units) do if u == "target" or u == "focus" then hostile = true end end
-                if hostile then
-                    Dropped(cov, "bar:tracking.trackType.both", "a buff-and-debuff bar becomes a buff bar; add a debuff bar for the other side")
-                end
-                tt = "buff"
-            end
+            -- v1 looks for a debuff only on a target or focus (ResolveAuraLanes)
+            local hostile = {}
+            for _, u in ipairs(units) do if u == "target" or u == "focus" then hostile[#hostile + 1] = u end end
+            local both = tt == "both" and #hostile > 0
+            if tt == "both" then tt = "buff" end
+            if tt == "debuff" and #hostile > 0 then units = hostile end
             local name = (type(tr.buffName) == "string" and tr.buffName ~= "") and tr.buffName or ("Aura " .. tostring(sid))
             -- v1's CDM Timer Mirror: a duration bar fed by the Cooldown Manager's own bar
             local summon = tt == "totem" or tt == "ground" or tt == "pet"
@@ -3466,7 +3547,17 @@ function IA.PlanBars(ctx, charDB, L, own)
                     B.driver.spellID = ids[1]
                     B.driver.spellIDs = (#ids > 1) and ids or nil
                 end
-                if units[1] then B.driver.unit = units[1] end
+                if units[1] then
+                    B.driver.unit = units[1]
+                    B.driver.units = (#units > 1) and units or nil
+                    if both then B.driver.auraType = "both" end
+                elseif tt == "debuff" then
+                    -- with no unit picked v1 counted your own debuff on your target
+                    B.driver.caster = "mine"
+                elseif tt == "buff" and ids and ctx.opts.spellHarmful and ctx.opts.spellHarmful(ids[1]) == true then
+                    -- v1 followed the entry wherever its aura sat, so a debuff saved as a buff worked
+                    B.driver.auraType, B.driver.unit, B.driver.caster = "debuff", "target", "mine"
+                end
                 IA.MapBarLook(B, IA.V1FillBar(cfg, "aura"), IA.BAR_MAP, ctx)
                 IA.Cover(cov, cfg, IA.BAR_MAP, route, nil, "bar")
                 L.bars[#L.bars + 1] = B

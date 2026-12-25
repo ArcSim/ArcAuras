@@ -1026,6 +1026,8 @@ Arcane Charges
 Arcane Intellect
 Arena
 Arenas
+Around each segment
+Around the whole bar
 Art
 Art follows the spell that starts it
 Art from spell ID
@@ -1233,6 +1235,7 @@ Before that
 Before that (active)
 Before that (on cooldown)
 Below
+Below 0 the segments overlap, each one over the one before.
 Below a value
 Below it
 Below the bar
@@ -1556,7 +1559,9 @@ Color duration text too
 Color during Doom Winds
 Color each tick
 Color fill
+Color of each stack
 Color per divider
+Color stack text too
 Color stage segments
 Color the bar by ability
 Color the health text too
@@ -2097,6 +2102,7 @@ Each rule: when something happens, only if its conditions hold, then what it doe
 Each shows in its own slot while its aura is missing; the pulse keeps its spot.
 Each spec
 Each spell's or item's name beside its icon.
+Each stack
 Each stack runs out on its own
 Each stage of an empowered cast fills in its own color.
 Each talent group shows its own scales. Pick the one to set here; the preview shows its lines.
@@ -2502,7 +2508,6 @@ Gear that swaps by your rules, slot by slot, with its icons, groups and characte
 Gear tooltips show each scale you pick: what the item is worth to its weights, and the change from what you wear.
 Gear value in tooltips
 Give the new icons the Cooldown Manager's look: its rounded corners, border and shadow?\n\nAny icon's Appearance > Look switches it later.
-Give this trigger a fill color or a text color.
 Give this trigger a look, a glow, a sound or an icon.
 Gives this trigger to bars you pick, in a free trigger slot. Their other triggers stay as they are.
 Gives this trigger's effects to icons you pick. Their other triggers stay as they are.
@@ -2539,12 +2544,14 @@ Glow (no black background)
 Glow X offset
 Glow Y offset
 Glow adds the picture's light to what is behind it: black turns see-through. Picking art made for it sets it.
+Glow at a stack count
 Glow at that count
 Glow color
 Glow dark backing line
 Glow fade out (seconds)
 Glow for
 Glow frame level
+Glow from this many stacks
 Glow in the game's own color
 Glow intensity
 Glow line length (0 = auto)
@@ -2558,8 +2565,10 @@ Glow speed
 Glow strata
 Glow style
 Glow thickness
+Glow under a time left
 Glow under this % left
 Glow under this many seconds left
+Glow under this time left
 Glow waits for conditions
 Glow waits for the spell's state
 Glow when
@@ -4735,6 +4744,7 @@ Right of the slots
 Right to left
 Right-click clears it.
 Right-click: move layouts
+Right-click: the bar's own color again.
 Righteous Fury
 Ring %d
 Ring runs
@@ -5199,6 +5209,7 @@ Spots with no icon take clicks too. Low Columns keeps this small.
 Square
 Square (1:1)
 Stack
+Stack %s
 Stack & Charges
 Stack & charges
 Stack (side-by-side)
@@ -5297,6 +5308,7 @@ Stays dark while the Aura Bar Group packs; only glows on this bar's aura or a co
 Stays unloaded while the code answers yes.
 Stays where it came back
 Stealthed
+Steps
 Stop on screen
 Stop the timer
 Stop tracking it
@@ -5533,6 +5545,7 @@ The bar in the middle of a cast, standing still.
 The bar is full at this many stacks. Empty: the maximum the game reports, shown in the field. Type a number only if it is wrong.
 The bar part way through its timer.
 The bar shows half the power; past the middle it fills again in the second half color.
+The bar shows half the stacks; past the middle it fills again in the second half color.
 The bar when the reload is done but you are moving: the shot waits for you to stop.
 The bar with no timer running.
 The bar's color while the target is in this band.
@@ -6862,6 +6875,7 @@ from %s
 from Defaults
 from QOL
 from Settings
+from a stack count on
 from its profile '%s'
 full
 full opacity
@@ -7125,6 +7139,7 @@ tracking, %d/5 pieces equipped
 tracking, talent not taken
 trinket slot %s
 type a spell
+under a time left
 unknown
 unknown - type it (5 until then)
 unknown - type the maximum

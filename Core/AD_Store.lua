@@ -170,6 +170,19 @@ function Store.Init()
         Store.KeepStackTimeOff()
         DB.stackTimeKept = true
     end
+    -- A stack bar drew straight whatever its Shape said before stack bars
+    -- could be rings: once per saved table, one that says ring stays straight.
+    if not DB.stackShapeKept then
+        Store.KeepStackStraight()
+        DB.stackShapeKept = true
+    end
+    -- A ring drew no tick marks, an aura's time ring no Time left colours, and
+    -- a totem bar was straight whatever it said: once per saved table, each
+    -- keeps its look.
+    if not DB.ringLookKept then
+        Store.KeepRingLook()
+        DB.ringLookKept = true
+    end
     -- Moving a Bar Group to another layout used to leave its bars behind, and
     -- the cleanup below then drops them from its list: once per saved table,
     -- bars still listed follow their group.
@@ -210,6 +223,47 @@ function Store.KeepStackTimeOff()
             r.o.thresholds = type(r.o.thresholds) == "table" and r.o.thresholds or {}
             r.o.thresholds.threshEnabled = false
             n = n + 1
+        end
+    end
+    return n
+end
+
+-- Every stack bar whose Shape reads ring (its own, a saved default) gets the
+-- straight bar as its own value. Returns how many.
+function Store.KeepStackStraight()
+    local n = 0
+    for _, r in pairs(DB.records or {}) do
+        if r.type == "bar" and r.barMode == "stack" and Schema.BarRing(r) then
+            r.o = type(r.o) == "table" and r.o or {}
+            r.o.fill = type(r.o.fill) == "table" and r.o.fill or {}
+            r.o.fill.shape = "bar"
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- Every time ring that reads tick marks on, or on an aura Time left colours,
+-- gets them off as its own value; a totem bar that reads ring, the straight
+-- bar. Returns how many settings that took.
+function Store.KeepRingLook()
+    local n = 0
+    local function Own(r, sec, field, v)
+        r.o = type(r.o) == "table" and r.o or {}
+        r.o[sec] = type(r.o[sec]) == "table" and r.o[sec] or {}
+        r.o[sec][field] = v
+        n = n + 1
+    end
+    for _, r in pairs(DB.records or {}) do
+        if r.type == "bar" and r.barMode ~= "stack" and Schema.BarRing(r) then
+            if r.barKind == "totembar" then
+                Own(r, "fill", "shape", "bar")
+            else
+                if Store.Resolve(r, "ticks", "ticksShow") == true then Own(r, "ticks", "ticksShow", false) end
+                if r.barKind == "aura" and Store.Resolve(r, "thresholds", "threshEnabled") == true then
+                    Own(r, "thresholds", "threshEnabled", false)
+                end
+            end
         end
     end
     return n
@@ -666,7 +720,8 @@ local function CleanValue(def, v)
     if def.t == "id" then return tonumber(v) end
     if def.t == "text" or def.t == "sound" then
         if type(v) ~= "string" then return nil end
-        if #v > 120 then return Store.CutText(v, 120) end
+        local most = def.maxLen or 120
+        if #v > most then return Store.CutText(v, most) end
         return v
     end
     if def.t == "num" or def.t == "int" then
@@ -2142,9 +2197,9 @@ function Store.SetBarStanding(rec, stand)
 end
 
 -- A bar becomes a ring or a straight bar again (fill.shape). A ring starts
--- square at RING_SIZE with its time in the middle; back to a bar, a square
--- size and the centred time return to the bar's defaults. written: the
--- editor has stored the shape already.
+-- square at RING_SIZE with its time in the middle, on a stack bar its count
+-- with the time below; back to a bar, a square size and the time's place
+-- return to the bar's defaults. written: the editor has stored the shape already.
 Store.RING_SIZE = 100
 function Store.SetBarShape(rec, shape, written)
     -- several bars at once: each its own size and text
@@ -2152,8 +2207,8 @@ function Store.SetBarShape(rec, shape, written)
         for _, id in ipairs(rec._adIds or {}) do Store.SetBarShape(DB.records[id], shape, written) end
         return
     end
-    if not rec or rec.type ~= "bar" or not Schema.RING_KINDS[rec.barKind] then return end
-    local ring = shape == "ring"
+    if not rec or rec.type ~= "bar" or not Schema.CanRing(rec.barKind, rec.barMode) then return end
+    local ring, stack = shape == "ring", rec.barMode == "stack"
     if not written then Store.SetOverride(rec, "fill", "shape", ring and "ring" or "bar") end
     local w = Store.Resolve(rec, "size", "width")
     local h = Store.Resolve(rec, "size", "height")
@@ -2162,10 +2217,23 @@ function Store.SetBarShape(rec, shape, written)
             Store.SetOverride(rec, "size", "width", Store.RING_SIZE)
             Store.SetOverride(rec, "size", "height", Store.RING_SIZE)
         end
-        Store.SetOverride(rec, "text", "durAnchor", "CENTER")
+        if stack then
+            Store.SetOverride(rec, "text", "stkAnchor", "CENTER")
+            -- in the middle or on the ring itself: under it, out of the way
+            local at = Store.Resolve(rec, "text", "durAnchor")
+            if at == "CENTER" or at == "RIGHT" then Store.SetOverride(rec, "text", "durAnchor", "OUTERBOTTOM") end
+            -- a row of cells becomes the ring's segments
+            local s = Store.Resolve(rec, "stacklook", "style")
+            if s == "pips" or s == "icons" then Store.SetOverride(rec, "stacklook", "style", "segmented") end
+        else
+            Store.SetOverride(rec, "text", "durAnchor", "CENTER")
+            if Store.Resolve(rec, "text", "stkAnchor") == "CENTER" then
+                Store.SetOverride(rec, "text", "stkAnchor", "OUTERBOTTOM")
+            end
+        end
     else
         if w == h then Store.ResetSection(rec, "size", { "width", "height" }) end
-        if Store.Resolve(rec, "text", "durAnchor") == "CENTER" then
+        if Store.Resolve(rec, "text", "durAnchor") == (stack and "OUTERBOTTOM" or "CENTER") then
             Store.ResetSection(rec, "text", { "durAnchor" })
         end
     end

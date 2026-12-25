@@ -5502,11 +5502,17 @@ function SHAPED.Ride(it, sh, o, s0, lap, ox, oy)
 end
 
 -- n dashes of th-wide dots round the path o, each `dash` long, a lap per
--- `lap` seconds; the dots overlap into a line. Returns the riders used.
-function SHAPED.Dashes(sh, o, n, dash, th, lap, r, g, bl, a, ox, oy, used)
+-- `lap` seconds; the dots overlap into a line, or just meet on a path so long
+-- it takes more of them (most: how many a dash may use then; it gets shorter
+-- before it breaks up). Returns the riders used.
+function SHAPED.Dashes(sh, o, n, dash, th, lap, r, g, bl, a, ox, oy, used, most)
     local cycle = o.len / n
     dash = math.max(th, math.min(dash, cycle))
     local m = math.min(SHAPED.DOTS, math.floor((dash - th) / math.max(0.5, th / 2)) + 1)
+    if most then
+        m = math.max(m, math.min(most, math.ceil((dash - th) / th) + 1))
+        dash = math.min(dash, m * th)
+    end
     local step = (m > 1) and (dash - th) / (m - 1) or 0
     for d = 0, n - 1 do
         for j = 0, m - 1 do
@@ -5541,7 +5547,8 @@ end
 
 -- Pixel or autocast along a shaped icon's outline. W x H = the glow's box,
 -- iw x ih = the icon's, both centred on the host. o = the look: r, g, bl, a,
--- speed; pixel: lines, th (whole pixels), len, back = { w, a } or nil;
+-- speed; pixel: lines, th (whole pixels), len, back = { w, a } or nil, dots =
+-- the most dots on a long outline (nil: DOTS a dash);
 -- autocast: parts, scale.
 --   pixel     the dashes inside the edge, a dark band under them on request
 --   autocast  the sparkles on the edge
@@ -5574,7 +5581,8 @@ local function GlowShaped(host, style, key, W, H, iw, ih, o)
         path = SHAPED.Path(SHAPED.Outline(key, iw - th, ih - th))
         local n = math.max(1, o.lines or 8)
         local dash = (o.len and o.len > 0) and o.len or (path.len / n * DASH_BANDS[DASH_AUTO] / 64)
-        used = SHAPED.Dashes(sh, path, n, dash, th, 1 / speed, r, g, bl, a, ox + th / 2, oy + th / 2, used)
+        used = SHAPED.Dashes(sh, path, n, dash, th, 1 / speed, r, g, bl, a, ox + th / 2, oy + th / 2, used,
+            o.dots and math.floor(o.dots / n))
     else
         path = SHAPED.Path(SHAPED.Outline(key, iw, ih))
         used = SHAPED.Sparkles(sh, path, math.max(1, o.parts or 4), o.scale or 1, 1 / speed,
@@ -5679,13 +5687,18 @@ local function ApplyTimeGate(b, host, frac, W, H, mx, my)
         gb:ClearAllPoints()
         gb:SetSize(L, gh)
         gb:SetPoint("LEFT", b, "CENTER", -gw / 2 - g * L + (mx or 0), my or 0)
-        gb:SetMinMaxValues(g, g + 0.0002)
+        -- a range written again would let go of a running time
+        if gb._adFrom ~= g then
+            gb._adFrom = g
+            gb:SetMinMaxValues(g, g + 0.0002)
+        end
         fill = gb:GetStatusBarTexture()
     end
     for _, pair in ipairs(GlowTextures(host)) do
         SetGated(pair[1], fill and GateMask(pair[2], fill) or nil)
     end
 end
+Factory.ApplyTimeGate, Factory.SetGated = ApplyTimeGate, SetGated
 
 -- The frame the game shows only in the aura's pandemic window: handed over
 -- once per button, and the game's to show or hide from then on. The glows in it

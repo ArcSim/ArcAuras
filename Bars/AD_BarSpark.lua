@@ -14,7 +14,8 @@ SP.WIDTH = 3
 SP.COLOR = { 1, 1, 1, 0.9 }
 
 function SP.Wanted(e)
-    return (e.kind == "swing" or e.kind == "timer") and K.R(e.rec, "fill", "edgeSpark") == true
+    -- a ring has no straight edge to ride
+    return (e.kind == "swing" or e.kind == "timer") and not e.ring and K.R(e.rec, "fill", "edgeSpark") == true
 end
 
 local function NewSpark(shell)

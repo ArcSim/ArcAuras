@@ -1,5 +1,25 @@
 # Arc Auras
 
+## 3.5.9
+
+Charge bar options, copying and fixes.
+
+### New Features
+
+- **Charge bars** - A border and a color for each charge.
+- **Charge bars** - Cooldown text can sit on the refilling charge.
+- **Move or copy to** - Copy one item to another layout, same spot.
+
+### Improvements
+
+- **Cast bars** - Move the can't-interrupt color above or below your triggers.
+
+### Bug Fixes
+
+- **Charge bars** - The refill always shows on the right charge.
+- **Bar preview** - Charge bars show their cooldown text.
+- **Import from Arc UI** - Charge bars keep their borders, colors and text spot.
+
 ## 3.5.8
 
 Stack bar upgrades, rings and fixes.

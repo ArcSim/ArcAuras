@@ -114,8 +114,11 @@ BX.TRIGGERS = {
         on = function(r) return On(r, "abilcolors", "abilColorsOn") end,
         off = { { "abilcolors", "abilColorsOn" } } },
     ["Charges"] = { when = "While it recharges or has full charges", line = "Only on a spell with charges",
-        on = function(r) return On(r, "segments", "fullColorEnabled") or On(r, "segments", "rechargeColorEnabled") end,
-        off = { { "segments", "fullColorEnabled" }, { "segments", "rechargeColorEnabled" } } },
+        on = function(r)
+            return On(r, "segments", "fullColorEnabled") or On(r, "segments", "rechargeColorEnabled")
+                or On(r, "segments", "chargeColorsOn")
+        end,
+        off = { { "segments", "fullColorEnabled" }, { "segments", "rechargeColorEnabled" }, { "segments", "chargeColorsOn" } } },
     ["Ready"] = { when = "While the spell is ready", line = "While the spell is ready",
         on = function(r) return On(r, "behavior", "hideWhenReady") or On(r, "behavior", "hideWhenFullCharges") end,
         off = { { "behavior", "hideWhenReady" }, { "behavior", "hideWhenFullCharges" } } },
@@ -290,9 +293,9 @@ function BX.Listed(r, avail)
 end
 
 -- Order: the triggers whose order changes the picture, top first in their
--- default order. Only an aura stack bar's Time left and Stacks today: a time
--- band and a stack colour both paint its fill, the higher one wins. And a
--- resource bar's states, Normal always last.
+-- default order: an aura stack bar's Time left and Stacks (a time band and a
+-- stack colour both paint its fill, the higher one wins), a cast bar's colors
+-- (Store.CastFxSeq), and a resource bar's states, Normal always last.
 function BX.Orderable(r, avail)
     local O = HasStates(avail)
     if O and r and not r._adMulti then
@@ -300,9 +303,21 @@ function BX.Orderable(r, avail)
         keys[#keys] = nil
         return #keys > 1 and keys or {}
     end
-    if not r or r._adMulti or r.barKind ~= "aura" or r.barMode ~= "stack" then return {} end
+    if not r or r._adMulti then return {} end
     local have = {}
     if avail then for _, s in ipairs(avail) do have[s] = true end end
+    if r.barKind == "cast" then
+        local F, XT, out = Store.CAST_FX, NS.ExtTriggers, {}
+        local function Take(s)
+            if (not avail or have[s]) and BX.IsListed(r, s) then out[#out + 1] = s end
+        end
+        Take(F.lock)
+        if XT and XT.Takes(r) then for _, k in ipairs(XT.Order(r)) do Take(XT.Key(k)) end end
+        Take(F.stages)
+        Take(F.channel)
+        return #out > 1 and out or {}
+    end
+    if r.barKind ~= "aura" or r.barMode ~= "stack" then return {} end
     for _, s in ipairs({ "Time left", "Stacks" }) do
         if (avail and not have[s]) or not BX.IsListed(r, s) then return {} end
     end
@@ -339,6 +354,10 @@ function BX.Move(r, sub, dir, avail, secs)
     local seq = BX.MoveSeq(r, sub, dir, avail)
     if not seq then return false end
     Store.SetOverride(r, "fill", "fxOrder", table.concat(seq, ","))
+    -- the spell and aura triggers' own order moves with it
+    local xts = {}
+    for _, s in ipairs(seq) do xts[#xts + 1] = BX.XtSlot(s) end
+    if #xts > 0 then NS.ExtTriggers.WriteOrder(r, xts) end
     Store.Dirty("style", r.id)
     return true
 end
@@ -620,6 +639,7 @@ function BX.Remove(r, sub, secs, avail)
         if v == nil then v = false end
         Store.SetOverride(r, f[1], f[2], v)
     end
+    if r.barKind == "cast" then Store.DropBarFx(r, sub) end
     secs[BX.TAB] = nil
     secs[BX.TAB] = BX.Listed(r, avail)[1]
 end
@@ -2032,13 +2052,35 @@ function BX.StackRows(pg, ctx, vis, SectionRows, rows)
         local r = ctx()
         return r ~= nil and not EachOn(r)
     end)
+    BX.EachRow(pg, ctx, Each, { section = "stackcolors", field = "scEachColors", word = "Stack %s",
+        count = function(r) return NS.Bars.StackCells(r) end })
+end
+
+-- Charges: the full and the recharging charges' colours, then one per charge.
+function BX.ChargeRows(pg, ctx, vis, SectionRows)
+    SectionRows(pg, "bar", "segments", ctx, vis,
+        { "fullColorEnabled", "fullColor", "rechargeColorEnabled", "rechargeColor", "chargeColorsOn" })
+    BX.EachRow(pg, ctx, function()
+        if not vis() then return false end
+        local r = ctx()
+        return r ~= nil and On(r, "segments", "chargeColorsOn")
+    end, { section = "segments", field = "chargeColors", word = "Charge %s",
+        count = function(r) return NS.Bars.ChargeCells(r) end })
+end
+
+-- A numbered colour per part of a bar, saved as one list (Schema.StackList), in
+-- lines as wide as the panel. cfg = { section, field, word, count(rec) }
+function BX.EachRow(pg, ctx, Each, cfg)
     local row = AT.AddRow(pg, BX.EACH_H, Each)
     row._cells = {}
+    local function ColorOf(r, i)
+        return NS.Schema.StackList(R(r, cfg.section, cfg.field))[i] or R(r, "fill", "color")
+    end
     local function Set(r, i, c)
         local list = {}
-        for k, v in pairs(NS.Schema.StackList(R(r, "stackcolors", "scEachColors"))) do list[k] = v end
+        for k, v in pairs(NS.Schema.StackList(R(r, cfg.section, cfg.field))) do list[k] = v end
         list[i] = c
-        Store.SetOverride(r, "stackcolors", "scEachColors", NS.Schema.StackListText(list))
+        Store.SetOverride(r, cfg.section, cfg.field, NS.Schema.StackListText(list))
         AT.LayoutPage(pg)
     end
     local function Cell(i)
@@ -2056,22 +2098,22 @@ function BX.StackRows(pg, ctx, vis, SectionRows, rows)
             local r = ctx()
             if not r then return end
             if button == "RightButton" then Set(r, i, nil) return end
-            PickColor(function() return EachColor(r, i) end, function(v) Set(r, i, v) end)
+            PickColor(function() return ColorOf(r, i) end, function(v) Set(r, i, v) end)
         end)
-        AT.Tooltip(c.sw, Tr("Stack %s"):format(i), "Right-click: the bar's own color again.")
+        AT.Tooltip(c.sw, Tr(cfg.word):format(i), "Right-click: the bar's own color again.")
         row._cells[i] = c
         return c
     end
     row._sync = function()
         local r = ctx()
         if not (r and Each()) then return end
-        local n = NS.Bars.StackCells(r)
+        local n = cfg.count(r)
         local perRow = math.max(1, math.floor(((AT.RowRoom(row) or 340) - 10) / BX.EACH_W))
         for i = 1, n do
             local c = Cell(i)
             c:ClearAllPoints()
             c:SetPoint("TOPLEFT", 7 + (i - 1) % perRow * BX.EACH_W, -math.floor((i - 1) / perRow) * BX.EACH_H)
-            c.sw:SetColor(EachColor(r, i) or COL.arc)
+            c.sw:SetColor(ColorOf(r, i) or COL.arc)
             c:Show()
         end
         for i = n + 1, #row._cells do row._cells[i]:Hide() end

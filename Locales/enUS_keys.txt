@@ -1270,6 +1270,7 @@ Bold
 Bonuses not read yet
 Border
 Border and background
+Border around each charge
 Border color
 Border color while the aura is down
 Border colour by dispel type
@@ -1434,6 +1435,10 @@ Channel color
 Channeling
 Character
 Characters
+Charge %s
+Charge border
+Charge border color
+Charge border thickness
 Charge count
 Charge loop
 Charge text X
@@ -1559,6 +1564,8 @@ Color duration text too
 Color during Doom Winds
 Color each tick
 Color fill
+Color for each charge
+Color of each charge
 Color of each stack
 Color per divider
 Color stack text too
@@ -2071,6 +2078,7 @@ Duration text Y
 Duration text anchor
 Duration text color
 Duration text font
+Duration text on the refilling charge
 Duration text outline
 Duration text pin target
 Duration text pinned to
@@ -2825,6 +2833,7 @@ How long the aura lasts from a fresh cast, such as 24. Picking seconds fills it 
 How long the aura lasts from a fresh cast, such as 24. Seconds fill it from the tooltip. Empty or too short: it glows all the time.
 How long the bar takes to fade away when a cast ends (after the hold, when that is on). 0 = it goes at once.
 How long the button glow takes to fade when it stops. 0: it goes at once.
+How long the full cooldown is, so a time in seconds lands at the right spot. Set it only if the colors change at the wrong time.
 How long the timer runs when a rule starts it with no seconds of its own. Enter applies it.
 How long the timer runs, and each stack when stacks run out on their own, when a rule gives no seconds. Enter applies it.
 How long the timer runs, or an added stack lasts; 0 takes the item's Default seconds. Decimals work (1.5). Enter applies it.
@@ -3338,6 +3347,7 @@ Main Hand
 Main Hand Enchant
 Main hand
 Make %s an Aura Group?\n\n%d icons that are not buffs or debuffs move to a new Icon Group, %s.
+Make a copy
 Make a layout first.
 Make it an Aura Group
 Make them follow
@@ -3446,10 +3456,9 @@ Move Y
 Move down
 Move left
 Move or copy to
+Move or copy to...
 Move right
 Move them
-Move to
-Move to...
 Move up
 Move, size and anchor this layout's elements right on your screen.
 Moved away
@@ -3459,7 +3468,7 @@ Moves it right (or left, below zero) from that spot.
 Moves it up (or down, below zero) from that spot.
 Moves the layout one pixel. Shift-click moves it ten.
 Moves the selection to the picked place. Positions and settings travel with each item.
-Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.
+Moves this into another layout or a group. Tick Make a copy to keep this one and put a copy there, same name and position.
 Moves with it: %s
 Moving
 Moving mark
@@ -3908,6 +3917,7 @@ On the bar
 On the group
 On the icon
 On the icon with cooldown ID %s.
+On the refilling charge
 On this icon
 On top
 On unit

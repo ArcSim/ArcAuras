@@ -304,25 +304,71 @@ end
 
 -- Painting a cast
 
+-- The fill colors of a cast bar in its Effects order: [name] = place, 1 on top.
+function CB.FxRanks(rec)
+    local F, names = NS.Store.CAST_FX, {}
+    if R(rec, "fill", "castLockOn") == true then names[1] = F.lock end
+    local XT = NS.ExtTriggers
+    if XT and XT.Takes(rec) then
+        for _, k in ipairs(XT.Order(rec)) do names[#names + 1] = XT.Key(k) end
+    end
+    if R(rec, "fill", "castStageColors") == true then names[#names + 1] = F.stages end
+    if R(rec, "fill", "castChannelOn") == true then names[#names + 1] = F.channel end
+    local out = {}
+    for i, n in ipairs(NS.Store.CastFxSeq(rec, names)) do out[n] = i end
+    return out
+end
+
+-- Is this color under another that holds on this cast: true when it is, and
+-- the can't-interrupt flag, maybe secret, when that color sits over it.
+function CB.Under(e, name)
+    local o = e.castOver
+    local at = o and o.rank[name]
+    if not at then return false end
+    if (o.channel and o.channel < at) or (o.stages and o.stages < at) then return true end
+    if o.lock and o.lock < at then return false, e.castNotInt end
+    return false
+end
+
+-- What the fill itself wears on this cast, for the looks drawn over it; the
+-- bar's triggers follow at once when nothing else repaints them.
+function CB.SetOver(e, o, now)
+    local had = e.castOver ~= nil
+    e.castOver = o
+    if now and had and Bars.Triggers then Bars.Triggers.Visible(e) end
+end
+
 -- The not-interruptible flag can be secret, so its colour is picked C-side
 -- by SetVertexColorFromBoolean.
 function CB.Paint(e)
     local rec, shell = e.rec, e.shell
+    local stages = R(rec, "fill", "castStageColors") == true
     -- a spell's own color wins over the channel and can't-interrupt colors
     local suf = e.castLook
     if suf and R(rec, "cast", "castSpellColorOn" .. suf) == true then
         local c = R(rec, "cast", "castSpellColor" .. suf) or { 1, 0.82, 0.2, 1 }
         shell.fill:SetStatusBarColor(c[1], c[2], c[3], c[4] or 1)
+        CB.SetOver(e, stages and { rank = CB.FxRanks(rec) } or nil)
         return
     end
+    local ni, tex, F = e.castNotInt, shell.fillTex, NS.Store.CAST_FX
+    local channel = e.castChannel and R(rec, "fill", "castChannelOn") == true
+    local lock = ni ~= nil and R(rec, "fill", "castLockOn") == true
+        and tex and tex.SetVertexColorFromBoolean and CreateColor
+    local over
+    if channel or lock or stages then
+        over = { rank = CB.FxRanks(rec) }
+        if channel and lock and over.rank[F.channel] < over.rank[F.lock] then lock = nil end
+        over.channel = channel and over.rank[F.channel] or nil
+        over.lock = lock and over.rank[F.lock] or nil
+    end
+    CB.SetOver(e, over)
     local r, g, b, a = K.BarColorOf(rec)
-    if e.castChannel and R(rec, "fill", "castChannelOn") == true then
+    if channel then
         local c = R(rec, "fill", "castChannelColor") or { 0.36, 0.85, 0.46, 1 }
         r, g, b, a = c[1], c[2], c[3], c[4] or 1
     end
-    local ni, tex = e.castNotInt, shell.fillTex
-    if ni ~= nil and R(rec, "fill", "castLockOn") == true
-        and tex and tex.SetVertexColorFromBoolean and CreateColor then
+    if lock then
         local lc = R(rec, "fill", "castLockColor") or { 0.62, 0.64, 0.68, 1 }
         tex:SetVertexColorFromBoolean(ni, CreateColor(lc[1], lc[2], lc[3], lc[4] or 1),
             CreateColor(r, g, b, a))
@@ -546,7 +592,11 @@ function CB.StageSegs(e, fracs)
     local host = e.castSegHost
     local fill = shell.fill
     local len = 0
-    if fracs and R(rec, "fill", "castStageColors") == true and not Bars.RectHidden(fill) then
+    local o, stages = e.castOver, NS.Store.CAST_FX.stages
+    if o then o.stages = nil end
+    -- under the channel's color they stay away, under can't be interrupted they go by its flag
+    local under, gate = CB.Under(e, stages)
+    if fracs and not under and R(rec, "fill", "castStageColors") == true and not Bars.RectHidden(fill) then
         len = (CB.Vertical(rec) and fill:GetHeight() or fill:GetWidth()) or 0
     end
     if len <= 1 then
@@ -596,6 +646,12 @@ function CB.StageSegs(e, fracs)
         a = b or len
     end
     for i = n + 1, #host.tex do host.tex[i]:Hide() end
+    if o then o.stages = o.rank[stages] end
+    if gate ~= nil and host.SetAlphaFromBoolean then
+        host:SetAlphaFromBoolean(gate, 0, 1)
+    else
+        host:SetAlpha(1)
+    end
     host:Show()
 end
 
@@ -911,6 +967,7 @@ function CB.HoldColor(e)
         c = R(e.rec, "cast", "holdFailColor") or { 1, 0.55, 0.1, 1 }
     end
     e.shell.fill:SetStatusBarColor(c[1], c[2], c[3], c[4] or 1)
+    CB.SetOver(e, nil, true)
 end
 
 function CB.FadeOrRest(e)
@@ -935,6 +992,7 @@ function CB.Rest(e)
     e.castChannel, e.castTex, e.castGoneAt, e.castHow = false, nil, nil, nil
     e.castTickFracs, e.castSent, e.castLen = nil, nil, nil
     e.castEmpower, e.castStageFracs, e.castBuilt = nil, nil, nil
+    CB.SetOver(e, nil)
     CB.StopFade(e)
     CB.StopTicker(e)
     if e.castLat then e.castLat:Hide() end
@@ -1475,6 +1533,7 @@ Bars.RegisterKind("cast", {
     TickFractions = CB.TickFractions,
     Diag = CB.Diag,
     ownsName = true,
+    FillUnder = CB.Under,
     PreviewModes = CB.PreviewModes,
     PreviewBuild = CB.PreviewBuild,
     PreviewApply = CB.PreviewApply,

@@ -274,6 +274,7 @@ end
 -- BAR_FX_DEFAULT's order, then as given. Today's winner sits on top.
 Store.BAR_FX_DEFAULT = { "Time left", "Stacks" }
 function Store.BarFxSeq(rec, names)
+    if rec and rec.barKind == "cast" then return Store.CastFxSeq(rec, names) end
     local have, seq, placed = {}, {}, {}
     for _, n in ipairs(names) do have[n] = true end
     local s = rec and Store.Resolve(rec, "fill", "fxOrder")
@@ -302,6 +303,69 @@ end
 -- true when trigger a sits above trigger b on the bar (its look wins)
 function Store.BarFxFirst(rec, a, b)
     return Store.BarFxSeq(rec, { a, b })[1] == a
+end
+
+-- A cast bar's triggers that color its fill, top first. names = the ones the
+-- caller has, spell and aura triggers ("xt<k>") in their own order (xtOrder),
+-- which holds whatever fxOrder says. One the saved order lacks starts in its
+-- place: can't be interrupted on top, a trigger beside its neighbours or right
+-- under that, the stages right over the channel, the channel last.
+Store.CAST_FX = { lock = "Can't be interrupted", stages = "Empowered stages", channel = "Channeling" }
+function Store.CastFxSeq(rec, names)
+    local F = Store.CAST_FX
+    local have, seq, placed, xts = {}, {}, {}, {}
+    for _, n in ipairs(names) do
+        have[n] = true
+        if n:find("^xt%d+$") then xts[#xts + 1] = n end
+    end
+    local s = Store.Resolve(rec, "fill", "fxOrder")
+    if type(s) == "string" then
+        for k in s:gmatch("[^,]+") do
+            if have[k] and not placed[k] then
+                seq[#seq + 1] = k
+                placed[k] = true
+            end
+        end
+    end
+    local function At(n)
+        for i, k in ipairs(seq) do if k == n then return i end end
+        return nil
+    end
+    local function Put(n, i)
+        table.insert(seq, i, n)
+        placed[n] = true
+    end
+    if have[F.channel] and not placed[F.channel] then Put(F.channel, #seq + 1) end
+    if have[F.stages] and not placed[F.stages] then Put(F.stages, At(F.channel) or #seq + 1) end
+    if have[F.lock] and not placed[F.lock] then Put(F.lock, 1) end
+    for i = #xts, 1, -1 do
+        if not placed[xts[i]] then
+            local at = xts[i + 1] and At(xts[i + 1])
+            for j = i - 1, 1, -1 do
+                if at then break end
+                if placed[xts[j]] then at = At(xts[j]) + 1 end
+            end
+            Put(xts[i], at or (seq[1] == F.lock and 2 or 1))
+        end
+    end
+    local n = 0
+    for i, k in ipairs(seq) do
+        if k:find("^xt%d+$") then
+            n = n + 1
+            seq[i] = xts[n]
+        end
+    end
+    return seq
+end
+-- A trigger gone from the bar: its place in the order goes with it, so it
+-- starts in its first place when it comes back.
+function Store.DropBarFx(rec, name)
+    local s = rec and Store.Resolve(rec, "fill", "fxOrder")
+    if type(s) ~= "string" or s == "" then return end
+    local out = {}
+    for k in s:gmatch("[^,]+") do if k ~= name then out[#out + 1] = k end end
+    local t = table.concat(out, ",")
+    if t ~= s then Store.SetOverride(rec, "fill", "fxOrder", t ~= "" and t or nil) end
 end
 
 -- Drops every empty font an imported item holds as its own (the game's font

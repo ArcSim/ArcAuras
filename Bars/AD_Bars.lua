@@ -1163,6 +1163,8 @@ local function ApplyTexts(entry)
                 fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
                 local an = R(rec, "text", def.anchor) or "CENTER"
                 local tx, ty = R(rec, "text", def.x) or 0, R(rec, "text", def.y) or 0
+                -- the Ready words stand where the countdown ends
+                local on = def.key == "ready" and Bars.ChargeBox(entry) or shell.overlay
                 -- a run may ride another frame (Core\AD_TextAnchor.lua); the
                 -- editor's preview bar always keeps it on the bar
                 local TA = (not entry.isPreview) and NS.TextAnchor or nil
@@ -1170,9 +1172,9 @@ local function ApplyTexts(entry)
                     local o = OUTER_POINTS[an]
                     TA.Place(fs, shell, "bar:" .. def.key, R(rec, "text", def.pin .. "PinTo"),
                         R(rec, "text", def.pin .. "PinTarget"), o and o[1] or an, o and o[2] or an, tx, ty,
-                        function() PlaceText(fs, shell.overlay, an, tx, ty) end)
+                        function() PlaceText(fs, on, an, tx, ty) end)
                 else
-                    PlaceText(fs, shell.overlay, an, tx, ty)
+                    PlaceText(fs, on, an, tx, ty)
                 end
                 if TA and TA.Strata then
                     TA.Strata(shell, fs, "bar:" .. def.key, R(rec, "text", def.strata), shell.overlay)
@@ -1240,6 +1242,8 @@ local function ApplyTexts(entry)
                 fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
                 local an = R(rec, "text", "durAnchor") or "RIGHT"
                 local dx, dy = R(rec, "text", "durOffsetX"), R(rec, "text", "durOffsetY")
+                -- on the bar, or on the charge that refills
+                local on = Bars.ChargeBox(entry) or entry.durCD
                 -- pinned, it rides a carrier under the widget, which still hides
                 -- it with itself (the editor's preview keeps it on the bar)
                 local TA = NS.TextAnchor
@@ -1247,9 +1251,9 @@ local function ApplyTexts(entry)
                     local o = OUTER_POINTS[an]
                     TA.Place(fs, shell, "bar:durcd", R(rec, "text", "durPinTo"), R(rec, "text", "durPinTarget"),
                         o and o[1] or an, o and o[2] or an, dx or 0, dy or 0,
-                        function() PlaceText(fs, entry.durCD, an, dx, dy) end)
+                        function() PlaceText(fs, on, an, dx, dy) end)
                 else
-                    PlaceText(fs, entry.durCD, an, dx, dy)
+                    PlaceText(fs, on, an, dx, dy)
                 end
                 if NS.TextDrag and not entry.isPreview then
                     NS.TextDrag.Note(fs, rec, "bar", "text", "durOffsetX", "durOffsetY", 1, shell)
@@ -1845,6 +1849,13 @@ local function BuildCooldownCurve(entry)
     return curve, hash
 end
 
+-- A charge bar's own colour per charge: [i] = colour, one never picked wears
+-- the bar's; nil while the option is off.
+function Bars.ChargeColors(rec)
+    if R(rec, "segments", "chargeColorsOn") ~= true then return nil end
+    return NS.Schema.StackList(R(rec, "segments", "chargeColors"))
+end
+
 -- Reassert the base colors on every colored surface: the restore path after
 -- the curve ticker, and the per-refresh writer for stack slots.
 local function ReassertBaseColors(entry)
@@ -1854,11 +1865,13 @@ local function ReassertBaseColors(entry)
     if entry.slotList then
         local rcOn = R(rec, "segments", "rechargeColorEnabled") == true
         local rc = rcOn and (R(rec, "segments", "rechargeColor") or { r, g, b, 0.55 })
+        local each = not rc and Bars.ChargeColors(rec) or nil
         for i = 1, entry.slots or 0 do
             local s = entry.slotList[i]
             if s then
-                if rc then
-                    s.recharge:SetStatusBarColor(rc[1], rc[2], rc[3], rc[4] or 1)
+                local c = rc or (each and each[i])
+                if c then
+                    s.recharge:SetStatusBarColor(c[1], c[2], c[3], c[4] or 1)
                 else
                     s.recharge:SetStatusBarColor(r, g, b, a)
                 end
@@ -2007,8 +2020,73 @@ local function EnsureSlot(entry, i)
     return s
 end
 
+-- One charge's border: strips inside its box, whole pixels, the sides between
+-- the top and the bottom so a see-through colour is even at the corners.
+function Bars.ChargeEdge(entry, s, w, h, on)
+    local f = s.edge
+    if not on then
+        if f then f:Hide() end
+        return
+    end
+    if not f then
+        f = CreateFrame("Frame", nil, entry.slotHost)
+        f:EnableMouse(false)
+        f:SetAllPoints(s.bg)
+        for k = 1, 4 do f[k] = f:CreateTexture(nil, "OVERLAY") end
+        s.edge = f
+    end
+    f:SetFrameLevel(entry.shell.fill:GetFrameLevel() + Bars.LADDER.border)
+    local rec, px = entry.rec, Px(entry.shell)
+    local c = R(rec, "segments", "chargeBorderColor") or { 0, 0, 0, 1 }
+    local half = math.floor(math.min(w, h) / px / 2 + 0.01) * px
+    local th = math.max(px, math.min(Bars.StripPx(entry.shell, R(rec, "segments", "chargeBorderThickness") or 1), half))
+    for k = 1, 4 do
+        local t = f[k]
+        t:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+        t:ClearAllPoints()
+        if k <= 2 then
+            local side = (k == 1) and "TOP" or "BOTTOM"
+            t:SetPoint(side .. "LEFT", f, side .. "LEFT", 0, 0)
+            t:SetSize(w, th)
+            t:SetShown(k == 1 or h > th)
+        else
+            local side = (k == 3) and "LEFT" or "RIGHT"
+            t:SetPoint("TOP" .. side, f, "TOP" .. side, 0, -th)
+            t:SetSize(th, math.max(px, h - 2 * th))
+            t:SetShown(h - 2 * th > px / 2 and (k == 3 or w > th))
+        end
+    end
+    f:Show()
+end
+
+-- The charge that refills, as a box for the countdown: one charge wide, on the
+-- edge of a hidden bar the count fills, so nothing is read. That bar starts one
+-- charge early (no charges left still has an edge) and ends at the last one.
+function Bars.ChargeBox(entry)
+    if entry.mode ~= "stack" or not entry.slotHost
+        or R(entry.rec, "text", "durOnCharge") ~= true then return nil end
+    local box = entry.chargeBox
+    if not box then
+        local bar = CreateFrame("StatusBar", nil, entry.slotHost)
+        bar:SetStatusBarTexture(WHITE)
+        bar:SetStatusBarColor(1, 1, 1, 0)
+        bar:SetMinMaxValues(-1, 0)
+        bar:SetValue(0)
+        local t = bar:GetStatusBarTexture()
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+        box = CreateFrame("Frame", nil, bar)
+        box:SetSize(1, 1)
+        box:SetPoint("TOPLEFT", t, "TOPRIGHT", 0, 0)
+        box.bar = bar
+        entry.chargeBox = box
+    end
+    return box
+end
+
 local function HideSlots(entry)
     for _, s in pairs(entry.slotList or {}) do
+        if s.edge then s.edge:Hide() end
         s.bg:Hide()
         s.recharge:Hide()
         s.full:Hide()
@@ -2038,19 +2116,36 @@ local function LayoutSlots(entry)
     local bgA = (R(rec, "look", "bgShow") ~= false) and (R(rec, "look", "bgAlpha") or 1) or 0
     local rot = R(rec, "fill", "rotateTexture") == true
     local gradientOn = R(rec, "fill", "useGradient") ~= false
+    local step = slotW + gap
+    local box = Bars.ChargeBox(entry)
+    if box then
+        box:SetSize(slotW, totalH)
+        box.bar:ClearAllPoints()
+        box.bar:SetPoint("TOPLEFT", entry.slotHost, "TOPLEFT", -step, 0)
+        box.bar:SetSize(step * n, totalH)
+        box.bar:SetMinMaxValues(-1, n - 1)
+    end
+    local edgeOn = R(rec, "segments", "chargeBorderOn") == true
+    local px = Px(entry.shell)
     for i = 1, n do
         local s = EnsureSlot(entry, i)
-        local x = (i - 1) * (slotW + gap)
+        local x, w = (i - 1) * step, slotW
+        if edgeOn then
+            -- parts that may differ by a pixel: a border still wants whole ones
+            local right = math.floor((x + slotW) / px + 0.5) * px
+            x = math.floor(x / px + 0.5) * px
+            w = math.max(px, right - x)
+        end
         s.bg:ClearAllPoints()
         s.bg:SetPoint("TOPLEFT", entry.slotHost, "TOPLEFT", x, 0)
-        s.bg:SetSize(slotW, totalH)
+        s.bg:SetSize(w, totalH)
         s.bg:SetTexture(bgTex)
         s.bg:SetVertexColor(bgC[1], bgC[2], bgC[3], bgA)
         s.bg:Show()
         for _, sb in ipairs({ s.recharge, s.full }) do
             sb:ClearAllPoints()
             sb:SetPoint("TOPLEFT", entry.slotHost, "TOPLEFT", x, 0)
-            sb:SetSize(slotW, totalH)
+            sb:SetSize(w, totalH)
             sb:SetOrientation("HORIZONTAL")
             sb:SetRotatesTexture(rot)
             if sb._adTex ~= texPath then
@@ -2070,9 +2165,11 @@ local function LayoutSlots(entry)
             ApplySheen(s.sheen, rec, texPath)
             s.sheen:SetShown(gradientOn)
         end
+        Bars.ChargeEdge(entry, s, w, totalH, edgeOn)
     end
     for i = n + 1, #entry.slotList do
         local s = entry.slotList[i]
+        if s.edge then s.edge:Hide() end
         s.bg:Hide()
         s.recharge:Hide()
         s.full:Hide()
@@ -2294,6 +2391,20 @@ local function TeachCooldownLength(entry, sid, len)
     OnCooldownLengthLearned(entry)
 end
 
+-- Slot i shows once slot i - 1 is full: the detector's width goes straight into
+-- SetAlpha, never compared. That width moves at layout, one frame after its
+-- value, so a refresh reads it now and again on the next frame.
+function Bars.SlotShares(entry)
+    for i = 2, entry.slots or 0 do
+        local s, prev = entry.slotList[i], entry.slotList[i - 1]
+        if s then
+            local w = prev and prev.detectorTex and prev.detectorTex:GetWidth() or 1
+            s.recharge:SetAlpha(w)
+            s.full:SetAlpha(w)
+        end
+    end
+end
+
 local function CooldownRefresh(entry)
     local rec = entry.rec
     local sid = SpellIDFor(rec)
@@ -2352,7 +2463,10 @@ local function CooldownRefresh(entry)
         end
         local fullOn = R(rec, "segments", "fullColorEnabled") == true
         local fc = fullOn and (R(rec, "segments", "fullColor") or { 0.482, 0.847, 0.561, 1 })
+        local each = not fc and Bars.ChargeColors(rec) or nil
         local br, bg2, bb, ba = BarColorOf(rec)
+        local byCount = NS.Caps and NS.Caps.rule
+        if count ~= nil and entry.chargeBox then entry.chargeBox.bar:SetValue(count) end
         for i = 1, n do
             local s = entry.slotList[i]
             if s then
@@ -2360,15 +2474,16 @@ local function CooldownRefresh(entry)
                     s.full:SetValue(count)
                     s.detector:SetValue(count)
                 end
-                if fc then
-                    s.full:SetStatusBarColor(fc[1], fc[2], fc[3], fc[4] or 1)
+                local c1 = fc or (each and each[i])
+                if c1 then
+                    s.full:SetStatusBarColor(c1[1], c1[2], c1[3], c1[4] or 1)
                 else
                     s.full:SetStatusBarColor(br, bg2, bb, ba)
                 end
                 if i == 1 then
                     s.recharge:SetAlpha(1)
                     s.full:SetAlpha(1)
-                elseif NS.Caps and NS.Caps.rule then
+                elseif byCount then
                     -- a hidden width is no opacity here: the count's own curve,
                     -- the last look kept while the count is unknown
                     local w = NS.Caps.From(count, i - 1)
@@ -2378,14 +2493,14 @@ local function CooldownRefresh(entry)
                         s.recharge:SetAlpha(w)
                         s.full:SetAlpha(w)
                     end
-                else
-                    local prev = entry.slotList[i - 1]
-                    local w = prev and prev.detectorTex and prev.detectorTex:GetWidth() or 1
-                    -- the width goes straight into SetAlpha, never compared
-                    s.recharge:SetAlpha(w)
-                    s.full:SetAlpha(w)
                 end
             end
+        end
+        if not byCount and n > 1 then
+            Bars.SlotShares(entry)
+            Events.Coalesce("adbars_slots_" .. tostring(rec.id), function()
+                if live[rec.id] == entry and entry.mode == "stack" then Bars.SlotShares(entry) end
+            end)
         end
         if not entry.colorTicking then ReassertBaseColors(entry) end
         -- The recharge animation runs on every slot (full ones are covered);
@@ -6175,6 +6290,20 @@ function Bars.StackCells(rec)
     return math.max(1, math.min(NS.Schema.STACK_CELLS, math.floor(n)))
 end
 
+-- how many charge colours the editor offers: the bar's charges as drawn, else
+-- the spell's, and never fewer than were picked
+function Bars.ChargeCells(rec)
+    local n = tonumber(R(rec, "segments", "segmentCount")) or 0
+    if n <= 0 then
+        local e = live[rec.id]
+        local sid = SpellIDFor(rec)
+        local info = sid and C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
+        n = (e and e.mode == "stack" and e.slots) or (info and info.maxCharges) or 1
+    end
+    for i in pairs(NS.Schema.StackList(R(rec, "segments", "chargeColors"))) do if i > n then n = i end end
+    return math.max(1, math.min(NS.Schema.STACK_CELLS, math.floor(n)))
+end
+
 -- the countdown text recipe: decimals, M:SS and colour bands, one shared formatter
 -- (bindings are init-only, so the recipe is part of the composition sig)
 local function AuraDurFormatter(entry)
@@ -8334,13 +8463,16 @@ function PV.PaintCharges(e, count, p, rechargeStart, len)
     local n = e.slots or 1
     local fullOn = R(rec, "segments", "fullColorEnabled") == true
     local fc = fullOn and (R(rec, "segments", "fullColor") or { 0.482, 0.847, 0.561, 1 })
+    local each = not fc and Bars.ChargeColors(rec) or nil
     local br, bg2, bb, ba = BarColorOf(rec)
     ReassertBaseColors(e)
+    if e.chargeBox then e.chargeBox.bar:SetValue(count) end
     for i = 1, n do
         local s = e.slotList[i]
         if s then
             s.full:SetValue(count)
-            if fc then s.full:SetStatusBarColor(fc[1], fc[2], fc[3], fc[4] or 1)
+            local c1 = fc or (each and each[i])
+            if c1 then s.full:SetStatusBarColor(c1[1], c1[2], c1[3], c1[4] or 1)
             else s.full:SetStatusBarColor(br, bg2, bb, ba) end
             -- the cascade, plain: every slot up to the recharging one shows
             local a = (i <= count + 1) and 1 or 0
@@ -8355,9 +8487,10 @@ function PV.PaintCharges(e, count, p, rechargeStart, len)
         end
     end
     SetRunText(e.shell, "stk", StackCount(rec, count))
+    -- started once per charge (rechargeStart); the ticks after it let it run
     if e.durCD then
-        if rechargeStart and count < n then e.durCD:SetCooldown(rechargeStart, len)
-        else e.durCD:Clear() end
+        if count >= n then e.durCD:Clear()
+        elseif rechargeStart then e.durCD:SetCooldown(rechargeStart, len) end
     end
 end
 

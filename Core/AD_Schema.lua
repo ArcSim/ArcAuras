@@ -4530,6 +4530,17 @@ Schema.bar = {
         -- Recharge overlay tint; off uses the fill color.
         rechargeColorEnabled = { d = false, t = "bool", kinds = BK_CD, label = "Recharge color" },
         rechargeColor = { d = { 0.247, 0.788, 0.949, 0.55 }, t = "color", alpha = true, kinds = BK_CD, label = "Recharge color value", dep = { field = "rechargeColorEnabled" } },
+        -- Each charge its own colour, eight hex digits a charge (Schema.StackList);
+        -- the two colours above still win where they are on.
+        chargeColorsOn = { noDefault = true, inherit = false, d = false, t = "bool", kinds = BK_CD, label = "Color for each charge" },
+        chargeColors = { hidden = true, noDefault = true, inherit = false, d = "", t = "text", maxLen = 160, kinds = BK_CD,
+            label = "Color of each charge" },
+        -- drawn inside each charge, over its fill
+        chargeBorderOn = { d = false, t = "bool", kinds = BK_CD, label = "Border around each charge" },
+        chargeBorderColor = { d = { 0, 0, 0, 1 }, t = "color", alpha = true, kinds = BK_CD, label = "Charge border color",
+            dep = { field = "chargeBorderOn" } },
+        chargeBorderThickness = { d = 1, t = "int", min = 1, max = 10, kinds = BK_CD, label = "Charge border thickness",
+            dep = { field = "chargeBorderOn" } },
     } },
     -- Resource bars (mana, rage, energy...), run by Bars\AD_Bars.lua. They have
     -- no barMode: neither a duration fill nor a stack.
@@ -4649,6 +4660,9 @@ Schema.bar = {
         durAnchor = { d = "RIGHT", t = "enum", values = TEXT_ANCHORS, labels = TEXT_ANCHOR_LABELS, kinds = BK_DURC, label = "Duration anchor", short = "Anchor" },
         durOffsetX = { adv = "text", d = 0, t = "int", min = -100, max = 100, kinds = BK_DURC, label = "Duration offset X", short = "Offset X" },
         durOffsetY = { adv = "text", d = 0, t = "int", min = -100, max = 100, kinds = BK_DURC, label = "Duration offset Y", short = "Offset Y" },
+        -- the anchor is then a spot on the charge that refills, not on the bar
+        durOnCharge = { d = false, t = "bool", kinds = BK_CD, modes = { stack = true }, label = "Duration text on the refilling charge",
+            short = "On the refilling charge", dep = { field = "durPinTo", value = "own" } },
         durPinTo = { inherit = false, d = "own", t = "enum", values = Schema.PIN_TO, labels = Schema.PIN_LABELS, kinds = BK_DURC, label = "Duration text pinned to", short = "Pinned to" },
         durPinTarget = { noDefault = true, inherit = false, d = "", t = "text", kinds = BK_DURC, label = "Duration text pin target", short = "Pin target" },
         durColor = { d = { 0.95, 0.97, 1, 1 }, t = "color", alpha = true, kinds = BK_DURC, label = "Duration color", short = "Color" },
@@ -4856,6 +4870,7 @@ Schema.bar = {
         -- needs the length: this field when set, else the client's
         -- base-cooldown API, else the last plain duration seen.
         threshCdSeconds = { d = 0, t = "int", min = 0, max = 3600, kinds = BK_CD, label = "Cooldown length (s, 0 = auto)",
+            desc = "How long the full cooldown is, so a time in seconds lands at the right spot. Set it only if the colors change at the wrong time.",
             dep = { { field = "threshEnabled" } } },
         -- Aura bars only: the engine never gives an aura's full length, so
         -- seconds thresholds and the text bands convert against this. Percent

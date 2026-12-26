@@ -462,18 +462,18 @@ IA.BAR_MAP = {
     ["display.durationThreshold5Enabled"] = { special = "thresholds" },
     ["display.durationThreshold5Value"] = { special = "thresholds" },
     ["display.durationThreshold5Color"] = { special = "thresholds" },
-    ["display.dynamicTextOnSlot"] = { gap = "the charge text sits on the bar, not on the recharging charge" },
-    ["display.dynamicTextOffsetX"] = { gap = "the charge text sits on the bar, not on the recharging charge" },
-    ["display.dynamicTextOffsetY"] = { gap = "the charge text sits on the bar, not on the recharging charge" },
-    ["display.showSlotBorder"] = { gap = "charges share the bar's border" },
-    ["display.slotBorderColor"] = { gap = "charges share the bar's border" },
-    ["display.slotBorderThickness"] = { gap = "charges share the bar's border" },
-    ["display.usePerSlotColors"] = { gap = "charges share one colour" },
-    ["display.chargeSlot1Color"] = { gap = "charges share one colour" },
-    ["display.chargeSlot2Color"] = { gap = "charges share one colour" },
-    ["display.chargeSlot3Color"] = { gap = "charges share one colour" },
-    ["display.chargeSlot4Color"] = { gap = "charges share one colour" },
-    ["display.chargeSlot5Color"] = { gap = "charges share one colour" },
+    ["display.dynamicTextOnSlot"] = { special = "chargeParts" },
+    ["display.dynamicTextOffsetX"] = { special = "chargeParts" },
+    ["display.dynamicTextOffsetY"] = { special = "chargeParts" },
+    ["display.showSlotBorder"] = { special = "chargeParts" },
+    ["display.slotBorderColor"] = { special = "chargeParts" },
+    ["display.slotBorderThickness"] = { special = "chargeParts" },
+    ["display.usePerSlotColors"] = { special = "chargeParts" },
+    ["display.chargeSlot1Color"] = { special = "chargeParts" },
+    ["display.chargeSlot2Color"] = { special = "chargeParts" },
+    ["display.chargeSlot3Color"] = { special = "chargeParts" },
+    ["display.chargeSlot4Color"] = { special = "chargeParts" },
+    ["display.chargeSlot5Color"] = { special = "chargeParts" },
     ["display.textColorByState"] = { gap = "the stack text keeps one colour while the spell is unusable" },
     ["display.textUnusableColor"] = { gap = "the stack text keeps one colour while the spell is unusable" },
     ["display.readyTextAnchor"] = { gap = "the Ready text takes the duration text's place" },
@@ -620,6 +620,7 @@ IA.BAR_SPECIALS = {
     chargeBox = "a charge bar moved from v1's box onto its strip: pos, the box-anchored texts' offsets, icon.iconSpacing / iconOffsetX / iconOffsetY",
     chargeLook = "look.bgShow / bgColor / bgAlpha / bgTexture from a duration bar's own background or a charge bar's slots'",
     fullCharge = "segments.fullColorEnabled + fullColor (each available charge)",
+    chargeParts = "a charge bar: segments.chargeBorderOn / chargeBorderColor / chargeBorderThickness, segments.chargeColorsOn + chargeColors, text.durOnCharge with durAnchor / durOffsetX / durOffsetY on the refilling charge",
     iconFree = "icon.iconSide (the side nearest a free-dragged icon) + iconOffsetX / iconOffsetY",
     usableText = "text.stkColor while v1's Color by usable state is on (its usable colour)",
     pipIcons = "resource.pipSpacing / pipWidth / pipHeight / pipShape (rune / essence icons in a row; a triangle as a diamond)",
@@ -2432,6 +2433,7 @@ function IA.MapBarLook(B, cfg, map, ctx)
     FreeText("nameAnchor", "name", cdBar and "nameTextPosition" or "namePosition")
     if cdBar and isStack then FreeText("timerTextAnchor", "dur", "timerTextPosition") end
     if cdBar and isStack then IA.ChargeBox(B, o, d) end
+    if cdBar and isStack then IA.ChargeParts(o, d) end
     -- a free-dragged side icon: the side its spot is nearest, the rest as offsets from where
     -- Arc Auras puts the icon on that side
     if d.barIconAnchor == "FREE" then
@@ -2850,6 +2852,29 @@ function IA.ActiveCountBands(o, cfg, d)
         Put(o, "powerthresholds", "pthCount", n)
         Put(o, "powerthresholds", "pthDirection", "above")
         Put(o, "powerthresholds", "pthAbsolute", true)
+    end
+end
+
+-- a charge bar's own parts: a border and a colour per charge, and the recharge time in
+-- the middle of the charge that refills. v1 keeps offsets for that text but never draws
+-- it with them; here it stands where its options say.
+function IA.ChargeParts(o, d)
+    if d.showSlotBorder == true then
+        Put(o, "segments", "chargeBorderOn", true)
+        Put(o, "segments", "chargeBorderColor", Color(d.slotBorderColor))
+        Put(o, "segments", "chargeBorderThickness", math.max(1, math.floor((tonumber(d.slotBorderThickness) or 1) + 0.5)))
+    end
+    if d.usePerSlotColors == true then
+        local list = {}
+        for i = 1, 5 do list[i] = Color(d["chargeSlot" .. i .. "Color"]) end
+        Put(o, "segments", "chargeColorsOn", true)
+        Put(o, "segments", "chargeColors", NS.Schema.StackListText(list))
+    end
+    if d.dynamicTextOnSlot == true then
+        Put(o, "text", "durOnCharge", true)
+        Put(o, "text", "durAnchor", "CENTER")
+        Put(o, "text", "durOffsetX", math.floor((tonumber(d.dynamicTextOffsetX) or 0) + 0.5))
+        Put(o, "text", "durOffsetY", math.floor((tonumber(d.dynamicTextOffsetY) or 0) + 0.5))
     end
 end
 

@@ -13,6 +13,30 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.5.9",
+        intro = "Charge bar options, copying and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Charge bars",
+                    desc = "A border and a color for each charge." },
+                { title = "Charge bars",
+                    desc = "Cooldown text can sit on the refilling charge." },
+                { title = "Move or copy to",
+                    desc = "Copy one item to another layout, same spot." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Cast bars",
+                    desc = "Move the can't-interrupt color above or below your triggers." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Charge bars",
+                    desc = "The refill always shows on the right charge." },
+                { title = "Bar preview",
+                    desc = "Charge bars show their cooldown text." },
+            } },
+        },
+    },
+    {
         version = "3.5.8",
         intro = "Stack bar upgrades, rings and fixes.",
         sections = {
@@ -2564,6 +2588,32 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.5.9",
+        intro = "Charge bar options, copying and fixes.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Charge bars",
+                    desc = "A border and a color for each charge." },
+                { title = "Charge bars",
+                    desc = "Cooldown text can sit on the refilling charge." },
+                { title = "Move or copy to",
+                    desc = "Copy one item to another layout, same spot." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Cast bars",
+                    desc = "Move the can't-interrupt color above or below your triggers." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Charge bars",
+                    desc = "The refill always shows on the right charge." },
+                { title = "Bar preview",
+                    desc = "Charge bars show their cooldown text." },
+                { title = "Import from Arc UI",
+                    desc = "Charge bars keep their borders, colors and text spot." },
+            } },
+        },
+    },
     {
         version = "3.5.8",
         intro = "Stack bar upgrades, rings and fixes.",

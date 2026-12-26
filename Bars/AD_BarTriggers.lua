@@ -299,6 +299,7 @@ local function SlotLane(st, e, k, pos, what, kind, harmful, on)
         if what == "fill" and kind == "miss" then lane.flayer = MakeLayer(lane.host, st) end
     end
     lane.shape, lane.look, lane.gm, lane.flook, lane.rung, lane.on = shape, glook, gm, flook, rung, true
+    lane.slot = k
     Gm.Hold(lane)
     Gm.Refilter(lane, false)
     local DA = NS.DriverAura
@@ -430,12 +431,18 @@ function BT.Visible(e)
     local gate = e.shellGate
     local X = XT()
     local rec = e.rec
+    -- a fill color under another of the bar's own colors (a cast bar's) goes
+    -- while that one shows, by a plain answer or its own flag
+    local KT = Bars.KINDS and Bars.KINDS[e.kind]
+    local Under = KT and KT.FillUnder
     for k, h in pairs(st.fill) do
         local kd = X.Kind(rec, k)
         local on = h._want and h.layer ~= nil and (kd == "spell" or kd == "while") and X.Holds(nil, rec, k) == true
             and R(rec, k, "FillOn") == true
-        h:SetShown(on and a > 0)
-        Fade(h, a, gate)
+        local under, flag
+        if Under then under, flag = Under(e, X.Key(k)) end
+        h:SetShown(on and a > 0 and not under)
+        if gate == nil then Fade(h, a, flag) else Fade(h, a, gate) end
     end
     for k, h in pairs(st.glow) do
         local kd = X.Kind(rec, k)
@@ -453,7 +460,12 @@ function BT.Visible(e)
     end
     for _, kind in ipairs(BT.LANE_KINDS) do
         for _, lane in pairs(st[kind]) do
-            local la = lane.on and a or 0
+            local la, lg = lane.on and a or 0, gate
+            if Under and lane.flook then
+                local under, flag = Under(e, X.Key(lane.slot))
+                if under then la = 0 end
+                if lg == nil then lg = flag end
+            end
             local f = (kind == "up") and lane.container or lane.stage
             if kind ~= "up" then
                 if lane.halpha ~= la then
@@ -462,8 +474,8 @@ function BT.Visible(e)
                 end
                 la = (la > 0) and 1 or 0
             end
-            if gate ~= nil and la > 0 and f.SetAlphaFromBoolean then
-                f:SetAlphaFromBoolean(gate, 0, la)
+            if lg ~= nil and la > 0 and f.SetAlphaFromBoolean then
+                f:SetAlphaFromBoolean(lg, 0, la)
                 lane.alpha = nil
             elseif lane.alpha ~= la then
                 lane.alpha = la

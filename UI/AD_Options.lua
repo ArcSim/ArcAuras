@@ -6499,16 +6499,19 @@ end
 
 -- Editor band actions on the "Editing: <name>" band of every editor: Rename
 -- (an edit box in place; Enter or clicking away saves, Escape cancels),
--- Duplicate, Export and Move to; the editor follows a moved record.
+-- Duplicate, Export and Move or copy to; the editor follows a moved record
+-- and opens a copy.
 
 -- host: the band frame. nameFS: the "Editing: name" text the rename box covers.
 -- getRec(): the record. opts.rightOf: a control to sit left of; opts.hide:
--- regions hidden while renaming; opts.noMove: no Move to. The Move helpers
+-- regions hidden while renaming; opts.noMove: no Move or copy to. The Move helpers
 -- are inner locals because of the 200-local limit.
 local function BandActions(host, nameFS, getRec, opts)
     opts = opts or {}
+    -- Make a copy is ticked in the open list: a pick copies instead of moving
+    local copying = false
     local function MoveTargets(rec)
-        local items = { { value = 0, text = "Move to..." } }
+        local items = { { value = 0, text = "Move or copy to..." } }
         if not rec or rec.type == "layout" then return items end
         local isIcon = rec.type == "icon"
         for _, lay in ipairs(Store.Layouts()) do
@@ -6544,6 +6547,9 @@ local function BandActions(host, nameFS, getRec, opts)
             end
             if cur then items[#items + 1] = { value = "U" .. cur.id, raw = true, text = AT.Tr("Out of %s"):format(cur.name) } end
         end
+        if #items > 1 then
+            table.insert(items, 2, { value = "copy", text = "Make a copy", check = copying })
+        end
         return items
     end
     local function MoveTo(rec, value)
@@ -6560,6 +6566,29 @@ local function BandActions(host, nameFS, getRec, opts)
             if not Store.MoveToLayout(rec.id, id) then return end
             ExpandedSet()[id] = true
             SelectRecord(rec)
+        end
+    end
+    -- the original stays; the copy keeps its name, and its spot in a layout
+    local function CopyTo(rec, value)
+        local kind, id = value:sub(1, 1), tonumber(value:sub(2))
+        if not id then return end
+        local target = { layoutId = (kind == "L") and id or rec.layoutId }
+        if kind == "G" then target = { groupId = id } end
+        local c = Store.CopyMany({ rec.id }, target)[1]
+        if not c then return end
+        if kind == "B" and Store.MoveBar(c.id, id) then Store.Rename(c.id, rec.name) end
+        if kind == "L" then ExpandedSet()[id] = true end
+        SelectRecord(c)
+    end
+    local function PickPlace(rec, value)
+        if not (rec and type(value) == "string") then return end
+        if value == "copy" then
+            copying = not copying
+        elseif copying then
+            copying = false
+            CopyTo(rec, value)
+        else
+            MoveTo(rec, value)
         end
     end
     local edge, placed = opts.rightOf, {}
@@ -6587,10 +6616,12 @@ Options.BuildYield()
         local move = AT.MakeDropdown(win, host, nil,
             function() return MoveTargets(getRec()) end,
             function() return 0 end,
-            function(v) MoveTo(getRec(), v) end)
+            function(v) PickPlace(getRec(), v) end)
+        -- each opening starts unticked
+        move:SetScript("PreClick", function() copying = false end)
         move:SetHeight(18)
         move._adFitItems = true
-        AT.Tooltip(move, "Move to", "Moves this into another layout or into a group: an icon into an icon group, a bar into a Bar Group. Settings travel with it.")
+        AT.Tooltip(move, "Move or copy to", "Moves this into another layout or a group. Tick Make a copy to keep this one and put a copy there, same name and position.")
         Place(move)
     end
     local exp = Btn("Export", 50, "Opens Import / Export with just this ticked and its share string ready to copy.")
@@ -13729,6 +13760,9 @@ local function BuildBarPane()
     DEF_OF[borderVis].extra = { "borderStyle" }
     Options.BuildYield()
     Options.LookBlock("bar", "Appearance", "Border", "look", { "borderStyle" }, SF)
+    BarBlock("Charge border", "segments", "Appearance", {
+        "chargeBorderOn", "chargeBorderColor", "chargeBorderThickness",
+    }, nil, SF)
     SubPush("Appearance", SF)
 
     -- Appearance > Fill & Colors: the fill, its orientation and gradient, then
@@ -13879,8 +13913,10 @@ local function BuildBarPane()
         "segmentsShow", "segmentCount", "segmentSpacing", "dividerColor",
     }, nil, FC)
     BarBlock("Segment colors", "segments", "Effects", {
-        "fullColorEnabled", "fullColor", "rechargeColorEnabled", "rechargeColor",
-    }, nil, "Charges")
+        "fullColorEnabled", "fullColor", "rechargeColorEnabled", "rechargeColor", "chargeColorsOn", "chargeColors",
+    }, nil, "Charges", nil, { rows = function(vis)
+        if Options.BarEffects then Options.BarEffects.ChargeRows(pg, SelBar, vis, SectionRows) end
+    end })
     -- Time bands, stack colors, power and health bands and a swing bar's
     -- ability colours, each block gated on kind and mode by the schema.
     BarBlock("Thresholds", "thresholds", "Effects", {
@@ -14212,7 +14248,7 @@ local function BuildBarPane()
     -- one push bar per text run (each scoped to its own rows through
     -- Options.blockFields - the runs share the one `text` section)
     local durVis = BarBlock("Duration", "text", "Text", {
-        "durShow", "durRounding", "durSize", "durOutline", "durShadow", "durColor", "durAnchor",
+        "durShow", "durRounding", "durSize", "durOutline", "durShadow", "durColor", "durAnchor", "durOnCharge",
         "durOffsetX", "durOffsetY", "durStrata",
     })
     -- A run may ride another frame (TextPinRows), a countdown widget's too. Not

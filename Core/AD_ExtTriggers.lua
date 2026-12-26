@@ -119,6 +119,7 @@ end
 local function WriteOrder(rec, list)
     Store.SetOverride(rec, "states", "xtOrder", #list > 0 and table.concat(list, ",") or nil)
 end
+XT.WriteOrder = WriteOrder
 
 -- Spell watches: one owner per icon and slot; a change repaints the icon.
 local owners = {}   -- [recId] = { [k] = owner }
@@ -400,6 +401,7 @@ function XT.ClearFields(rec, k)
             end
         end
     end
+    if rec.barKind == "cast" then Store.DropBarFx(rec, XT.Key(k)) end
 end
 
 -- the trigger removed: its slot free, out of the list

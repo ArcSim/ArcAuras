@@ -343,7 +343,8 @@ local function Build(pg, m)
     local T1, T2, T3, T4 = KAO.TABS[1], KAO.TABS[2], KAO.TABS[3], KAO.TABS[4]
     local row
 
-    AT.Section(pg, m.name)
+    -- the tabs stay in view
+    AT.Section(pg, m.name, { hold = true })
     row = AT.RowToggle(pg, "Kick marker, macros and interrupt alert", m.isOn, m.setOn, avail,
         "Your kick marker told to your group and kept in your kick macros, and an alert when your focus casts while your kick is ready.")
     MOD.Stamp(row, m, m.switch, "bool", avail, true)

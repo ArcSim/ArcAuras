@@ -2020,9 +2020,20 @@ local function EnsureSlot(entry, i)
     return s
 end
 
+-- The whole pixels between two charges. Under 0 they share that much of their
+-- border, never more than it is thick: past that two borders would cross.
+function Bars.ChargeGap(rec)
+    local g = math.floor((tonumber(R(rec, "segments", "segmentSpacing")) or 1) + 0.5)
+    if g >= 0 then return g end
+    if R(rec, "segments", "chargeBorderOn") ~= true then return 0 end
+    local th = math.floor((tonumber(R(rec, "segments", "chargeBorderThickness")) or 1) + 0.5)
+    return -math.min(-g, math.max(1, th))
+end
+
 -- One charge's border: strips inside its box, whole pixels, the sides between
--- the top and the bottom so a see-through colour is even at the corners.
-function Bars.ChargeEdge(entry, s, w, h, on)
+-- the top and the bottom so a see-through colour is even at the corners. `cut`
+-- is what the charge before already draws of it.
+function Bars.ChargeEdge(entry, s, w, h, on, cut)
     local f = s.edge
     if not on then
         if f then f:Hide() end
@@ -2046,14 +2057,15 @@ function Bars.ChargeEdge(entry, s, w, h, on)
         t:ClearAllPoints()
         if k <= 2 then
             local side = (k == 1) and "TOP" or "BOTTOM"
-            t:SetPoint(side .. "LEFT", f, side .. "LEFT", 0, 0)
-            t:SetSize(w, th)
+            t:SetPoint(side .. "LEFT", f, side .. "LEFT", cut, 0)
+            t:SetSize(math.max(px, w - cut), th)
             t:SetShown(k == 1 or h > th)
         else
             local side = (k == 3) and "LEFT" or "RIGHT"
-            t:SetPoint("TOP" .. side, f, "TOP" .. side, 0, -th)
-            t:SetSize(th, math.max(px, h - 2 * th))
-            t:SetShown(h - 2 * th > px / 2 and (k == 3 or w > th))
+            local own = (k == 3) and th - cut or th
+            t:SetPoint("TOP" .. side, f, "TOP" .. side, (k == 3) and cut or 0, -th)
+            t:SetSize(math.max(px, own), math.max(px, h - 2 * th))
+            t:SetShown(h - 2 * th > px / 2 and own > px / 2 and (k == 3 or w > th))
         end
     end
     f:Show()
@@ -2102,9 +2114,17 @@ local function LayoutSlots(entry)
     local totalW = entry.shell.fill:GetWidth() or 0
     local totalH = entry.shell.fill:GetHeight() or 0
     if totalW <= 0 or totalH <= 0 then return end
+    local px = Px(entry.shell)
     local gap = 0
     if n > 1 and R(rec, "segments", "segmentsShow") ~= false then
-        gap = Px(entry.shell) * math.max(1, R(rec, "segments", "segmentSpacing") or 1)
+        gap = Bars.ChargeGap(rec)
+        if gap < 0 then
+            -- no more than half a charge, as thick as its border gets
+            gap = -math.min(Bars.StripPx(entry.shell, -gap),
+                math.floor(math.min(totalW / n, totalH) / px / 2 + 0.01) * px)
+        else
+            gap = gap * px
+        end
     end
     local slotW = math.max((totalW - gap * (n - 1)) / n, 1)
     local texPath = ResolveBarTexture(R(rec, "fill", "texture"))
@@ -2126,7 +2146,6 @@ local function LayoutSlots(entry)
         box.bar:SetMinMaxValues(-1, n - 1)
     end
     local edgeOn = R(rec, "segments", "chargeBorderOn") == true
-    local px = Px(entry.shell)
     for i = 1, n do
         local s = EnsureSlot(entry, i)
         local x, w = (i - 1) * step, slotW
@@ -2165,7 +2184,7 @@ local function LayoutSlots(entry)
             ApplySheen(s.sheen, rec, texPath)
             s.sheen:SetShown(gradientOn)
         end
-        Bars.ChargeEdge(entry, s, w, totalH, edgeOn)
+        Bars.ChargeEdge(entry, s, w, totalH, edgeOn, (i > 1 and gap < 0) and -gap or 0)
     end
     for i = n + 1, #entry.slotList do
         local s = entry.slotList[i]
@@ -2964,7 +2983,7 @@ function Bars.EvenParts(entry)
     if kind == "cooldown" and entry.mode == "stack" then
         n = math.floor(tonumber(entry.slots) or 1)
         if n > 1 and R(rec, "segments", "segmentsShow") ~= false then
-            gap = math.max(1, math.floor((R(rec, "segments", "segmentSpacing") or 1) + 0.5))
+            gap = Bars.ChargeGap(rec)
         end
     elseif kind == "stack" and R(rec, "segments", "segmentsShow")
         and math.floor(tonumber(entry.segments) or 1) > 1 then

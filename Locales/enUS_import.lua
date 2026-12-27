@@ -5416,6 +5416,7 @@ L["Tab Kick"] = true
 L["Tab Kick (focus first, else tab)"] = true
 L["Tab Kick (mouseover or focus, else tab)"] = true
 L["Tab Kick (tab to nearest)"] = true
+L["Take Segment spacing below 0 and neighbors share one line."] = true
 L["Taken"] = true
 L["Taken: click for Not taken instead."] = true
 L["Takes effect after a reload."] = true

@@ -4007,6 +4007,15 @@ Schema.MaxStacksFn = function(rec)
     return (B and B.MaxStacksFor and B.MaxStacksFor(rec)) or 5
 end
 
+-- How far down two charges go: touching, or with a border each, sharing it as
+-- one line. A power-stack bar's dividers keep a pixel.
+Schema.SpacingMinFn = function(rec)
+    local S = NS.Store
+    if S.KindOf(rec) == "stack" then return 1 end
+    if S.Resolve(rec, "segments", "chargeBorderOn") ~= true then return 0 end
+    return -math.max(1, math.floor((tonumber(S.Resolve(rec, "segments", "chargeBorderThickness")) or 1) + 0.5))
+end
+
 -- An aura bar's max-stacks fill needs the applications window 12.1.0 lacks;
 -- a resource bar draws its own and keeps it.
 Schema.NewEngineFill = function(rec)
@@ -4523,7 +4532,8 @@ Schema.bar = {
             label = "Divider color", dep = { field = "segmentsShow" } },
         -- Physical pixels: the gap between charge slots, or a power-stack bar's
         -- divider width (dk: 2 there, the width its dividers draw by default).
-        segmentSpacing = { d = 1, dk = { stack = 2 }, t = "int", min = 1, max = 10, label = "Segment spacing", dep = { field = "segmentsShow" } },
+        -- Under 0 two charges share their border.
+        segmentSpacing = { d = 1, dk = { stack = 2 }, t = "int", min = -10, max = 10, minFn = Schema.SpacingMinFn, label = "Segment spacing", dep = { field = "segmentsShow" } },
         -- Keyed off the ready state, which is not secret; never a count read.
         fullColorEnabled = { d = false, t = "bool", kinds = BK_CD, label = "Full charges color" },
         fullColor = { d = { 0.482, 0.847, 0.561, 1 }, t = "color", alpha = true, kinds = BK_CD, label = "Full charges color value", dep = { field = "fullColorEnabled" } },
@@ -4536,7 +4546,8 @@ Schema.bar = {
         chargeColors = { hidden = true, noDefault = true, inherit = false, d = "", t = "text", maxLen = 160, kinds = BK_CD,
             label = "Color of each charge" },
         -- drawn inside each charge, over its fill
-        chargeBorderOn = { d = false, t = "bool", kinds = BK_CD, label = "Border around each charge" },
+        chargeBorderOn = { d = false, t = "bool", kinds = BK_CD, label = "Border around each charge",
+            desc = "Take Segment spacing below 0 and neighbors share one line." },
         chargeBorderColor = { d = { 0, 0, 0, 1 }, t = "color", alpha = true, kinds = BK_CD, label = "Charge border color",
             dep = { field = "chargeBorderOn" } },
         chargeBorderThickness = { d = 1, t = "int", min = 1, max = 10, kinds = BK_CD, label = "Charge border thickness",

@@ -44,6 +44,7 @@ function RP.Rec()
     local r = ui and ui.selRemId and NS.Store.Get(ui.selRemId)
     if r and r.type == "reminder" then return r end
 end
+Options.OpenReminder = RP.Rec
 
 function RP.GroupOf(r)
     local g = r and NS.Store.Get(r.groupId)
@@ -647,14 +648,9 @@ function RP.Build(kit)
     local icon = kit.IconButton(head, 26)
     icon:SetPoint("LEFT", head, "TOPLEFT", 8, -17)
     icon:EnableMouse(false)
-    local del = AT.MakeDangerButton(head, "Delete Reminder", 56)
-    del:SetPoint("RIGHT", -8, 0)
-    del:SetScript("OnClick", function()
-        AT.CloseDropdown()
-        Options.ConfirmDelete(Rec())
-    end)
+    -- its Delete sits in the pane's header
     local exp = AT.MakeSmallButton(head, "Export", 56)
-    exp:SetPoint("RIGHT", del, "LEFT", -5, 0)
+    exp:SetPoint("RIGHT", -8, 0)
     exp:SetScript("OnClick", function()
         AT.CloseDropdown()
         local r = Rec()

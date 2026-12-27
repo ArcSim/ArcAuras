@@ -27,6 +27,16 @@ CL.versions = {
             { header = "Improvements", items = {
                 { title = "Cast bars",
                     desc = "Move the can't-interrupt color above or below your triggers." },
+                { title = "Options",
+                    desc = "Tabs and buttons stay in view while you scroll." },
+                { title = "Options",
+                    desc = "Delete is always at the top." },
+                { title = "Options",
+                    desc = "Long lists have a scroll bar." },
+                { title = "Search",
+                    desc = "An x clears the text." },
+                { title = "Charge bars",
+                    desc = "Charges can touch or share one border line." },
             } },
             { header = "Bug Fixes", items = {
                 { title = "Charge bars",
@@ -2603,6 +2613,16 @@ CL.retailVersions = {
             { header = "Improvements", items = {
                 { title = "Cast bars",
                     desc = "Move the can't-interrupt color above or below your triggers." },
+                { title = "Options",
+                    desc = "Tabs and buttons stay in view while you scroll." },
+                { title = "Options",
+                    desc = "Delete is always at the top." },
+                { title = "Options",
+                    desc = "Long lists have a scroll bar." },
+                { title = "Search",
+                    desc = "An x clears the text." },
+                { title = "Charge bars",
+                    desc = "Charges can touch or share one border line." },
             } },
             { header = "Bug Fixes", items = {
                 { title = "Charge bars",

@@ -558,6 +558,12 @@ function QE.LayList()
             QE.off = math.max(0, math.min(QE.offMax or 0, (QE.off or 0) - d * 3))
             QE.LayList()
         end)
+        QE.listBar = AT.ListBar(list, function()
+            return QE.off or 0, QE.offMax or 0, LIST_MAX, LIST_ROW
+        end, function(n)
+            QE.off = math.max(0, math.min(QE.offMax or 0, n))
+            QE.LayList()
+        end)
         -- another pullout opening closes this one
         list:SetScript("OnHide", function()
             if QE.dd ~= nil and LOS.open then
@@ -596,6 +602,7 @@ function QE.LayList()
         if rec.type == "group" then r.group:SetColor(kc) r.group:SetAlpha(a)
         elseif rec.type == "bar" then r.bar:SetColor(kc) r.bar:SetAlpha(a)
         else r.pic:Show2(QE.Art(rec), (rec.name or ""):sub(1, 1), a) end
+        r.fs:SetPoint("RIGHT", (QE.offMax > 0) and -(AT.ScrollW + 6) or -4, 0)
         r.fs:SetText(rec.name or "")
         local ink = off and COL.faint or COL.word
         r.fs:SetTextColor(ink[1], ink[2], ink[3])
@@ -603,6 +610,7 @@ function QE.LayList()
         r:Show()
     end
     for i = vis + 1, #QE.listRows do QE.listRows[i]:Hide() end
+    QE.listBar.Paint()
     AT.SnapWindow(list)
     list:Show()
     if AT.openDropdown ~= list then

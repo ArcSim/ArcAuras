@@ -204,9 +204,9 @@ MOD.OPEN_TEX = MOD.ICON_DIR .. "open"
 -- own options (a global function, or its slash command and words).
 MOD.ALONE = {
     kickAssist = { title = "Kick Assist", folders = { "KickAssist", "SetMyKick" }, project = 1582317,
-        slash = "KICKASSIST", msg = "options" },
+        slash = "KICKASSIST", msg = "options", tabs = true },
     pings = { title = "Arc Pings", folders = { "ArcPings", "ArcPingFeed" }, project = 1648853,
-        fn = "ArcPings_ToggleOptions" },
+        fn = "ArcPings_ToggleOptions", tabs = true },
     lfgFilter = { title = "Arc LFG Filter", folders = { "ArcLFGFilter" }, project = 1706273,
         slash = "ARCLFG", msg = "" },
     itemFinds = { title = "Forever Item Finder", folders = { "ForeverItemFinder" }, project = 1773037,
@@ -1025,7 +1025,8 @@ end
 -- theme's collapsible sections fold; the download promo also has an x.
 function MOD.AloneCard(pg, m)
     local a = MOD.ALONE[m.key]
-    AT.Section(pg, nil)
+    -- over a page's tabs it stays in view with them
+    AT.Section(pg, nil, { hold = a.tabs })
     local row = AT.AddRow(pg, MOD.CARD_H + 8, function() return not MOD.AloneHidden(m) end)
     local c = CreateFrame("Frame", nil, row, "BackdropTemplate")
     -- top edge only: the fold sets its height (a row's height comes from its sync)

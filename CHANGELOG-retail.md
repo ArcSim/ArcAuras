@@ -13,6 +13,11 @@ Charge bar options, copying and fixes.
 ### Improvements
 
 - **Cast bars** - Move the can't-interrupt color above or below your triggers.
+- **Options** - Tabs and buttons stay in view while you scroll.
+- **Options** - Delete is always at the top.
+- **Options** - Long lists have a scroll bar.
+- **Search** - An x clears the text.
+- **Charge bars** - Charges can touch or share one border line.
 
 ### Bug Fixes
 

@@ -211,7 +211,7 @@ local function OpenPicker(rows, onCreate)
     local pg = AT.NewPage(win)
     AT.MakeScrollable(pg)
     pg:SetPoint("TOPLEFT", 10, -40)
-    pg:SetPoint("BOTTOMRIGHT", -10, 40)
+    pg:SetPoint("BOTTOMRIGHT", -10, 46)
     pg:Show()
 
     AT.RowDesc(pg, "Untick spells without a cooldown - there is no reliable way to check that here.", 28)
@@ -229,7 +229,11 @@ local function OpenPicker(rows, onCreate)
     end
     BuildGrid(pg, rows, SyncCount)
 
-    local btnRow = AT.AddRow(pg, 30)
+    -- under the list, in view however long it is
+    local btnRow = CreateFrame("Frame", nil, win)
+    btnRow:SetPoint("BOTTOMLEFT", 10, 9)
+    btnRow:SetPoint("BOTTOMRIGHT", -10, 9)
+    btnRow:SetHeight(30)
     local allBtn = AT.MakeQuietButton(btnRow, "Select All", 84)
     allBtn:SetPoint("LEFT", 10, 0)
     allBtn:SetScript("OnClick", function()

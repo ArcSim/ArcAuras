@@ -857,6 +857,7 @@ function CY.Build()
         self:ClearFocus()
     end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    AT.ClearX(search)
     CY.search, CY.hint = search, hint
     -- the quick picks and Show all
     local y3 = y2 + CY.LINE_H + CY.LINE_GAP

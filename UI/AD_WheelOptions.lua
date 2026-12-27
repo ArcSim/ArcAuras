@@ -594,6 +594,7 @@ function WO.EditorRow(pg, Rec, vis)
         empty:SetText(Tr((#all == 0) and "No spells listed yet." or "No spell of yours matches."))
     end
     search:SetScript("OnTextChanged", function() FillGrid() end)
+    AT.ClearX(search)
 
     row._sync = function()
         local r = Rec()

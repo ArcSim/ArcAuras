@@ -3026,6 +3026,7 @@ local function TPBuild()
         self:SetText("")
         self:ClearFocus()
     end)
+    AT.ClearX(tpSearch)
 
     tpCount = body:CreateFontString(nil, "OVERLAY")
     tpCount:SetFont(AT.FONT, 11, "")
@@ -6503,9 +6504,9 @@ end
 -- and opens a copy.
 
 -- host: the band frame. nameFS: the "Editing: name" text the rename box covers.
--- getRec(): the record. opts.rightOf: a control to sit left of; opts.hide:
--- regions hidden while renaming; opts.noMove: no Move or copy to. The Move helpers
--- are inner locals because of the 200-local limit.
+-- getRec(): the record. opts.hide: regions hidden while renaming; opts.noMove:
+-- no Move or copy to. The Move helpers are inner locals because of the
+-- 200-local limit.
 local function BandActions(host, nameFS, getRec, opts)
     opts = opts or {}
     -- Make a copy is ticked in the open list: a pick copies instead of moving
@@ -6591,7 +6592,7 @@ local function BandActions(host, nameFS, getRec, opts)
             MoveTo(rec, value)
         end
     end
-    local edge, placed = opts.rightOf, {}
+    local edge, placed = nil, {}
     local function Place(b)
         if edge then
             b:SetPoint("RIGHT", edge, "LEFT", -5, 0)
@@ -6684,7 +6685,6 @@ Options.BuildYield()
     -- Options.FitBand lays these out for the band's width; btns in reading order.
     local btns = {}
     for i = #placed, 1, -1 do btns[#btns + 1] = placed[i] end
-    btns[#btns + 1] = opts.rightOf
     nameFS:SetWordWrap(false)
     local row = opts.row or host
     host._adBand = { row = row, host = host, name = nameFS, box = box, btns = btns,
@@ -7231,6 +7231,19 @@ Options.DELETE_WORDS = { layout = "Delete Layout", group = "Delete Group", icon 
     wheel = "Delete Wheel", sound = "Delete Sound" }
 function Options.DeleteLabel(rec)
     return Options.DELETE_WORDS[Options.WordType(rec) or ""] or "Delete"
+end
+
+-- What a group pane's Delete is for: the icon or reminder open in it, else
+-- the group.
+function Options.GroupPaneRec()
+    local group = SelGroup()
+    if ui.grpMode == "ico" and iconEditorPage and iconEditorPage:IsShown() then
+        local rec = SelIcon()
+        if rec and group and rec.groupId == group.id then return rec end
+    elseif ui.grpMode == "rem" and Options.OpenReminder then
+        return Options.OpenReminder() or group
+    end
+    return group
 end
 
 function Options.ConfirmDelete(rec)
@@ -7902,7 +7915,8 @@ function Options.BuildLayoutLooks()
             return ui.layoutTab == lt.tab and Options.LooksFor() == family and SelLayout() ~= nil
         end
         Options.BuildYield()
-        AT.Section(pg, nil, { visibleFn = tabVis })
+        -- what is being looked at stays in view
+        AT.Section(pg, nil, { visibleFn = tabVis, hold = true })
         AT.RowDesc(pg, lt.uses, 20, tabVis)
         -- each family's block opens with the same chips, so nothing moves on a pick
         if Options.ChipPickRow then
@@ -9156,11 +9170,9 @@ local function BuildIconEditor(parent)
     head._badge = head:CreateFontString(nil, "OVERLAY")
     head._badge:SetFont(AT.FONT, 9, "")
     head._badge:SetTextColor(SHR[1], SHR[2], SHR[3])
-    head._del = AT.MakeDangerButton(head, "Delete Icon", 56)
-    head._del:SetPoint("RIGHT", -8, 0)
-    head._del:SetScript("OnClick", function() Options.ConfirmDelete(SelIcon()) end)
-    BandActions(head, head._name, SelIcon, { rightOf = head._del,
-        hide = { head._pill, head._off, head._badge }, lead = 42, top = 34 })
+    -- its Delete sits in the pane's header, where every other kind's does
+    BandActions(head, head._name, SelIcon,
+        { hide = { head._pill, head._off, head._badge }, lead = 42, top = 34 })
     head._sync = function()
         local rec = SelIcon()
         if not rec then return end
@@ -11349,7 +11361,7 @@ function Options.GoTo(to)
     RefreshAll()
 end
 
-local function RefreshGroupPane()
+function Options.FillGroupPane()
     local group = SelGroup()
     if not group then return end
     local layout = Store.Get(group.layoutId)
@@ -11443,6 +11455,13 @@ local function RefreshGroupPane()
     end
 end
 
+local function RefreshGroupPane()
+    Options.FillGroupPane()
+    if not SelGroup() then return end
+    groupHeader._btns[1]:SetLabel(Options.DeleteLabel(Options.GroupPaneRec()), 56)
+    Options.FitHeader(groupHeader)
+end
+
 local function BuildGroupPane()
     groupPane = CreateFrame("Frame", nil, content)
     groupPane:SetAllPoints()
@@ -11457,7 +11476,10 @@ local function BuildGroupPane()
     end)
     local del = AT.MakeDangerButton(groupPane, "Delete Group", 56)
     del:SetPoint("RIGHT", addIcon, "LEFT", -5, 0)
-    del:SetScript("OnClick", function() Options.ConfirmDelete(SelGroup()) end)
+    del:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        Options.ConfirmDelete(Options.GroupPaneRec())
+    end)
     -- cooldown groups only (Store.GroupTakes): RefreshGroupPane shows/hides it
     local fillBtn = AT.MakeSmallButton(groupPane, "+ From Action Bars", 150)
     fillBtn:SetPoint("RIGHT", del, "LEFT", -5, 0)
@@ -12027,6 +12049,7 @@ local function RefreshFreePane()
     freeHeader.chip1:Hide()
     freeHeader.chip2:Set(Options.IconPillText(sel and sel.kind, sel))
     freeHeader.sub:SetText(AT.Tr("in %s - keeps its own position and conditions"):format(layout.name))
+    freeHeader._btns[1]:SetShown(sel ~= nil)
     Options.FitHeader(freeHeader)
     freeStrip:Hide()
     for i, rec in ipairs(freeIcons) do
@@ -12064,7 +12087,13 @@ local function BuildFreePane()
     freeHeader = MakeHeader(freePane)
     local addIcon = AT.MakeGoButton(freePane, "+ Add Icon", 82)
     addIcon:SetPoint("TOPRIGHT", -4, -2)
-    freeHeader._btns = { addIcon }
+    local del = AT.MakeDangerButton(freePane, "Delete Icon", 56)
+    del:SetPoint("RIGHT", addIcon, "LEFT", -5, 0)
+    del:SetScript("OnClick", function()
+        AT.CloseDropdown()
+        Options.ConfirmDelete(SelIcon())
+    end)
+    freeHeader._btns = { del, addIcon }
     addIcon:SetScript("OnClick", function()
         local layout = SelLayout()
         if layout then Options.OpenAdd(layout.id, nil, true) end
@@ -13327,6 +13356,8 @@ local function BuildBarPane()
     Options.SEARCH_SRC = Options.SEARCH_SRC or {}
     Options.SEARCH_SRC.bar = { page = pg, subs = AvailSecs }
     ui.barSec = ui.barSec or {}
+    -- the sub-tabs stay in view with the tabs
+    AT.Section(pg, nil, { hold = true })
     local secRow = AT.AddRow(pg, 30, function()
         return SelBar() ~= nil and ui.barTab ~= "Effects" and #AvailSecs(ui.barTab) >= 2
     end)
@@ -20752,10 +20783,12 @@ end
 -- scroll a page (the theme's in-place offset) so `row` sits near the top,
 -- only when it is not already fully in view
 function Options.Search.ScrollTo(pg, row)
-    if not pg._scroll then return end
+    if not pg._scroll or AT.Held(row) then return end
     local top, bottom = pg:GetTop(), pg:GetBottom()
     local rt, rb = row:GetTop(), row:GetBottom()
     if not (top and bottom and rt and rb) then return end
+    -- under what stays in view
+    top = top - (pg._hold or 0)
     if rt <= top and rb >= bottom then return end
     local off = (pg._scrollOff or 0) + (top - rt) - 48
     local over = pg._scroll.overflow()
@@ -21421,7 +21454,7 @@ local function Build()
 
     local search = CreateFrame("EditBox", nil, rail, "BackdropTemplate")
     search:SetPoint("TOPLEFT", 8, -8)
-    search:SetPoint("TOPRIGHT", -30, -8)   -- room for the collapse button
+    search:SetPoint("TOPRIGHT", -8, -8)
     search:SetHeight(20)
     AT.Skin(search, COL.box)
     search:SetFont(AT.FONT, 11, "")
@@ -21450,6 +21483,7 @@ local function Build()
     end)
     -- a click in the box starts the index in slices, so the first letter finds it built
     search:HookScript("OnEditFocusGained", function() Options.Search.Warm() end)
+    AT.ClearX(search)
     Options.Search.box = search
     AT.Tooltip(search, "Search", "Finds layouts, groups, icons and bars by name or ID, and options by name. Click a result to jump to it. Enter opens the top one.")
 
@@ -21551,7 +21585,7 @@ Options.BuildYield()
     railStrip:SetWidth(18)
     AT.Skin(railStrip, COL.well, COL.line)
     local stripChev = AT.MakeChevron(railStrip)
-    stripChev:SetPoint("TOP", 0, -8)
+    stripChev:SetPoint("TOP", 0, -20)
     stripChev:SetDown(false)
     railStrip:SetScript("OnEnter", function(s)
         s:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1)
@@ -21575,9 +21609,24 @@ Options.BuildYield()
         -- the splitter belongs to the open rail
         railGrip:SetShown(not on)
     end
-    local collapseBtn = AT.MakeSmallButton(rail, "<<", 22)
-    collapseBtn:SetHeight(20)
-    collapseBtn:SetPoint("TOPRIGHT", -6, -8)
+    -- The fold's arrow stands on the rail's edge, where the strip's arrow that
+    -- brings the rail back is, and clear of the search box's x.
+    local collapseBtn = CreateFrame("Button", nil, railGrip, "BackdropTemplate")
+    collapseBtn:SetSize(12, 36)
+    collapseBtn:SetPoint("TOP", 0, -8)
+    collapseBtn:SetFrameLevel(railGrip:GetFrameLevel() + 2)
+    collapseBtn:SetHitRectInsets(-4, -2, -4, -4)
+    AT.Skin(collapseBtn, COL.btn, COL.line2)
+    local foldChev = AT.MakeChevron(collapseBtn)
+    foldChev:SetPoint("CENTER", 0, 0)
+    foldChev:SetDir("left")
+    collapseBtn:SetScript("OnEnter", function(s)
+        s:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1)
+    end)
+    collapseBtn:SetScript("OnLeave", function(s)
+        s:SetBackdropBorderColor(COL.line2[1], COL.line2[2], COL.line2[3], 1)
+    end)
+    Options.railFold, Options.railStrip = collapseBtn, railStrip
     AT.Tooltip(collapseBtn, "Hide sidebar", "Folds the layouts list away - the editor gets the full window width.")
     collapseBtn:SetScript("OnClick", function()
         Store.SetSetting("railCollapsed", true)

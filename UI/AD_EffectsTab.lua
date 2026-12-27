@@ -2380,6 +2380,7 @@ function EF.Build(pg, ctx, vis, owner, under)
         AT.CloseDropdown()
         if EF.fxMenu then EF.fxMenu:Hide() end
         EF.SetPicking(r, not EF.Picking(r))
+        pg._scrollOff = 0
         Relay()
     end)
     EF.add = add
@@ -2420,6 +2421,7 @@ function EF.Build(pg, ctx, vis, owner, under)
             AT.CloseDropdown()
             if EF.fxMenu then EF.fxMenu:Hide() end
             EF.Pick(r, c.key)
+            pg._scrollOff = 0
             local st = c.st
             if not (st and Options.PlayPreview and Options.PlayPreview(r, st.key)) then Relay() end
         end)
@@ -3569,6 +3571,13 @@ function EF.Build(pg, ctx, vis, owner, under)
         end
         for i = #lays + 1, #rows do rows[i]:Hide() end
         content:SetSize(rowW, math.max(1, total))
+        -- the list stays in view while a long panel scrolls, as far as its
+        -- column goes
+        local clear = math.max(0, above - top - (pg._hold or 0) - 8)
+        local past = (pg._scrollOff or 0) - clear
+        local stay = math.floor(math.max(0, math.min(past, H - colMin)) + 0.5)
+        EF.stay = stay
+        ct = ct + stay
         host:ClearAllPoints()
         host:SetPoint("TOPLEFT", col, "TOPLEFT", px, -ct)
         -- over the list: which way wins
@@ -3578,11 +3587,11 @@ function EF.Build(pg, ctx, vis, owner, under)
             local chev = AT.MakeChevron(col)
             chev:SetDir("up")
             chev:SetColor(COL.faint)
-            chev:SetPoint("LEFT", col, "TOPLEFT", 8, -ORDER_CAP_H / 2)
             cap:SetPoint("LEFT", chev, "RIGHT", 2, 0)
             EF.orderCap, EF.orderChev = cap, chev
         end
         if EF.orderCap then
+            EF.orderChev:SetPoint("LEFT", col, "TOPLEFT", 8, -ORDER_CAP_H / 2 - stay)
             EF.orderCap:SetShown(order)
             EF.orderChev:SetShown(order)
         end

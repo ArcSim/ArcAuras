@@ -8,7 +8,7 @@ local AT = {}
 -- Other addons carry copies of this file, generated from it by the
 -- arc-theme-sync tool, which compares this number to find stale copies.
 -- Bump it on every change and never edit a copy.
-AT.VERSION = 48
+AT.VERSION = 49
 
 -- The addon this copy loads in: a palette's font file sits in its folder.
 local THEME_ADDON = ...
@@ -65,6 +65,7 @@ AT.LAY = {
                          -- block doesn't read as separate from the one above
     fieldW = 180,
     colKeep = 110,       -- a label column keeps this much before a control gives up width
+    holdRoom = 160,      -- a page's top rows stay put while this much is left to scroll
     sliderW = 110,       -- the slider; with the [-][value][+] stepper
                          -- the cluster is ~190px, like ArcSkin's range rows
     -- AT.Card: a card is cardMin to cardMax wide (a wide pane leaves the rest
@@ -982,6 +983,9 @@ local function ItemText(it)
     return Tr(it.text)
 end
 
+-- rows a list draws at once; a longer one scrolls, with a bar (AT.ListBar)
+AT.LIST_ROWS = 18
+
 function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
     local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
     b:SetSize(w or LAY.fieldW, 20); Skin(b, COL.well)
@@ -1044,7 +1048,7 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         AT.CloseDropdown()
         local items = itemsFn() or {}
         SizeToItems(items)
-        local vis = math.min(#items, 12)
+        local vis = math.min(#items, AT.LIST_ROWS)
         local list = CreateFrame("Frame", nil, owner, "BackdropTemplate")
         list:SetFrameLevel(owner:GetFrameLevel() + 30)
         list:SetWidth(math.max(b:GetWidth() or 0, b._fullW or 0)); list:SetHeight(vis * 20 + 2)
@@ -1054,10 +1058,12 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
         list:SetClampedToScreen(true)
         list:EnableMouse(true); list:EnableMouseWheel(true)
         local off, maxOff = 0, math.max(0, #items - vis)
+        -- the pick in the middle, so the rows above it show too
         for i, it in ipairs(items) do
-            if it.value == get() then off = math.min(maxOff, math.max(0, i - 1)) end
+            if it.value == get() then off = math.min(maxOff, math.max(0, i - math.ceil(vis / 2))) end
         end
-        local rows = {}
+        local rows, bar = {}, nil
+        local textR = (maxOff > 0) and -(AT.ScrollW + 6) or -6
         for i = 1, vis do
             local ib = CreateFrame("Button", nil, list)
             ib:SetHeight(20)
@@ -1067,7 +1073,7 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
             ib:GetHighlightTexture():SetVertexColor(COL.arcDeep[1], COL.arcDeep[2], COL.arcDeep[3], 0.5)
             ib.t = ib:CreateFontString(nil, "OVERLAY")
             ib.t:SetFont(AT.FONT, 11, "")
-            ib.t:SetPoint("LEFT", 8, 0); ib.t:SetPoint("RIGHT", -6, 0); ib.t:SetJustifyH("LEFT")
+            ib.t:SetPoint("LEFT", 8, 0); ib.t:SetPoint("RIGHT", textR, 0); ib.t:SetJustifyH("LEFT")
             ib.t:SetWordWrap(false)
             -- a tick box for items that carry check (a list of several picks)
             ib.box = CreateFrame("Frame", nil, ib, "BackdropTemplate")
@@ -1103,12 +1109,17 @@ function AT.MakeDropdown(owner, parent, w, itemsFn, get, set, onSelect)
                     ib:Show()
                 else ib:Hide() end
             end
+            if bar then bar.Paint() end
         end
-        list:SetScript("OnMouseWheel", function(_, d)
-            off = math.min(maxOff, math.max(0, off - d * 3)); draw()
-        end)
+        local function go(n)
+            off = math.min(maxOff, math.max(0, n)); draw()
+        end
+        list:SetScript("OnMouseWheel", function(_, d) go(off - d * 3) end)
+        if maxOff > 0 then
+            bar = AT.ListBar(list, function() return off, maxOff, vis, 20 end, go)
+        end
         draw()
-        list._rows = rows
+        list._rows, list._bar = rows, bar
         AT.openDropdown = list
     end)
     return b
@@ -1197,6 +1208,75 @@ end
 -- on overflow. Returns host, content: set the content's height after laying
 -- out its children, then call host:UpdateScroll(). Pass an existing region (a
 -- multiline EditBox) as child to scroll it instead of a new frame.
+-- The bar of a list that draws only some of its rows: it shows there is more,
+-- and drags. state() returns the rows above, the rows that do not fit, the rows
+-- drawn and a row's height; go(n) puts n rows above. The list calls Paint.
+function AT.ListBar(list, state, go)
+    local track = CreateFrame("Frame", nil, list, "BackdropTemplate")
+    track:SetWidth(AT.ScrollW)
+    track:SetPoint("TOPRIGHT", list, "TOPRIGHT", -2, -2)
+    track:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", -2, 2)
+    Skin(track, COL.well, COL.well)
+    local thumb = track:CreateTexture(nil, "OVERLAY")
+    thumb:SetTexture(WHITE)
+    thumb:SetVertexColor(COL.fill[1], COL.fill[2], COL.fill[3], 0.8)
+    -- what the last paint drew, for the drag
+    local sb = { over = 0, travel = 0, th = 0, off = 0, rowH = 1 }
+    local hit = WireScrollDrag(track, thumb, 5, 2,
+        function() return sb.over, sb.travel, sb.th, sb.off * sb.rowH end,
+        function(v) go(math.floor(v / sb.rowH + 0.5)) end,
+        function(d) go(sb.off - d * 3) end)
+    track.thumb, track.hit = thumb, hit
+    function track.Paint()
+        local off, more, vis, rowH = state()
+        if more <= 0 then
+            sb.over = 0
+            track:Hide()
+            return
+        end
+        -- over the rows, which are the list's own children
+        track:SetFrameLevel(list:GetFrameLevel() + 3)
+        hit:SetFrameLevel(track:GetFrameLevel() + 1)
+        local h = (list:GetHeight() or 0) - 4
+        local th = math.max(20, h * vis / (vis + more))
+        sb.over, sb.travel, sb.th, sb.off, sb.rowH = more * rowH, h - th, th, off, rowH
+        local y = -(h - th) * off / more
+        thumb:SetHeight(th)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOPLEFT", 0, y)
+        thumb:SetPoint("TOPRIGHT", 0, y)
+        track:Show()
+    end
+    return track
+end
+
+-- The x at a search box's right end, there while the box holds words: a click
+-- empties it and leaves the cursor in it. Call it after the box's SetScripts,
+-- which would drop its hook; left is the box's own text inset (6).
+function AT.ClearX(eb, left)
+    local x = CreateFrame("Button", nil, eb)
+    x:SetSize(20, 20)
+    x:SetPoint("RIGHT", 0, 0)
+    local fs = x:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(AT.FONT, 12, "")
+    fs:SetPoint("CENTER", 0, 0)
+    fs:SetText("x")
+    local function Ink(c) fs:SetTextColor(c[1], c[2], c[3]) end
+    Ink(COL.dim)
+    x:SetScript("OnEnter", function() Ink(COL.arc) end)
+    x:SetScript("OnLeave", function() Ink(COL.dim) end)
+    x:SetScript("OnClick", function()
+        eb:SetText("")
+        eb:SetFocus()
+    end)
+    eb:SetTextInsets(left or 6, 20, 0, 0)
+    local function Sync() x:SetShown((eb:GetText() or "") ~= "") end
+    eb:HookScript("OnTextChanged", Sync)
+    Sync()
+    eb._clearX = x
+    return x
+end
+
 function AT.MakeScroll(parent, child)
     local host = CreateFrame("ScrollFrame", nil, parent)
     local content = child or CreateFrame("Frame", nil, host)
@@ -1506,14 +1586,15 @@ end
 
 function AT.AddRow(pg, h, visibleFn)
     local sec = pg._curSection
-    local row = CreateFrame("Frame", nil, (sec and sec.box) or pg)
+    local flows = sec == nil and pg._rowsFlow == true
+    local row = CreateFrame("Frame", nil, (sec and sec.box) or (flows and AT.PageBody(pg)) or pg)
     h = h or LAY.rowH
     row:SetHeight(h); row._h = h; row._visibleFn = visibleFn
     -- The row's page, so a control that had to guess its size on the first
     -- pass (a tab strip) can ask for the next-frame re-pass.
     row._pg = pg
     row._ctrlX = (sec and sec.ctrlX) or LAY.ctrl
-    row._sec = sec
+    row._sec, row._flows = sec, flows
     if sec then sec.rows[#sec.rows + 1] = row else pg._rows[#pg._rows + 1] = row end
     return row
 end
@@ -1598,6 +1679,11 @@ end
 function AT.TabRow(parent)
     local strip = CreateFrame("Frame", nil, parent)
     strip._tabs = {}
+    -- tabs that stay in view can be clicked far down a page: the next one
+    -- opens at its top
+    local function ToTop()
+        if AT.Held(parent) then parent._pg._scrollOff = 0 end
+    end
     strip._lineF = CreateFrame("Frame", nil, strip)
     strip._lineF:SetPoint("TOPLEFT", 0, -23)
     strip._lineF:SetPoint("TOPRIGHT", 0, -23)
@@ -1782,6 +1868,7 @@ function AT.TabRow(parent)
                     end
                     tb:SetScript("OnClick", function()
                         AT.CloseDropdown()
+                        ToTop()
                         if onClick then onClick(name) end
                     end)
                     tb:SetScript("OnEnter", function(s)
@@ -1849,15 +1936,18 @@ end
 -- it keeps a cyan underline. Its open/shut state is saved in `store` (any
 -- table you own) under the title. The title shows through AT.L; sec.key keeps
 -- the words as passed, the key the store uses.
+-- `hold` keeps the section in view on a scrolling page, with the page's top
+-- rows; held sections come before the others.
 function AT.Section(pg, text, opts)
     opts = opts or {}
     local titled = (text ~= nil and text ~= "")
+    local home = opts.hold and pg or AT.PageBody(pg)
     -- A plain section is an invisible layout container on the page's one
     -- panel, set apart by its header and spacing rather than a box.
-    local box = CreateFrame("Frame", nil, pg, "BackdropTemplate")
+    local box = CreateFrame("Frame", nil, home, "BackdropTemplate")
     box:SetClipsChildren(true)
     local sec = {
-        box = box, rows = {}, visibleFn = opts.visibleFn, side = opts.side,
+        box = box, rows = {}, visibleFn = opts.visibleFn, side = opts.side, hold = opts.hold,
         under = (opts.side == "L" and opts.under == true) or nil,
         ctrlX = opts.ctrlX or LAY.ctrl, collapsed = false, f = 1, store = opts.store,
         key = text,
@@ -1865,7 +1955,7 @@ function AT.Section(pg, text, opts)
     if titled and opts.collapsible then
         -- A collapsible section is a real box: something you open and shut
         -- has to show what it contains.
-        local bar = CreateFrame("Button", nil, pg, "BackdropTemplate")
+        local bar = CreateFrame("Button", nil, home, "BackdropTemplate")
         bar:SetHeight(LAY.hdr); Skin(bar, COL.head, COL.line)
         local arrow = AT.MakeChevron(bar)
         arrow:SetPoint("LEFT", 7, 0)
@@ -1929,7 +2019,7 @@ function AT.Section(pg, text, opts)
         -- Every titled section a box: a header band over a bordered body,
         -- the collapsible section's look without its fold. Same geometry as
         -- the plain title and hairline, so nothing on the page moves.
-        local band = CreateFrame("Frame", nil, pg, "BackdropTemplate")
+        local band = CreateFrame("Frame", nil, home, "BackdropTemplate")
         band:SetHeight(LAY.hdr); Skin(band, COL.head, COL.line)
         local title = band:CreateFontString(nil, "OVERLAY")
         title:SetFont(AT.FONT, 11, "")
@@ -1939,14 +2029,14 @@ function AT.Section(pg, text, opts)
         sec.band, sec.title = band, title
         sec.boxed = true
     elseif titled then
-        local t = pg:CreateFontString(nil, "OVERLAY")
+        local t = home:CreateFontString(nil, "OVERLAY")
         t:SetFont(AT.FONT, 10, "")
         t:SetTextColor(COL.title[1], COL.title[2], COL.title[3])
         t:SetText(Upper(Tr(text)))
         sec.title = t
         -- A 10px title alone doesn't read as a boundary, so a hairline under
         -- it spans the section and gives the block a visible top edge.
-        local hr = pg:CreateTexture(nil, "ARTWORK")
+        local hr = home:CreateTexture(nil, "ARTWORK")
         hr:SetTexture(WHITE)
         hr:SetVertexColor(COL.hair[1], COL.hair[2], COL.hair[3], 1)
         sec.hr = hr
@@ -1959,15 +2049,45 @@ function AT.Section(pg, text, opts)
     return box
 end
 
--- Page scrolling in place: LayoutPage flows everything from pg._startY, so a
--- scroll offsets _startY and clips the page. Pages get re-parented at runtime
--- (the icon editor moves between panes), which a scroll child would have to
--- follow; an offset doesn't care.
+-- What a piece placed on a page by hand is made on: the part that scrolls, or
+-- the page itself. Both have the page's own rect.
+function AT.PageBody(pg)
+    return pg._flow or pg
+end
+
+-- On a page of bare rows: the rows so far stay in view, the ones added after
+-- this scroll.
+function AT.HoldRows(pg)
+    pg._rowsFlow = true
+end
+
+-- Whether a row keeps its place while its page scrolls.
+function AT.Held(row)
+    local pg, sec = row._pg, row._sec
+    if not (pg and pg._scroll) or pg._loose then return false end
+    if sec then return sec.hold == true end
+    return not row._flows
+end
+
+-- Page scrolling in place: LayoutPage flows the sections from the scroll
+-- offset and clips them. Pages get re-parented at runtime (the icon editor
+-- moves between panes), which a scroll child would have to follow; an offset
+-- doesn't care. The page's top rows (its Editing line, its tabs) and its held
+-- sections keep their place: the rest is clipped under them.
 function AT.MakeScrollable(pg)
     if not pg or pg._scroll then return pg end
     pg:SetClipsChildren(true)
     pg:EnableMouseWheel(true)
     pg._scrollOff = 0
+    -- the clip under the held rows, and in it a frame on the page's own rect
+    -- for the sections, so their offsets are the page's
+    local view = CreateFrame("Frame", nil, pg)
+    view:SetClipsChildren(true)
+    view:SetPoint("TOPLEFT", 0, 0)
+    view:SetPoint("BOTTOMRIGHT", 0, 0)
+    local flow = CreateFrame("Frame", nil, view)
+    flow:SetAllPoints(pg)
+    pg._view, pg._flow, pg._hold = view, flow, 0
     local track = CreateFrame("Frame", nil, pg, "BackdropTemplate")
     track:SetWidth(AT.ScrollW)
     track:SetPoint("TOPRIGHT", -1, -3)
@@ -1980,8 +2100,8 @@ function AT.MakeScrollable(pg)
     thumb:SetPoint("TOPRIGHT", 0, 0)
     track:Hide()
     local function overflow()
-        local viewH = pg:GetHeight() or 0
-        return math.max(0, (pg._contentH or 0) - viewH), viewH
+        local pageH = pg:GetHeight() or 0
+        return math.max(0, (pg._contentH or 0) - pageH), pageH - pg._hold
     end
     -- One way to move the page: the wheel and the bar's drag both land here.
     local function ScrollTo(cur)
@@ -2005,6 +2125,13 @@ function AT.MakeScrollable(pg)
     sc.hit = WireScrollDrag(track, thumb, 6, 1,
         function() return sc.over, sc.travel, sc.th, pg._scrollOff or 0 end,
         ScrollTo, Wheel)
+    -- how much of the page's top stays put: the clip and the bar start under it
+    sc.hold = function(h)
+        if pg._hold == h then return end
+        pg._hold = h
+        view:SetPoint("TOPLEFT", 0, -h)
+        track:SetPoint("TOPRIGHT", -1, -3 - h)
+    end
     sc.paint = function()
         local over, viewH = overflow()
         if over <= 1 or viewH <= 0 then
@@ -2014,10 +2141,10 @@ function AT.MakeScrollable(pg)
         end
         -- Set on every paint: a re-parented page takes a new base level,
         -- and a level fixed at build time would sink under the rows.
-        track:SetFrameLevel(pg:GetFrameLevel() + 30)
-        sc.hit:SetFrameLevel(pg:GetFrameLevel() + 31)
+        track:SetFrameLevel(flow:GetFrameLevel() + 30)
+        sc.hit:SetFrameLevel(flow:GetFrameLevel() + 31)
         track:Show()
-        local th = math.max(20, viewH * (viewH / (pg._contentH or viewH)))
+        local th = math.max(20, viewH * (viewH / ((pg._contentH or viewH) - pg._hold)))
         local travel = math.max(0, viewH - th - 6)
         local t = -travel * ((pg._scrollOff or 0) / over)
         sc.over, sc.travel, sc.th = over, travel, th
@@ -2279,36 +2406,129 @@ end
 -- A lead column: a frame pinned at the left under the page's top rows (a
 -- header, its tabs) while visibleFn holds, every section and card then
 -- starting w + gap to its right; the two halves of a side-by-side pair split
--- what is left. layout() lays the frame's own contents and returns its
--- height. Whole units keep it on the pixel grid.
+-- what is left. It scrolls only as far as its own end needs. layout() lays the
+-- frame's own contents and returns its height. Whole units keep it on the
+-- pixel grid.
 function AT.SetLead(pg, frame, w, gap, visibleFn, layout)
     pg._lead = { frame = frame, w = math.floor(w + 0.5), gap = math.floor((gap or 12) + 0.5),
         visibleFn = visibleFn, layout = layout }
 end
 
+local function HideSection(sec)
+    if sec.hit then sec.hit:Hide() end
+    if sec.band then sec.band:Hide() end
+    if sec.title then sec.title:Hide() end
+    if sec.hr then sec.hr:Hide() end
+    sec.box:Hide()
+end
+
+-- A section with every row hidden paints nothing: no title, no empty box, no
+-- gap.
+local function SectionShows(sec)
+    if sec.visibleFn and not sec.visibleFn() then return false end
+    for _, r in ipairs(sec.rows) do
+        if (not r._visibleFn) or r._visibleFn() then return true end
+    end
+    return false
+end
+
+-- One section, its title and its rows from topY down, in its column. Returns
+-- the y under it.
+local function LaySection(pg, sec, topY, L0, extra)
+    local side = sec.side
+    local hdrH = 0
+    local function span(f, top)
+        f:ClearAllPoints()
+        if side == "L" then
+            f:SetPoint("TOPLEFT", 6 + L0, top); f:SetPoint("TOPRIGHT", pg, "TOP", -6 + L0 / 2, top)
+        elseif side == "R" then
+            f:SetPoint("TOPLEFT", pg, "TOP", 6 + L0 / 2, top); f:SetPoint("TOPRIGHT", -6 - extra, top)
+        else
+            f:SetPoint("TOPLEFT", 6 + L0, top); f:SetPoint("TOPRIGHT", -6 - extra, top)
+        end
+    end
+    if sec.hit then
+        span(sec.hit, topY); sec.hit:Show(); hdrH = LAY.hdr
+        -- A hidden section hides its title too; show it again with the bar.
+        if sec.title then sec.title:Show() end
+        sec.arrow:SetDown(not sec.collapsed)
+        sec.rule:SetShown(sec.collapsed)
+    elseif sec.band then
+        span(sec.band, topY); sec.band:Show(); hdrH = LAY.hdr
+        sec.title:Show()
+    elseif sec.title then
+        sec.title:ClearAllPoints()
+        if side == "R" then sec.title:SetPoint("TOPLEFT", pg, "TOP", 12 + L0 / 2, topY - 2)
+        else sec.title:SetPoint("TOPLEFT", 12 + L0, topY - 2) end
+        sec.title:Show(); hdrH = LAY.hdr
+        if sec.hr then
+            span(sec.hr, topY - hdrH + 5)   -- same edges as the box
+            sec.hr:SetHeight(AT.Hairline(pg))
+            sec.hr:Show()
+        end
+    end
+    local boxTop = topY - hdrH
+    span(sec.box, boxTop)
+    local fullH = LayRows(pg, sec, side)
+    local f = sec.f or 1
+    local shownH = (f >= 1) and fullH or math.max(2, math.floor(fullH * f + 0.5))
+    sec.box:SetShown(not (sec.collapsed and f <= 0))
+    sec.box:SetHeight(shownH)
+    return boxTop - (sec.box:IsShown() and shownH or 0) - LAY.gap
+end
+
 function AT.LayoutPage(pg)
     if not (pg and pg._sections) then return end
     local lead = pg._lead
+    local off = 0
     if pg._scroll then
         -- Clamped against the last measured content; it is one pass stale only
         -- when content shrinks under the scroll, and the next pass fixes it.
         local over = pg._scroll.overflow()
-        local off = pg._scrollOff or 0
+        off = pg._scrollOff or 0
         if off > over then off = over elseif off < 0 then off = 0 end
         pg._scrollOff = off
-        pg._startY = -4 + off
     end
-    local y = pg._startY or -4
+    local secs = pg._sections
+    -- the top rows and the held sections stay put while the rest scrolls; on a
+    -- page too low to leave the rest its room they scroll along
+    local loose = pg._loose == true
+    local y = -4 + (loose and off or 0)
     -- a wider scroll bar keeps the page's right edge clear of it
     local extra = pg._scroll and AT.ScrollExtra() or 0
-    for _, row in ipairs(pg._rows) do
-        if row._sync then row._sync() end
-        if (not row._visibleFn) or row._visibleFn() then
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 2, y); row:SetPoint("TOPRIGHT", -2 - extra, y)
-            row:Show(); y = y - row._h
-        else row:Hide() end
+    local function BareRows(flows)
+        for _, row in ipairs(pg._rows) do
+            if row._flows == flows then
+                if row._sync then row._sync() end
+                if (not row._visibleFn) or row._visibleFn() then
+                    row:ClearAllPoints()
+                    row:SetPoint("TOPLEFT", 2, y); row:SetPoint("TOPRIGHT", -2 - extra, y)
+                    row:Show(); y = y - row._h
+                else row:Hide() end
+            end
+        end
     end
+    BareRows(false)
+    for _, sec in ipairs(secs) do
+        if sec.hold then
+            if SectionShows(sec) then y = LaySection(pg, sec, y, 0, extra) else HideSection(sec) end
+        end
+    end
+    if pg._scroll then
+        local held = -y + (loose and off or 0)
+        local pageH = pg:GetHeight() or 0
+        local want = (#secs == 0 and not pg._rowsFlow) or (pageH > 0 and pageH - held < LAY.holdRoom)
+        if want ~= loose and not pg._reholding then
+            pg._loose, pg._reholding = want, true
+            AT.LayoutPage(pg)
+            pg._reholding = nil
+            return
+        end
+        -- nothing up there: the page scrolls from its top edge
+        pg._scroll.hold((loose or held <= 4) and 0 or held)
+        if not loose then y = y + off end
+    end
+    if pg._rowsFlow then BareRows(true) end
     -- the lead after the top rows' syncs: a tab row's sync can move the tab
     -- the lead belongs to
     local leadOn = lead ~= nil and ((not lead.visibleFn) or lead.visibleFn() == true)
@@ -2316,13 +2536,14 @@ function AT.LayoutPage(pg)
     pg._leadX = L0
     local leadTop = y
     local pairTopY, pairBottomY
-    local secs = pg._sections
     local i = 1
     while i <= #secs do
         local sec = secs[i]
         i = i + 1
         local side = sec.side
-        if sec.card then
+        if sec.hold then
+            -- laid with the top rows
+        elseif sec.card then
             -- this card and the ones right after it, in lines
             local run = { sec }
             while i <= #secs and secs[i].card do
@@ -2331,71 +2552,14 @@ function AT.LayoutPage(pg)
             end
             y = AT.LayoutCards(pg, run, y)
             pairTopY, pairBottomY = nil, nil
-        elseif sec.visibleFn and not sec.visibleFn() then
-            if sec.hit then sec.hit:Hide() end
-            if sec.band then sec.band:Hide() end
-            if sec.title then sec.title:Hide() end
-            if sec.hr then sec.hr:Hide() end
-            sec.box:Hide()
+        elseif not SectionShows(sec) then
+            HideSection(sec)
             -- a hidden right section leaves the column to the next one; a
             -- hidden left one stacked under another keeps its row
             if side == "L" and not sec.under then pairTopY, pairBottomY = y, y end
         else
-            -- A section with every row hidden paints nothing: no title, no
-            -- empty box, no gap.
-            local anyVis = false
-            for _, r in ipairs(sec.rows) do
-                if (not r._visibleFn) or r._visibleFn() then anyVis = true break end
-            end
-            if not anyVis then
-                if sec.hit then sec.hit:Hide() end
-                if sec.band then sec.band:Hide() end
-                if sec.title then sec.title:Hide() end
-                if sec.hr then sec.hr:Hide() end
-                sec.box:Hide()
-                if side == "L" and not sec.under then pairTopY, pairBottomY = y, y end
-            else
             local topY = (side == "R" and pairTopY) or y
-            local hdrH = 0
-            local function span(f, top)
-                f:ClearAllPoints()
-                if side == "L" then
-                    f:SetPoint("TOPLEFT", 6 + L0, top); f:SetPoint("TOPRIGHT", pg, "TOP", -6 + L0 / 2, top)
-                elseif side == "R" then
-                    f:SetPoint("TOPLEFT", pg, "TOP", 6 + L0 / 2, top); f:SetPoint("TOPRIGHT", -6 - extra, top)
-                else
-                    f:SetPoint("TOPLEFT", 6 + L0, top); f:SetPoint("TOPRIGHT", -6 - extra, top)
-                end
-            end
-            if sec.hit then
-                span(sec.hit, topY); sec.hit:Show(); hdrH = LAY.hdr
-                -- A hidden section hides its title too; show it again with
-                -- the bar.
-                if sec.title then sec.title:Show() end
-                sec.arrow:SetDown(not sec.collapsed)
-                sec.rule:SetShown(sec.collapsed)
-            elseif sec.band then
-                span(sec.band, topY); sec.band:Show(); hdrH = LAY.hdr
-                sec.title:Show()
-            elseif sec.title then
-                sec.title:ClearAllPoints()
-                if side == "R" then sec.title:SetPoint("TOPLEFT", pg, "TOP", 12 + L0 / 2, topY - 2)
-                else sec.title:SetPoint("TOPLEFT", 12 + L0, topY - 2) end
-                sec.title:Show(); hdrH = LAY.hdr
-                if sec.hr then
-                    span(sec.hr, topY - hdrH + 5)   -- same edges as the box
-                    sec.hr:SetHeight(AT.Hairline(pg))
-                    sec.hr:Show()
-                end
-            end
-            local boxTop = topY - hdrH
-            span(sec.box, boxTop)
-            local fullH = LayRows(pg, sec, side)
-            local f = sec.f or 1
-            local shownH = (f >= 1) and fullH or math.max(2, math.floor(fullH * f + 0.5))
-            sec.box:SetShown(not (sec.collapsed and f <= 0))
-            sec.box:SetHeight(shownH)
-            local bottom = boxTop - (sec.box:IsShown() and shownH or 0) - LAY.gap
+            local bottom = LaySection(pg, sec, topY, L0, extra)
             if side == "L" and sec.under and pairTopY then
                 -- under the left section above: the row keeps its top for the right column
                 pairBottomY, y = bottom, bottom
@@ -2409,22 +2573,26 @@ function AT.LayoutPage(pg)
                 y = bottom
                 pairTopY, pairBottomY = nil, nil
             end
-            end
         end
     end
     -- _contentH is the full laid-out height, so add the scroll offset back.
-    pg._contentH = -y + 8 + (pg._scrollOff or 0)
+    pg._contentH = -y + 8 + off
     if lead and lead.frame then
         if leadOn then
-            local top = leadTop
             lead.frame:ClearAllPoints()
-            lead.frame:SetPoint("TOPLEFT", pg, "TOPLEFT", 6, top)
+            lead.frame:SetPoint("TOPLEFT", AT.PageBody(pg), "TOPLEFT", 6, leadTop)
             lead.frame:SetWidth(lead.w)
             local h = math.floor(((lead.layout and lead.layout()) or lead.frame:GetHeight() or 0) + 0.5)
             lead.frame:SetHeight(math.max(1, h))
             lead.frame:Show()
             -- the page is as tall as the longer column
-            pg._contentH = math.max(pg._contentH, -top + h + 8 + (pg._scrollOff or 0))
+            pg._contentH = math.max(pg._contentH, -leadTop + h + 8 + off)
+            if off > 0 and not loose then
+                -- what of it hangs past the page's end is all it scrolls
+                local _, viewH = pg._scroll.overflow()
+                local stay = off - math.min(off, math.max(0, h + 8 - viewH))
+                lead.frame:SetPoint("TOPLEFT", AT.PageBody(pg), "TOPLEFT", 6, leadTop - stay)
+            end
         else
             lead.frame:Hide()
         end

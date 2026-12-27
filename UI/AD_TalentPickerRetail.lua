@@ -586,6 +586,7 @@ function TR.Build()
         self:SetText("")
         self:ClearFocus()
     end)
+    NS.AT.ClearX(search)
 
     count = body:CreateFontString(nil, "OVERLAY")
     count:SetFont(NS.AT.FONT, 11, "")

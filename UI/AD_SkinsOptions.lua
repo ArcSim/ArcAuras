@@ -1186,6 +1186,8 @@ function SO.Fill(pane, h, owner)
             partsRow:SetHeight(want)
         end
     end
+    -- the skin's name, its buttons and the sample stay in view
+    AT.HoldRows(pg)
     Options.BuildYield()
 
     -- the parts' rows, as the bar editor words them; a part left out reads

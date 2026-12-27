@@ -5414,6 +5414,7 @@ Tab Kick
 Tab Kick (focus first, else tab)
 Tab Kick (mouseover or focus, else tab)
 Tab Kick (tab to nearest)
+Take Segment spacing below 0 and neighbors share one line.
 Taken
 Taken: click for Not taken instead.
 Takes effect after a reload.

@@ -256,8 +256,9 @@ local function Build(pg, m)
     end
     local pkOn = function() return Get("pkEnabled") == true end
 
-    -- the module switch, why it may not be there, and the tabs
-    AT.Section(pg, m.name)
+    -- the module switch, why it may not be there, and the tabs; all of it
+    -- stays in view
+    AT.Section(pg, m.name, { hold = true })
     local row = AT.RowToggle(pg, "Use Arc Pings", m.isOn, m.setOn, Avail,
         "Ping your cooldowns with a key, see your group's pings in a feed window, and hear an alert. Each part has its own switch.")
     MOD.Stamp(row, m, m.switch, "bool", Avail, true)
@@ -280,7 +281,6 @@ local function Build(pg, m)
         if not IsOn() then return end
         local h = tabRow._strip:Set(Tabs(), CurTab(), function(name)
             UI.tab = name
-            pg._scrollOff = 0
             AT.LayoutPage(pg)
         end, 11)
         local want = (h or 24) + 6
@@ -352,6 +352,7 @@ local function Build(pg, m)
     end)
     search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    AT.ClearX(search)
     bar._sync = function() view.Refresh() end
     pg._adSearch = search
 

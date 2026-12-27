@@ -868,7 +868,8 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     local stripWords = Font(stripBand, 12, COL.title)
     stripWords:SetPoint("LEFT", 9, 0)
     stripWords:SetText(Tr("What it does, and when"))
-    local col = CreateFrame("Frame", nil, pg, "BackdropTemplate")
+    local home = AT.PageBody(pg)
+    local col = CreateFrame("Frame", nil, home, "BackdropTemplate")
     AT.Skin(col, COL.well, COL.line)
     BX.col = col
     local rows = {}
@@ -902,6 +903,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     add:SetScript("OnClick", function()
         AT.CloseDropdown()
         BX.picking = not BX.picking
+        pg._scrollOff = 0
         Relay()
     end)
     AT.Tooltip(add, "Add a trigger", "What else can change this bar's look or glow.")
@@ -949,6 +951,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             AT.CloseDropdown()
             BX.picking = false
             secs()[BX.TAB] = self._sub
+            pg._scrollOff = 0
             Relay()
         end)
         rw:SetScript("OnEnter", function(self)
@@ -1639,7 +1642,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     -- their own layout only runs while the tab shows.
     local body = CreateFrame("Frame", nil, col)
     BX.body = body
-    body:SetFrameLevel(math.max(0, (pg:GetFrameLevel() or 1)))
+    body:SetFrameLevel(math.max(0, (home:GetFrameLevel() or 1)))
     body._fill = Tex(body)
     body._fill:SetAllPoints()
     body._fill:SetVertexColor(COL.panel[1], COL.panel[2], COL.panel[3], 1)
@@ -1659,7 +1662,7 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
     for _, t in pairs(cardEdge) do t:SetVertexColor(COL.line[1], COL.line[2], COL.line[3], 1) end
     BX.cardFill, BX.cardEdge = cardFill, cardEdge
     local accentF = CreateFrame("Frame", nil, col)
-    accentF:SetFrameLevel((pg:GetFrameLevel() or 1) + 8)
+    accentF:SetFrameLevel((home:GetFrameLevel() or 1) + 8)
     accentF._tex = Tex(accentF, "ARTWORK")
     accentF._tex:SetAllPoints()
     accentF._tex:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)

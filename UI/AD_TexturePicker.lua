@@ -436,6 +436,7 @@ local function Build()
     box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     box:SetScript("OnEditFocusGained", function(self) self:SetBackdropBorderColor(COL.focus[1], COL.focus[2], COL.focus[3], 1) end)
     box:SetScript("OnEditFocusLost", function(self) self:SetBackdropBorderColor(COL.line2[1], COL.line2[2], COL.line2[3], 1) end)
+    AT.ClearX(box, 8)
     TP.box = box
     local white = SegButton(tools, "White", 64)
     white:SetPoint("RIGHT", -12, 0)

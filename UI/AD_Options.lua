@@ -10387,7 +10387,7 @@ local function BuildIconEditor(parent)
     local gcdTitle = (NS.IsForever == true and wandGate and wandGate[Store.ClassTag() or ""])
         and "GCD & Wand" or "GCD"
     local gcdDef = Block("Appearance", "Swipe", gcdTitle, "swipe", {
-        "gcdSwipe", "gcdSwipeColor", "wandSwipe", "wandSwipeColor",
+        "gcdSwipe", "gcdSwipeColor", "wandSwipe", "wandSwipeColor", "gcdOnRecharge",
     })
     -- per icon only: the defaults' Swipe and By State pages are full
     More(gcdDef, "states", { "skipShortLocks" }, { noLook = true })

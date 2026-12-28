@@ -1891,6 +1891,12 @@ Schema.icon = {
         wandSwipeColor = { foreverOnly = true, d = { 0, 0, 0, 0.5 }, t = "color", alpha = true, kinds = { spell = true },
             classOnly = WAND_CLASSES, label = "Wand swipe color",
             dep = { field = "wandSwipe", anyOf = GCD_SWIPE_DRAWN } },
+        -- a charge on its way back: the GCD (or the wand's lock) over the recharge
+        gcdOnRecharge = { d = false, t = "bool", kinds = { spell = true }, showIf = ChargeShows, label = "GCD while recharging",
+            desc = "Shows the GCD over the recharge, like the game's action bars.",
+            dep = { field = "gcdSwipe", notValue = "hidden", orShows = function(rec)
+                return NS.IsForever == true and NS.Store.Resolve(rec, "swipe", "wandSwipe") ~= "hidden"
+            end } },
         -- While a charge spell still has a charge (recharging), these two hold
         -- back the dark fill or the edge until every charge is spent.
         swipeWaitForNoCharges = { d = false, t = "bool", kinds = { spell = true }, label = "Swipe only when no charges", dep = { field = "showSwipe" } },

@@ -9,6 +9,7 @@ Charge bar options, copying and fixes.
 - **Charge bars** - A border and a color for each charge.
 - **Charge bars** - Cooldown text can sit on the refilling charge.
 - **Move or copy to** - Copy one item to another layout, same spot.
+- **Charge spells** - Option to show the GCD while recharging.
 
 ### Improvements
 

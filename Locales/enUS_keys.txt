@@ -2491,6 +2491,7 @@ GCD
 GCD & Wand
 GCD swipe color
 GCD tracker mode
+GCD while recharging
 Gain
 Gain Preview
 Gain color
@@ -5070,6 +5071,7 @@ Shows it at full opacity
 Shows it in the bag row while it is in your bags. It stays in the list either way.
 Shows max
 Shows only the rows where your default differs from Arc's.
+Shows the GCD over the recharge, like the game's action bars.
 Shows this class's talent tree here: click a talent to require it, again to exclude it, again to drop it.
 Shows this window in English instead of your game's language. Takes effect after a /reload.
 Shows what you forgot

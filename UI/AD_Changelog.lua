@@ -23,6 +23,8 @@ CL.versions = {
                     desc = "Cooldown text can sit on the refilling charge." },
                 { title = "Move or copy to",
                     desc = "Copy one item to another layout, same spot." },
+                { title = "Charge spells",
+                    desc = "Option to show the GCD while recharging." },
             } },
             { header = "Improvements", items = {
                 { title = "Cast bars",
@@ -2609,6 +2611,8 @@ CL.retailVersions = {
                     desc = "Cooldown text can sit on the refilling charge." },
                 { title = "Move or copy to",
                     desc = "Copy one item to another layout, same spot." },
+                { title = "Charge spells",
+                    desc = "Option to show the GCD while recharging." },
             } },
             { header = "Improvements", items = {
                 { title = "Cast bars",

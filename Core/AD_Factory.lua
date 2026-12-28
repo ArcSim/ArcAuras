@@ -1046,6 +1046,7 @@ function Factory.Release(id)
         if NS.TextAnchor then NS.TextAnchor.Release(f) end
         if NS.IconPings then NS.IconPings.Drop(f) end
         f._adPureGCD = nil   -- pooled frames must not carry GCD presentation
+        Factory.SetRechargeGCD(f)
         f._adNoWeapon = nil
         f._adEnchEarly = nil
         Factory.SetTimed(f, nil)
@@ -1122,6 +1123,14 @@ local function ApplySwipeAlpha(f)
     if sc then f.cooldown:SetSwipeColor(sc[1], sc[2], sc[3], A(sc[4] or 0.8)) end
     if ec and f.cooldown.SetEdgeColor then
         f.cooldown:SetEdgeColor(ec[1], ec[2], ec[3], A(ec[4] or 1))
+    end
+    -- the GCD's own swipe over a recharge (Factory.SetRechargeGCD)
+    local g = f._adGcdCd
+    if g then
+        local gc = g._adWand and f._adWandSwipeColor or f._adGcdSwipeColor
+        if gc then g:SetSwipeColor(gc[1], gc[2], gc[3], A(gc[4] or 0.8)) end
+        local ge = f._adEdgeColor
+        if ge and g.SetEdgeColor then g:SetEdgeColor(ge[1], ge[2], ge[3], A(ge[4] or 1)) end
     end
 end
 Factory.ApplySwipeAlpha = ApplySwipeAlpha
@@ -2267,6 +2276,12 @@ function Factory.ApplyBorder(f, rec, bump, forceHide)
     end
 end
 
+-- What the GCD's look draws, or the wand's: the fill, the edge line.
+function Factory.GCDLook(rec, wand)
+    local look = Store.Resolve(rec, "swipe", wand and "wandSwipe" or "gcdSwipe")
+    return look == "swipe" or look == "both", look == "edge" or look == "both"
+end
+
 -- The one writer of the cooldown draw flags (style and per-feed passes). Pure
 -- GCD: the GCD's look, or the wand's for its lock (the driver clears a hidden
 -- one). Recharging: the wait-for-no-charges options may drop the fill and the
@@ -2292,9 +2307,7 @@ local function ApplyCdPresentation(f, rec)
         f._adPhaseEdgeColor = R("auraSwipe", "edgeColor") or { 1, 1, 1, 1 }
         es = R("auraSwipe", "edgeScale") or 1.8
     elseif f._adPureGCD then
-        local look = R("swipe", f._adPureWand and "wandSwipe" or "gcdSwipe")
-        ds = look == "swipe" or look == "both"
-        de = look == "edge" or look == "both"
+        ds, de = Factory.GCDLook(rec, f._adPureWand)
         db = false
     else
         ds = R("swipe", "showSwipe") ~= false
@@ -2880,11 +2893,14 @@ function Factory.ApplyStyle(f, rec)
     -- The countdown number moves onto a child of its swipe one under the text
     -- host: the swipe keeps driving it and hides it with itself, and it draws
     -- over the glows. With an aura overlay it stays on the swipe, under the
-    -- button that covers the spell's look.
+    -- button that covers the spell's look; where the GCD may draw over a
+    -- recharge (Factory.SetRechargeGCD), a rung over that.
     local cfs = f.cooldown.GetCountdownFontString and f.cooldown:GetCountdownFontString()
+    local cdHome = f.cooldown
     if cfs then
         local home = f.cooldown
-        if not overlay then
+        local over = overlay and Factory.GCDShows(rec)
+        if not overlay or over then
             home = f._adCdText
             if not home then
                 home = CreateFrame("Frame", nil, f.cooldown)
@@ -2892,8 +2908,12 @@ function Factory.ApplyStyle(f, rec)
                 home:EnableMouse(false)
                 f._adCdText = home
             end
-            if plainLvl then home:SetFrameLevel(hostLvl + Factory.TEXT_LEVEL - 1 + Factory.Rise(rec)) end
+            if plainLvl then
+                home:SetFrameLevel(over and f.cooldown:GetFrameLevel() + 2
+                    or hostLvl + Factory.TEXT_LEVEL - 1 + Factory.Rise(rec))
+            end
         end
+        cdHome = home
         -- its own strata host keeps it (Factory.TextStrata, after its style)
         local sh = f._adTxtStrata and f._adTxtStrata.countdown
         -- a pinned one stays on its carrier: its style pass re-places it, and
@@ -3006,6 +3026,7 @@ function Factory.ApplyStyle(f, rec)
         f.cooldown:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ix, iy)
         -- a skin's swipe box instead of the insets
         if plan then Factory.SkinSwipe(f.cooldown, plan, f, f.icon, fwS or 36, fhS or 36) end
+        Factory.StyleRechargeGCD(f, rec)
     end
     -- Pushed only when the recipe changes; nil restores the stock format.
     if f.cooldown.SetCountdownFormatter then
@@ -3026,7 +3047,7 @@ function Factory.ApplyStyle(f, rec)
             StyleCountdownText(cfs, rec, kS, f, fp, f, "countdown")
             -- with an aura overlay the spell's texts stay under its button
             Factory.TextStrata(f, cfs, "countdown", not overlay and R("text", "durationStrata") or nil,
-                overlay and f.cooldown or f._adCdText)
+                cdHome)
         end
     end
 
@@ -3429,6 +3450,7 @@ function Factory.StageCooldownLook(f, stage, whole)
     Move(f._adBorderHost)
     Move(f._adSkinTop)
     Move(f.cooldown)
+    Move(f._adGcdCd)
     Move(f._adWarnGate)
     -- the glow face, every lane on it; drawn in the stage they blend (GlowBlend)
     local face = f._adGlowFace
@@ -6312,6 +6334,7 @@ function Factory.SetPhase(f, rec, on, art)
     end
     f._adPhaseUp = on
     f._adStateSig = nil
+    if on then Factory.SetRechargeGCD(f) end
     if not on then
         f._adPhaseTex = nil
         if rec then PhaseGlows(f, rec, false)
@@ -8054,6 +8077,60 @@ function Factory.SetGCDPresentation(f, rec, pure, recharging, wand)
     Pct.Show(f)
     CdNum.Show(f)
     ApplyCdPresentation(f, rec)
+end
+
+-- The GCD while a charge comes back: the icon's own swipe runs the recharge
+-- and its number, so the GCD takes a swipe of its own over it, as on the
+-- game's action bar (GCD while recharging, off by default). Made at an icon's
+-- first need; no duration takes it off.
+function Factory.GCDShows(rec)
+    if not rec or rec.kind ~= "spell" or Store.Resolve(rec, "swipe", "gcdOnRecharge") ~= true then return false end
+    local ds, de = Factory.GCDLook(rec, false)
+    local ws, we = Factory.GCDLook(rec, true)
+    return ds or de or ws or we
+end
+
+function Factory.StyleRechargeGCD(f, rec)
+    local g = f._adGcdCd
+    if not g then return end
+    local lvl = f.cooldown:GetFrameLevel()
+    if type(lvl) == "number" and not (issecretvalue and issecretvalue(lvl)) then g:SetFrameLevel(lvl + 1) end
+    ShapeSwipe(g, f._adMaskKey, f._adSkinPlan)
+    local ds, de = Factory.GCDLook(rec, g._adWand)
+    -- a diamond or hexagon draws no edge line, as on the icon's own swipe
+    if f._adMaskKey and not Factory.SHAPE_EDGE[f._adMaskKey] then de = false end
+    g:SetDrawSwipe(ds)
+    g:SetDrawEdge(de)
+    g:SetReverse(Store.Resolve(rec, "swipe", "reverse") == true)
+    if g.SetEdgeScale then g:SetEdgeScale(Store.Resolve(rec, "swipe", "edgeScale") or 1.8) end
+    ApplySwipeAlpha(f)
+end
+
+function Factory.SetRechargeGCD(f, rec, dur, wand)
+    local g = f._adGcdCd
+    if not dur then
+        if g and g._adFed then
+            g._adFed = nil
+            g:Clear()
+        end
+        return
+    end
+    wand = wand and true or false
+    if not g then
+        g = CreateFrame("Cooldown", nil, f.cooldown:GetParent(), "CooldownFrameTemplate")
+        g:SetAllPoints(f.cooldown)
+        g:EnableMouse(false)
+        g:SetDrawBling(false)
+        g:SetHideCountdownNumbers(true)
+        g._adWand = wand
+        f._adGcdCd = g
+        Factory.StyleRechargeGCD(f, rec)
+    elseif g._adWand ~= wand then
+        g._adWand = wand
+        Factory.StyleRechargeGCD(f, rec)
+    end
+    g._adFed = true
+    g:SetCooldownFromDurationObject(dur, true)
 end
 
 -- Mouse and tooltips

@@ -949,6 +949,7 @@ Feed = function(a, why)
     -- edge only, not the dark fill.
     local cooldown = a.frame.cooldown
     local pureGCD = false
+    local overGCD   -- the GCD over a recharge
     if hold then
         -- the running cooldown keeps the swipe it was given
     elseif a.frame._adPhaseUp then
@@ -958,6 +959,13 @@ Feed = function(a, why)
             local dur = C_Spell.GetSpellChargeDuration(sid, true)
             if dur then cooldown:SetCooldownFromDurationObject(dur, true)
             else cooldown:Clear() end
+            -- the recharge has the swipe, so the GCD gets one over it where the
+            -- player wants both; a lock of the spell's own that reads as
+            -- recharging is no GCD
+            if not noGCD and not disabled and Store.Resolve(a.rec, "swipe", "gcdOnRecharge") == true
+                and not Driver.Shown(a.sCD) then
+                overGCD = C_Spell.GetSpellCooldownDuration(sid)
+            end
         elseif m then
             local dur = C_Spell.GetSpellCooldownDuration(sid, true)
             if dur then cooldown:SetCooldownFromDurationObject(dur, true)
@@ -982,6 +990,7 @@ Feed = function(a, why)
     -- Recharging (a charge left, another on its way): the wait-for-no-charges
     -- options can suppress the dark fill and edge there.
     Factory.SetGCDPresentation(a.frame, a.rec, pureGCD, a.isCharge and c and not m, wandGCD)
+    if overGCD or a.frame._adGcdCd then Factory.SetRechargeGCD(a.frame, a.rec, overGCD, wandGCD) end
 
     -- the count shows while the game gives it more than one charge, a proc's
     -- extra one included, as the action bar does

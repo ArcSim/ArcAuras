@@ -2840,7 +2840,6 @@ L["How long it shows after each cast."] = true
 L["How long the aura lasts from a fresh cast, such as 24. At 0 the words show the whole time it is up."] = true
 L["How long the aura lasts from a fresh cast, such as 24. Picking Seconds fills it from the spell's tooltip. Empty: always shown."] = true
 L["How long the aura lasts from a fresh cast, such as 24. Picking seconds fills it from the spell's tooltip. A share needs none."] = true
-L["How long the aura lasts from a fresh cast, such as 24. Seconds fill it from the tooltip. Empty or too short: it glows all the time."] = true
 L["How long the bar takes to fade away when a cast ends (after the hold, when that is on). 0 = it goes at once."] = true
 L["How long the button glow takes to fade when it stops. 0: it goes at once."] = true
 L["How long the full cooldown is, so a time in seconds lands at the right spot. Set it only if the colors change at the wrong time."] = true
@@ -3542,6 +3541,7 @@ L["Nature spell power"] = true
 L["Nature's Guardian"] = true
 L["Nearest first: the target is in the first band whose checks all hold."] = true
 L["Neck"] = true
+L["Needed while the countdown's colors are in percent: how long a fresh cast lasts, such as 24. Empty: it glows all the time."] = true
 L["Needs the Masque addon."] = true
 L["Needs the game's ping system, which this game version does not have."] = true
 L["Never"] = true

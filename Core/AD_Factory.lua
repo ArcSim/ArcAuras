@@ -2648,6 +2648,11 @@ function Factory.StyleChargeSpot(fs, rec, kS, f)
     return true
 end
 
+-- True while an aura button's countdown wears its colors in percent.
+function Factory.PercentTimeText(rec)
+    return Pct.Curve(rec, true) ~= nil
+end
+
 -- An aura button's bound copy: the engine's own binding (SetDurationText) with
 -- the curve; the swipe's numbers step aside. Accessible passes only.
 function Pct.Button(b, rec, kS, sw, textA)
@@ -5644,9 +5649,9 @@ Factory.GlowShaped = GlowShaped
 --   pandemic  retail: the game's own refresh window, right on an aura whose
 --             length was extended too (PandemicFrame). Forever opens no such
 --             window, so there the last 30% through the time gate
---   time      under a time-left threshold: each texture is masked by the fill
---             of a hidden engine-driven duration bar (ApplyTimeGate). Seconds
---             need the aura's length set, as addons can't read its duration.
+--   time      under a time-left threshold: a share of the aura through a
+--             hidden engine-driven duration bar (ApplyTimeGate), seconds by
+--             the time really left (Factory.SEC)
 -- Buttons without a duration bar (the preview's stand-in) glow the whole time.
 
 -- every glow texture with the frame that owns it (a mask clips only its
@@ -5740,6 +5745,145 @@ local function ApplyTimeGate(b, host, frac, W, H, mx, my)
 end
 Factory.ApplyTimeGate, Factory.SetGated = ApplyTimeGate, SetGated
 
+-- The seconds gate: glows that show under so many seconds really left,
+-- whatever the aura's length. One per button (b._adSecs, by host key).
+-- GLYPH is between MIN and MAX of SIZE wide in every game font.
+Factory.SEC = { GLYPH = "W", SIZE = 20, MIN = 0.4, MAX = 1.3, GAP = 24 }
+
+-- not on a button whose countdown colors in percent hold its one text
+function Factory.SEC.OK(b)
+    return b.SetDurationText and b._adPctSig == nil and BlankTimerFormatter() ~= nil
+end
+
+-- times sorted up. Never empty.
+function Factory.SEC.Formatter(times, run)
+    local key = "secs|" .. table.concat(times, ",") .. "|" .. #run
+    if fmtCache[key] ~= nil then return fmtCache[key] or nil end
+    local f = C_StringUtil.CreateNumericRuleFormatter()
+    if f then
+        for i = 0, #times do
+            local n = #times - i
+            f:AddBreakpoint({ threshold = times[i] or 0, format = (n > 0) and run:rep(n) or "." })
+        end
+    end
+    fmtCache[key] = f or false
+    return f
+end
+
+function Factory.SEC.Text(b, k)
+    local set = b._adSecText
+    if not set then
+        set = {}
+        b._adSecText = set
+    end
+    local fs = set[k]
+    if not fs then
+        fs = b:CreateFontString(nil, "BACKGROUND")
+        fs:SetFont(STANDARD_TEXT_FONT, Factory.SEC.SIZE, "")
+        fs:SetWordWrap(false)
+        fs:SetTextColor(1, 1, 1, 0)
+        fs:SetText(".")
+        fs:SetAlpha(0)
+        set[k] = fs
+    end
+    return fs
+end
+
+function Factory.SEC.Mask(tex, mask)
+    if tex._adSecGate == mask then return end
+    if tex._adSecGate then tex:RemoveMaskTexture(tex._adSecGate) end
+    if mask then tex:AddMaskTexture(mask) end
+    tex._adSecGate = mask
+end
+
+-- Lays all of a button's seconds glows: its text and each glow's masks.
+function Factory.SEC.Sync(b)
+    local K = Factory.SEC
+    local times, have = {}, {}
+    local lo, hi, tall
+    for _, e in pairs(b._adSecs) do
+        if not have[e.sec] then
+            have[e.sec] = true
+            times[#times + 1] = e.sec
+        end
+        lo, hi = math.min(lo or e.lo, e.lo), math.max(hi or e.hi, e.hi)
+        tall = math.max(tall or e.tall, e.tall)
+    end
+    table.sort(times)
+    local span = (#times > 0) and (hi - lo + K.GAP) or 0
+    local run = K.GLYPH:rep(math.ceil(span / (K.MIN * K.SIZE)))
+    -- the countdown's percent colors took the text: hands off it
+    local taken = b._adPctSig ~= nil
+    local fmt = (#times > 0 and not taken) and K.Formatter(times, run) or nil
+    if not fmt then
+        if b._adSecSig and not taken and b.ClearDurationText then b:ClearDurationText() end
+        b._adSecSig = nil
+        return
+    end
+    local fs = K.Text(b, 1)
+    fs:ClearAllPoints()
+    fs:SetPoint("LEFT", b, "CENTER", lo - K.GAP, 0)
+    local sig = table.concat(times, ",") .. "|" .. #run
+    if b._adSecSig ~= sig then
+        b._adSecSig = sig
+        b:SetDurationText(fs, { textFormatter = fmt })
+    end
+    -- its place among the times, the longest first
+    local edge = { fs }
+    for n = 2, #times do
+        local back = K.Text(b, n)
+        back:SetText(run:rep(n - 1))
+        back:ClearAllPoints()
+        back:SetPoint("RIGHT", fs, "RIGHT", 0, 0)
+        edge[n] = back
+    end
+    local wide = span + #times * #run * K.MAX * K.SIZE
+    for _, e in pairs(b._adSecs) do
+        local n = 1
+        for i, t in ipairs(times) do
+            if t == e.sec then n = #times - i + 1 end
+        end
+        for _, pair in ipairs(GlowTextures(e.host)) do
+            local owner = pair[2]
+            local m = owner._adSecMask
+            if not m then
+                m = owner:CreateMaskTexture()
+                m:SetTexture(WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
+                owner._adSecMask = m
+            end
+            m:ClearAllPoints()
+            m:SetSize(wide, tall)
+            m:SetPoint("RIGHT", edge[n], (n == 1) and "RIGHT" or "LEFT", 0, 0)
+            K.Mask(pair[1], m)
+        end
+    end
+end
+
+-- A glow's seconds (nil = none); W, H, mx, my as the time gate's.
+function Factory.SEC.Gate(b, key, host, sec, W, H, mx, my)
+    local secs = b._adSecs
+    if not sec then
+        if host then
+            for _, pair in ipairs(GlowTextures(host)) do Factory.SEC.Mask(pair[1], nil) end
+        end
+        if secs and secs[key] then
+            secs[key] = nil
+            Factory.SEC.Sync(b)
+        end
+        return
+    end
+    if not secs then
+        secs = {}
+        b._adSecs = secs
+    end
+    -- the glow rect and a margin for art that hangs over it, as the time gate's
+    local E = math.max(W, H)
+    mx = mx or 0
+    secs[key] = { sec = sec, host = host, lo = mx - W / 2 - E, hi = mx + W / 2 + E,
+        tall = H + 2 * E + 2 * math.abs(my or 0) }
+    Factory.SEC.Sync(b)
+end
+
 -- The frame the game shows only in the aura's pandemic window: handed over
 -- once per button, and the game's to show or hide from then on. The glows in it
 -- keep hosts of their own. nil on a button without it (the preview's stand-in).
@@ -5779,6 +5923,7 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     if not on then
         HostOff(b[hostKey])
         HostOff(b[hostKey .. "P"])
+        if b._adSecs then Factory.SEC.Gate(b, hostKey, b[hostKey]) end
         b[sigKey] = nil
         return
     end
@@ -5809,15 +5954,21 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local dash = R(sec, pre .. "GlowLength") or 0
     local mx = R(sec, pre .. "GlowMoveX") or 0
     local my = R(sec, pre .. "GlowMoveY") or 0
-    -- frac = the share of time left the glow shows under; nil = no gate.
+    -- frac = the share of time left the glow shows under, left = the seconds;
+    -- nil = no gate.
     local when = R(sec, pre .. "GlowWhen") or "always"
-    local frac, window
+    local frac, window, left
     if when == "pandemic" then
         if NS.IsForever == true then frac = 0.3 else window = true end
     elseif when == "time" then
         if (R(sec, pre .. "GlowTimeUnit") or "pct") == "sec" then
-            local len = R(sec, pre .. "GlowAuraLength") or 0
-            if len > 0 then frac = math.min(1, (R(sec, pre .. "GlowTimeSec") or 5) / len) end
+            left = R(sec, pre .. "GlowTimeSec") or 5
+            if not Factory.SEC.OK(b) then
+                -- as a share of the typed length
+                local len = R(sec, pre .. "GlowAuraLength") or 0
+                if len > 0 then frac = math.min(1, left / len) end
+                left = nil
+            end
         else
             frac = (R(sec, pre .. "GlowTimePct") or 30) / 100
         end
@@ -5835,13 +5986,16 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local gw, gh = GlowBase(plan, shape, w, h, b._adPxRef or b)
     local sig = table.concat({ gtype, w, h, gw, gh, c[1], c[2], c[3], a, speed, xo, yo,
         lines, th, parts, scale, lvl, strata, base or -1,
-        frac or -1, dash, mx, my, levelTo or -1, native and 1 or 0, backing and 1 or 0, window and 1 or 0,
+        frac or -1, left or -1, dash, mx, my, levelTo or -1, native and 1 or 0, backing and 1 or 0, window and 1 or 0,
         Factory.GlowSolid(inten) and 1 or 0 }, ":")
     -- a glow in the pandemic window has a host of its own, inside the window's
     -- frame; its other host goes dark
     window = window and PandemicFrame(b, base) or nil
     HostOff(b[window and hostKey or (hostKey .. "P")])
-    if window then hostKey = hostKey .. "P" end
+    if window then
+        if b._adSecs then Factory.SEC.Gate(b, hostKey, b[hostKey]) end
+        hostKey = hostKey .. "P"
+    end
     local host = b[hostKey]
     if not host then
         -- b._adOptIn: a template b was made with (a Dynamic row's stage), which
@@ -5951,6 +6105,7 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
         LevelStyleFrames(host, glowLvl)
     end
     ApplyTimeGate(b, host, frac, W, H, mx, my)
+    if left or b._adSecs then Factory.SEC.Gate(b, hostKey, host, left, W, H, mx, my) end
     host:Show()
     host._adOn = true
 end

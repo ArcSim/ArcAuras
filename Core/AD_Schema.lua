@@ -2162,8 +2162,8 @@ Schema.icon = {
                 or "The pandemic window is when a recast wastes no time, right on extended DoTs too. Auras without one never glow with it.",
             label = "Glow when", dep = { { field = "activeGlow" }, { field = "activeGlowState", empty = true } },
             onSetSlot = function(rec, _, suf) Schema.FillGlowLength(rec, suf) end },
-        -- Percent is exact for any aura; seconds need the aura's length typed
-        -- in, as the engine's bar runs over a duration addons cannot read.
+        -- Both count what is really left; seconds need the aura's length only
+        -- where Schema.GlowLengthShows says so.
         activeGlowTimeUnit = { d = "pct", t = "enum", values = { "pct", "sec" },
             labels = { pct = "Percent of the aura", sec = "Seconds" },
             label = "Time left in", dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" } },
@@ -2176,7 +2176,8 @@ Schema.icon = {
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "sec" } } },
         activeGlowAuraLength = { d = 0, t = "int", min = 0, max = 3600, label = "Full length of the aura (sec)",
-            desc = "How long the aura lasts from a fresh cast, such as 24. Seconds fill it from the tooltip. Empty or too short: it glows all the time.",
+            desc = "Needed while the countdown's colors are in percent: how long a fresh cast lasts, such as 24. Empty: it glows all the time.",
+            showIf = function(rec) return Schema.GlowLengthShows(rec, "") end,
             dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "time" },
                 { field = "activeGlowTimeUnit", value = "sec" } } },
         activeGlowType = { d = "button", t = "enum", values = AURA_GLOW_STYLES, labels = GLOW_STYLE_LABELS, label = "Active glow style", dep = { field = "activeGlow" } },
@@ -2925,6 +2926,17 @@ local function GateAura(rec)
     return type(d.overlay) == "table" and d.overlay or nil
 end
 
+-- Seconds count by the button's one text, which a countdown colored in percent
+-- holds: a glow on that same button goes by the aura's typed length.
+function Schema.GlowLengthShows(rec, suf)
+    local F, DA = NS.Factory, NS.DriverAura
+    if not (rec and F and F.PercentTimeText and DA and DA.GlowIDs) then return false end
+    if not F.PercentTimeText(rec) then return false end
+    local slot = tonumber(suf) or 1
+    if DA.GlowIDs(rec, slot) ~= nil then return false end
+    return rec.kind ~= "aura" or DA.GlowLaneOK(rec) or DA.RowGlowIDs(rec, slot) == nil
+end
+
 -- Seconds picked with no length yet: the length from the spell's tooltip.
 function Schema.FillGlowLength(rec, suf)
     local S = NS.Store
@@ -3020,6 +3032,9 @@ do
                 for i, d in ipairs(src.dep) do def.dep[i] = own(d) end
             end
             def.showIf = src.showIf or glowOK
+            if name == "activeGlowAuraLength" then
+                def.showIf = function(rec) return glowOK(rec) and Schema.GlowLengthShows(rec, suf) end
+            end
             if name == "activeGlowStrata" or name == "activeGlowLevel" then
                 def.showIf = function(rec) return glowOK(rec) and Schema.GlowLayerOK(rec, suf) end
             end
@@ -3057,6 +3072,7 @@ function Schema.RankGlowShows(rec, name, src, suf)
         return name == "activeGlowCombatOnly" or Schema.GlowLayerOK(rec, suf)
     end
     if name == "activeGlowFor" and src.showIf then return src.showIf(rec) end
+    if name == "activeGlowAuraLength" then return Schema.GlowLengthShows(rec, suf) end
     local gate = Schema.GLOW_NATIVE_GATED[name]
     if gate then
         return not Schema.NativeGlowOn(gate.sec, gate.pre .. "GlowNative" .. suf, gate.pre .. "GlowType" .. suf)(rec)

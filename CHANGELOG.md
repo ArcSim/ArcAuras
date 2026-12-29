@@ -20,12 +20,14 @@ Charge bar options, copying and fixes.
 - **Options** - Long lists have a scroll bar.
 - **Search** - An x clears the text.
 - **Charge bars** - Charges can touch or share one border line.
+- **Aura glows** - Seconds left no longer needs the aura's length.
 
 ### Bug Fixes
 
 - **Charge bars** - The refill always shows on the right charge.
 - **Bar preview** - Charge bars show their cooldown text.
 - **Cooldown icons** - A charge given back by a proc shows at once.
+- **Aura glows** - Seconds left is right on extended dots.
 
 ## 3.5.8
 

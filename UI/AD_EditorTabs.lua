@@ -255,6 +255,7 @@ end
 
 -- A glow card names its lane, so its rows take short words.
 local GLOW_WORDS = { Type = "Style", Native = "Game's own color", Color = "Color", CombatOnly = "Only in combat",
+    HideLower = "Hide lower glows",
     For = "Glow for", When = "Glow when", TimeUnit = "Time left in", TimePct = "Under this % left",
     TimeSec = "Under this many seconds left", AuraLength = "Full length of the aura (sec)",
     Speed = "Speed", Lines = "Lines", Thickness = "Thickness", Length = "Line length (0 = auto)",
@@ -263,7 +264,7 @@ local GLOW_WORDS = { Type = "Style", Native = "Game's own color", Color = "Color
     Level = "Frame level" }
 -- switch, when it fires, look, gates, then the tuning (the tuning folds away)
 local GLOW_ORDER = { "When", "TimeUnit", "TimePct", "TimeSec", "AuraLength", "Type", "Native", "Color",
-    "CombatOnly", "For", "Speed", "Lines", "Thickness", "Length", "Backing", "Particles", "Intensity", "Scale",
+    "CombatOnly", "HideLower", "For", "Speed", "Lines", "Thickness", "Length", "Backing", "Particles", "Intensity", "Scale",
     "FadeOut", "XOffset", "YOffset", "MoveX", "MoveY", "Strata", "Level" }
 
 -- When each glow card fires, in plain words for its header.
@@ -1957,8 +1958,17 @@ function ET.LayLines(ed, r, defs, Line, x0, right, y, note, opts)
         if text then
             note:ClearAllPoints()
             note:SetPoint("TOPLEFT", ed, "TOPLEFT", x0, y + BLOCK_GAP - 2)
+            -- a long one (a trigger's name in it) takes a second line, never the panel's edge
+            local room = right - x0
+            note:SetWidth(0)
             note:SetText(Tr(text))
-            y = y - 16
+            local two = room > 0 and Measure(note) > room
+            note:SetWordWrap(two)
+            if two then
+                note:SetJustifyH("LEFT")
+                note:SetWidth(room)
+            end
+            y = y - (two and 30 or 16)
         end
     end
     return y

@@ -10533,6 +10533,9 @@ local function BuildIconEditor(parent)
             o.labels = words
             o.card = { when = when, word = switch }
             o.fx = section .. "." .. prefix .. (suffix or "")
+            if Schema.icon[section].fields[prefix .. "HideLower" .. (suffix or "")] then
+                o.note = function(r) return Options.EffectsTab and Options.EffectsTab.HideNote(r, section, prefix) end
+            end
             return Block(CT, nil, title, section, fields, o)
         end
         -- a special icon's glows in its states' words: a deck's procs, or

@@ -255,6 +255,7 @@
 %s has no tint look.
 %s hide the bar but not its click area until combat ends.
 %s hides the bar but not its click area until combat ends.
+%s hides the glows under it
 %s icon
 %s in range
 %s in the game's own color
@@ -1096,6 +1097,7 @@ Aura duration (s)
 Aura edge color
 Aura edge scale
 Aura finish flash
+Aura glow hides the glows under it
 Aura group  -  %d icon
 Aura group  -  %d icons
 Aura groups
@@ -1369,6 +1371,7 @@ Can't use it: Glow color
 Can't use it: Glow dark backing line
 Can't use it: Glow fade out (seconds)
 Can't use it: Glow frame level
+Can't use it: Glow hides the glows under it
 Can't use it: Glow in the game's own color
 Can't use it: Glow intensity
 Can't use it: Glow line length (0 = auto)
@@ -1643,6 +1646,7 @@ Cooldown glow color
 Cooldown glow dark backing line
 Cooldown glow fade out (seconds)
 Cooldown glow frame level
+Cooldown glow hides the glows under it
 Cooldown glow in the game's own color
 Cooldown glow intensity
 Cooldown glow line length (0 = auto)
@@ -2561,6 +2565,7 @@ Glow fade out (seconds)
 Glow for
 Glow frame level
 Glow from this many stacks
+Glow hides the glows under it
 Glow in the game's own color
 Glow intensity
 Glow line length (0 = auto)
@@ -2755,6 +2760,8 @@ Hide charge count at zero
 Hide duration while charges remain
 Hide from Home
 Hide icon art
+Hide lower glows
+Hide lower glows can't work with the glow of %s.
 Hide minimap button
 Hide names
 Hide passive trinkets
@@ -2996,6 +3003,7 @@ In stock: Glow color
 In stock: Glow dark backing line
 In stock: Glow fade out (seconds)
 In stock: Glow frame level
+In stock: Glow hides the glows under it
 In stock: Glow in the game's own color
 In stock: Glow intensity
 In stock: Glow line length (0 = auto)
@@ -3658,6 +3666,7 @@ No weapon: Glow color
 No weapon: Glow dark backing line
 No weapon: Glow fade out (seconds)
 No weapon: Glow frame level
+No weapon: Glow hides the glows under it
 No weapon: Glow in the game's own color
 No weapon: Glow intensity
 No weapon: Glow line length (0 = auto)
@@ -3714,6 +3723,7 @@ Not enough resource: Glow color
 Not enough resource: Glow dark backing line
 Not enough resource: Glow fade out (seconds)
 Not enough resource: Glow frame level
+Not enough resource: Glow hides the glows under it
 Not enough resource: Glow in the game's own color
 Not enough resource: Glow intensity
 Not enough resource: Glow line length (0 = auto)
@@ -4071,6 +4081,7 @@ Out of stock: Glow color
 Out of stock: Glow dark backing line
 Out of stock: Glow fade out (seconds)
 Out of stock: Glow frame level
+Out of stock: Glow hides the glows under it
 Out of stock: Glow in the game's own color
 Out of stock: Glow intensity
 Out of stock: Glow line length (0 = auto)
@@ -4097,6 +4108,7 @@ Out-of-range glow color
 Out-of-range glow dark backing line
 Out-of-range glow fade out (seconds)
 Out-of-range glow frame level
+Out-of-range glow hides the glows under it
 Out-of-range glow in the game's own color
 Out-of-range glow intensity
 Out-of-range glow line length (0 = auto)
@@ -4436,6 +4448,7 @@ Proc glow color
 Proc glow dark backing line
 Proc glow fade out (seconds)
 Proc glow frame level
+Proc glow hides the glows under it
 Proc glow in the game's own color
 Proc glow intensity
 Proc glow line length (0 = auto)
@@ -4555,6 +4568,7 @@ Ready glow color
 Ready glow dark backing line
 Ready glow fade out (seconds)
 Ready glow frame level
+Ready glow hides the glows under it
 Ready glow in the game's own color
 Ready glow intensity
 Ready glow line length (0 = auto)
@@ -4614,6 +4628,7 @@ Recharging glow color
 Recharging glow dark backing line
 Recharging glow fade out (seconds)
 Recharging glow frame level
+Recharging glow hides the glows under it
 Recharging glow in the game's own color
 Recharging glow intensity
 Recharging glow line length (0 = auto)
@@ -5341,6 +5356,7 @@ Suggested glow color
 Suggested glow dark backing line
 Suggested glow fade out (seconds)
 Suggested glow frame level
+Suggested glow hides the glows under it
 Suggested glow in the game's own color
 Suggested glow intensity
 Suggested glow line length (0 = auto)
@@ -5925,6 +5941,7 @@ Toggle glow color
 Toggle glow dark backing line
 Toggle glow fade out (seconds)
 Toggle glow frame level
+Toggle glow hides the glows under it
 Toggle glow in the game's own color
 Toggle glow intensity
 Toggle glow line length (0 = auto)
@@ -6016,6 +6033,7 @@ Trigger: Glow color
 Trigger: Glow dark backing line
 Trigger: Glow fade out (seconds)
 Trigger: Glow frame level
+Trigger: Glow hides the glows under it
 Trigger: Glow in the game's own color
 Trigger: Glow intensity
 Trigger: Glow line length (0 = auto)
@@ -6161,6 +6179,7 @@ Usable glow color
 Usable glow dark backing line
 Usable glow fade out (seconds)
 Usable glow frame level
+Usable glow hides the glows under it
 Usable glow in the game's own color
 Usable glow intensity
 Usable glow line length (0 = auto)
@@ -6268,6 +6287,7 @@ Warning glow color
 Warning glow dark backing line
 Warning glow fade out (seconds)
 Warning glow frame level
+Warning glow hides the glows under it
 Warning glow in the game's own color
 Warning glow intensity
 Warning glow line length (0 = auto)
@@ -6553,6 +6573,7 @@ While the timer is idle at 0 stacks, the count shows this many: a pool reads ful
 While the timer runs
 While the weapon has it
 While this bar is not loaded, its count stops until the next reset.
+While this glow shows, no trigger lower in the list glows.
 While this icon is not loaded, its count stops until the next reset.
 While this many of its totems are out
 While this page is open the window can be dragged, locked or not.

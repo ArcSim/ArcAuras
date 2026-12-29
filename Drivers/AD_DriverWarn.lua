@@ -158,9 +158,13 @@ function DW.Apply(f, rec)
     local when = DW.When(rec)
     if want and not preview and when ~= "petHealth" then
         local lit = DW.Lit(rec, when)
-        if lit == nil then lit = f._adWarnSig ~= nil end
+        if lit == nil then lit = f._adWarnSig ~= nil or f._adWarnHeld == true end
         want = lit
     end
+    local held = want
+    if f._adHush then want = NS.Factory.Hush(f, rec, "warn", want) end
+    -- lit, but under a trigger that hides it: still the last known answer
+    f._adWarnHeld = (held and not want) or nil
     if not want then
         DW.Stop(f)
         return
@@ -197,6 +201,7 @@ function DW.Apply(f, rec)
         string.format("%.2fx%.2f", w or 0, h or 0) }, ":") .. look
     if f._adWarnSig ~= sig then
         NS.Factory.StopGlowLane(g.hp, DW.LANE)
+        g.hp._adGlowFaces = f._adGlowFaces
         g:Show()
         NS.Factory.StartGlowLane(g.hp, DW.LANE, gtype, p)
         f._adWarnSig = sig

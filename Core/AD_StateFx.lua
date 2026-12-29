@@ -108,6 +108,7 @@ local function Glow(f, rec, g)
     if want and not preview and R(rec, "states", pre .. "GlowCombatOnly") == true and not InCombatLockdown() then
         want = false
     end
+    if f._adHush then want = F.Hush(f, rec, pre, want) end
     local on = f._adSfGlow
     if not want then
         if on and on[pre] then

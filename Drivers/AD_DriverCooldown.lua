@@ -894,6 +894,19 @@ Feed = function(a, why)
     local onGcd = cdInfo and cdInfo.isOnGCD
     if issecretvalue and issecretvalue(onGcd) then onGcd = nil end
     onGcd = (onGcd == true)
+    -- The cast that spent the last charge holds it spent below. That ends when a
+    -- charge is handed back mid GCD: the game called the spell spent, a charges
+    -- update came after that, and only the GCD is left. Without that update it may
+    -- be the cooldown's own last moments, which the game calls the GCD too.
+    if a.isCharge and a.icdToZero then
+        local on = cdInfo and cdInfo.isActive
+        if issecretvalue and issecretvalue(on) then on = nil end
+        if onGcd then
+            if a.spentAt and (Driver.chargesAt or 0) > a.spentAt then a.icdToZero = nil end
+        elseif on == true and not a.spentAt then
+            a.spentAt = GetTime()
+        end
+    end
     -- isEnabled false is a toggle that is on (Stealth's cooldown starts when
     -- you leave it). Like Blizzard's button, that counts as ready.
     local en = cdInfo and cdInfo.isEnabled
@@ -1969,6 +1982,7 @@ local function EnsureEvents()
         NoteCdEvent(spellID, baseSpellID, startCat)
     end)
     Events.On("SPELL_UPDATE_CHARGES", "adcd", function()
+        Driver.chargesAt = GetTime()
         Events.Coalesce("adcd_feedcharges", FeedCharges)
     end)
     Events.On("UNIT_SPELLCAST_SUCCEEDED", "adcd", function(_, unit, _, spellID)
@@ -1999,7 +2013,7 @@ local function EnsureEvents()
                     else
                         a.icdToZero = nil
                     end
-                    a.castAt, a.bothSeen = GetTime(), nil
+                    a.castAt, a.bothSeen, a.spentAt = GetTime(), nil, nil
                 end
                 -- the grace only while a charge is known to be left: with no
                 -- count it would hold every last charge in colour for a second
@@ -2299,6 +2313,7 @@ function Driver.Attach(rec, f)
             Factory.SetState(f, rec, false)
         end
         -- its triggers on an aura, over the look its driver set up
+        if NS.GlowOrder then NS.GlowOrder.Attach(rec, f) end
         if NS.ExtAuraTrig then NS.ExtAuraTrig.Attach(rec, f) end
         return
     end
@@ -2350,6 +2365,7 @@ function Driver.Attach(rec, f)
     -- its totem or a set duration instead: our own button (Drivers\AD_DriverPhase.lua)
     if NS.DriverPhase then NS.DriverPhase.Attach(rec, f) end
     -- its triggers on an aura, over the look its driver set up
+    if NS.GlowOrder then NS.GlowOrder.Attach(rec, f) end
     if NS.ExtAuraTrig then NS.ExtAuraTrig.Attach(rec, f) end
 end
 
@@ -2357,6 +2373,7 @@ function Driver.Detach(id)
     -- Every kind is released here. The aura driver parks its slots: engine
     -- slots cannot be destroyed. An aura trigger's lanes park first: their
     -- erasers must be off before the stage gives its picture back.
+    if NS.GlowOrder then NS.GlowOrder.Detach(id) end
     if NS.ExtAuraTrig then NS.ExtAuraTrig.Detach(id) end
     if NS.DriverAura then NS.DriverAura.Detach(id) end
     if NS.DriverPhase then NS.DriverPhase.Detach(id) end

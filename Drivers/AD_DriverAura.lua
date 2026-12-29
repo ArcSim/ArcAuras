@@ -488,6 +488,18 @@ local function LaneMap(d, lane)
     return IncludeMap(d)
 end
 
+-- The icon's own aura as plain facts, one per lane: its unit, side, filter and ids.
+function Driver.LaneSpecs(rec)
+    local out = {}
+    local d = Driver.ShapeFor(rec)
+    if type(d) ~= "table" then return out end
+    for _, lane in ipairs(LanesFor(d)) do
+        out[#out + 1] = { unit = lane.unit, harmful = lane.harmful == true, filter = FilterForLane(d, lane),
+            ids = LaneMap(d, lane) }
+    end
+    return out
+end
+
 -- An id map as a comparable string. A container rebuilds on every candidate
 -- filter it is sent, changed or not, and each rebuild restarts what its
 -- buttons show, so a set equal to the last one sent is never sent again.
@@ -792,6 +804,7 @@ local function GlowsForCombat()
     local E = NS.LayoutEngine
     return E ~= nil and E.IsEditMode ~= nil and E.IsEditMode() == true
 end
+Driver.GlowsForCombat = GlowsForCombat
 
 -- How many glows an aura icon has (glow 1 plus the numbered ones).
 local function GlowSlots()
@@ -889,6 +902,9 @@ end
 -- holds. Any of: none of the plain parts does (the holder draws it then, so
 -- the glow never shows twice) and the aura part decides.
 local function GateOK(entry, k)
+    -- a higher trigger hides the glows under it (Drivers\AD_GlowOrder.lua)
+    local hf = entry.holder
+    if hf and hf._adHush and Factory.Hushed(hf, "slot" .. k) then return false end
     if not (entry.gated and entry.gated[k]) then return true end
     if SlotAny(entry.rec, k) then return Driver.GatePlainAny(entry.rec, k, entry.holder) ~= true end
     return Driver.GlowGateHolds(entry.rec, k, entry.holder)
@@ -898,6 +914,7 @@ end
 -- part holds): our own frame, never wiped by the aura's button.
 function Driver.HolderGateOn(rec, k, f)
     if not (rec and k and k > 1) or rec.kind == "aura" then return false end
+    if f and f._adHush and Factory.Hushed(f, "slot" .. k) then return false end
     local suf = tostring(k)
     if Store.Resolve(rec, "auraActive", "activeGlow" .. suf) ~= true then return false end
     local when = Store.Resolve(rec, "auraActive", "activeGlowWhen" .. suf)

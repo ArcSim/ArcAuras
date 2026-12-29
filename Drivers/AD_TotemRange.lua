@@ -631,7 +631,7 @@ function TR.Sync(a)
             L.art.stage:SetAlpha(on and ea or 0)
         end
         if L.top then
-            local on = live and wantTop and F.HoldsPicture(L.top.stage)
+            local on = live and wantTop and F.HoldsPicture(L.top.stage) and not F.Hushed(f, "totemRange")
             L.top.stage:SetShown(on)
             L.top.stage:SetAlpha(on and ea or 0)
             SetGlow(L.top, on)

@@ -10,6 +10,7 @@ Charge bar options, copying and fixes.
 - **Charge bars** - Cooldown text can sit on the refilling charge.
 - **Move or copy to** - Copy one item to another layout, same spot.
 - **Charge spells** - Option to show the GCD while recharging.
+- **Effects** - A glow can hide the glows of the triggers under it.
 
 ### Improvements
 
@@ -24,6 +25,7 @@ Charge bar options, copying and fixes.
 
 - **Charge bars** - The refill always shows on the right charge.
 - **Bar preview** - Charge bars show their cooldown text.
+- **Cooldown icons** - A charge given back by a proc shows at once.
 - **Import from Arc UI** - Charge bars keep their borders, colors and text spot.
 
 ## 3.5.8

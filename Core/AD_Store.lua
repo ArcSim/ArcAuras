@@ -2156,6 +2156,13 @@ function Store.Resolve(rec, section, field)
     return def and def.d
 end
 
+-- Where a section's values are saved for a record, in reading order: its own,
+-- its layout's, the kind's saved defaults (each a table or nil).
+function Store.SavedTables(rec, section)
+    local li, nd = InhOf(rec), DB.newDefaults[FamilyKey(rec)]
+    return rec.o and rec.o[section], li and li[section], nd and nd[section]
+end
+
 function Store.SetOverride(rec, section, field, value)
     -- the layout editor's rows write through a proxy (Store.LayoutProxy):
     -- the value lands in the layout, for everything inside it

@@ -65,7 +65,9 @@ function XA.Wants(rec, k)
     local active = XT.AuraState(rec, k) == "active"
     local cut = active and R(rec, k, "AlphaOn") == true
     local look = R(rec, k, "Desaturate") == true or R(rec, k, "TintEnabled") == true
-    return { top = R(rec, k, "Glow") == true, art = look and not cut, cut = cut }
+    -- a glow another trigger can hide may be drawn by Drivers\AD_GlowOrder.lua instead
+    local GO = NS.GlowOrder
+    return { top = R(rec, k, "Glow") == true and not (GO and GO.Owns(rec, k)), art = look and not cut, cut = cut }
 end
 
 local function Slots(rec)
@@ -432,9 +434,11 @@ local function SyncSlot(a, k, w)
     local DA = NS.DriverAura
     local ea = f:GetEffectiveAlpha()
     if type(ea) ~= "number" or not Plain(ea) then ea = 1 end
-    local shown = f:IsVisible() == true
+    local vis = f:IsVisible() == true
+    local hush = NS.Factory.Hushed(f, "xt" .. k)
     local kept = {}
     for _, part in ipairs(XA.PARTS) do
+        local shown = vis and not (hush and part == "top")
         if w and w[part] and ids then
             local key = part .. ":" .. unit
             local into, intoLvl = GlowInto(rec, k, part)
@@ -577,6 +581,11 @@ function XA.EnsureEvents()
         end)
     end
 end
+
+-- shared with the glows' order (Drivers\AD_GlowOrder.lua)
+function XA.IDMap(ids) return IDMap(ids) end
+XA.CanBuild, XA.HolderSize, XA.Aim = CanBuild, HolderSize, Aim
+XA.Plain, XA.ShownAlpha = Plain, ShownAlpha
 
 -- Every (re)style of an icon that takes triggers lands here, after its own
 -- driver attached (its stage made, its look staged).

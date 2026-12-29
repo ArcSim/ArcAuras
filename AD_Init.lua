@@ -33,6 +33,8 @@ loader:SetScript("OnEvent", function(self, event, arg1)
         if NS.DriverAuraRows and NS.DriverAuraRows.PreBuild then
             NS.DriverAuraRows.PreBuild()
         end
+        -- a glow that hides the ones under it: before the triggers' own, whose glow it may draw
+        if NS.GlowOrder and NS.GlowOrder.PreBuild then NS.GlowOrder.PreBuild() end
         -- icons' triggers on an aura: their game buttons, parked
         if NS.ExtAuraTrig and NS.ExtAuraTrig.PreBuild then NS.ExtAuraTrig.PreBuild() end
         if t0 and NS.Perf then

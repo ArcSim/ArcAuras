@@ -257,6 +257,7 @@ L["%s has no opacity look."] = true
 L["%s has no tint look."] = true
 L["%s hide the bar but not its click area until combat ends."] = true
 L["%s hides the bar but not its click area until combat ends."] = true
+L["%s hides the glows under it"] = true
 L["%s icon"] = true
 L["%s in range"] = true
 L["%s in the game's own color"] = true
@@ -1098,6 +1099,7 @@ L["Aura duration (s)"] = true
 L["Aura edge color"] = true
 L["Aura edge scale"] = true
 L["Aura finish flash"] = true
+L["Aura glow hides the glows under it"] = true
 L["Aura group  -  %d icon"] = true
 L["Aura group  -  %d icons"] = true
 L["Aura groups"] = true
@@ -1371,6 +1373,7 @@ L["Can't use it: Glow color"] = true
 L["Can't use it: Glow dark backing line"] = true
 L["Can't use it: Glow fade out (seconds)"] = true
 L["Can't use it: Glow frame level"] = true
+L["Can't use it: Glow hides the glows under it"] = true
 L["Can't use it: Glow in the game's own color"] = true
 L["Can't use it: Glow intensity"] = true
 L["Can't use it: Glow line length (0 = auto)"] = true
@@ -1645,6 +1648,7 @@ L["Cooldown glow color"] = true
 L["Cooldown glow dark backing line"] = true
 L["Cooldown glow fade out (seconds)"] = true
 L["Cooldown glow frame level"] = true
+L["Cooldown glow hides the glows under it"] = true
 L["Cooldown glow in the game's own color"] = true
 L["Cooldown glow intensity"] = true
 L["Cooldown glow line length (0 = auto)"] = true
@@ -2563,6 +2567,7 @@ L["Glow fade out (seconds)"] = true
 L["Glow for"] = true
 L["Glow frame level"] = true
 L["Glow from this many stacks"] = true
+L["Glow hides the glows under it"] = true
 L["Glow in the game's own color"] = true
 L["Glow intensity"] = true
 L["Glow line length (0 = auto)"] = true
@@ -2757,6 +2762,8 @@ L["Hide charge count at zero"] = true
 L["Hide duration while charges remain"] = true
 L["Hide from Home"] = true
 L["Hide icon art"] = true
+L["Hide lower glows"] = true
+L["Hide lower glows can't work with the glow of %s."] = true
 L["Hide minimap button"] = true
 L["Hide names"] = true
 L["Hide passive trinkets"] = true
@@ -2998,6 +3005,7 @@ L["In stock: Glow color"] = true
 L["In stock: Glow dark backing line"] = true
 L["In stock: Glow fade out (seconds)"] = true
 L["In stock: Glow frame level"] = true
+L["In stock: Glow hides the glows under it"] = true
 L["In stock: Glow in the game's own color"] = true
 L["In stock: Glow intensity"] = true
 L["In stock: Glow line length (0 = auto)"] = true
@@ -3660,6 +3668,7 @@ L["No weapon: Glow color"] = true
 L["No weapon: Glow dark backing line"] = true
 L["No weapon: Glow fade out (seconds)"] = true
 L["No weapon: Glow frame level"] = true
+L["No weapon: Glow hides the glows under it"] = true
 L["No weapon: Glow in the game's own color"] = true
 L["No weapon: Glow intensity"] = true
 L["No weapon: Glow line length (0 = auto)"] = true
@@ -3716,6 +3725,7 @@ L["Not enough resource: Glow color"] = true
 L["Not enough resource: Glow dark backing line"] = true
 L["Not enough resource: Glow fade out (seconds)"] = true
 L["Not enough resource: Glow frame level"] = true
+L["Not enough resource: Glow hides the glows under it"] = true
 L["Not enough resource: Glow in the game's own color"] = true
 L["Not enough resource: Glow intensity"] = true
 L["Not enough resource: Glow line length (0 = auto)"] = true
@@ -4073,6 +4083,7 @@ L["Out of stock: Glow color"] = true
 L["Out of stock: Glow dark backing line"] = true
 L["Out of stock: Glow fade out (seconds)"] = true
 L["Out of stock: Glow frame level"] = true
+L["Out of stock: Glow hides the glows under it"] = true
 L["Out of stock: Glow in the game's own color"] = true
 L["Out of stock: Glow intensity"] = true
 L["Out of stock: Glow line length (0 = auto)"] = true
@@ -4099,6 +4110,7 @@ L["Out-of-range glow color"] = true
 L["Out-of-range glow dark backing line"] = true
 L["Out-of-range glow fade out (seconds)"] = true
 L["Out-of-range glow frame level"] = true
+L["Out-of-range glow hides the glows under it"] = true
 L["Out-of-range glow in the game's own color"] = true
 L["Out-of-range glow intensity"] = true
 L["Out-of-range glow line length (0 = auto)"] = true
@@ -4438,6 +4450,7 @@ L["Proc glow color"] = true
 L["Proc glow dark backing line"] = true
 L["Proc glow fade out (seconds)"] = true
 L["Proc glow frame level"] = true
+L["Proc glow hides the glows under it"] = true
 L["Proc glow in the game's own color"] = true
 L["Proc glow intensity"] = true
 L["Proc glow line length (0 = auto)"] = true
@@ -4557,6 +4570,7 @@ L["Ready glow color"] = true
 L["Ready glow dark backing line"] = true
 L["Ready glow fade out (seconds)"] = true
 L["Ready glow frame level"] = true
+L["Ready glow hides the glows under it"] = true
 L["Ready glow in the game's own color"] = true
 L["Ready glow intensity"] = true
 L["Ready glow line length (0 = auto)"] = true
@@ -4616,6 +4630,7 @@ L["Recharging glow color"] = true
 L["Recharging glow dark backing line"] = true
 L["Recharging glow fade out (seconds)"] = true
 L["Recharging glow frame level"] = true
+L["Recharging glow hides the glows under it"] = true
 L["Recharging glow in the game's own color"] = true
 L["Recharging glow intensity"] = true
 L["Recharging glow line length (0 = auto)"] = true
@@ -5343,6 +5358,7 @@ L["Suggested glow color"] = true
 L["Suggested glow dark backing line"] = true
 L["Suggested glow fade out (seconds)"] = true
 L["Suggested glow frame level"] = true
+L["Suggested glow hides the glows under it"] = true
 L["Suggested glow in the game's own color"] = true
 L["Suggested glow intensity"] = true
 L["Suggested glow line length (0 = auto)"] = true
@@ -5927,6 +5943,7 @@ L["Toggle glow color"] = true
 L["Toggle glow dark backing line"] = true
 L["Toggle glow fade out (seconds)"] = true
 L["Toggle glow frame level"] = true
+L["Toggle glow hides the glows under it"] = true
 L["Toggle glow in the game's own color"] = true
 L["Toggle glow intensity"] = true
 L["Toggle glow line length (0 = auto)"] = true
@@ -6018,6 +6035,7 @@ L["Trigger: Glow color"] = true
 L["Trigger: Glow dark backing line"] = true
 L["Trigger: Glow fade out (seconds)"] = true
 L["Trigger: Glow frame level"] = true
+L["Trigger: Glow hides the glows under it"] = true
 L["Trigger: Glow in the game's own color"] = true
 L["Trigger: Glow intensity"] = true
 L["Trigger: Glow line length (0 = auto)"] = true
@@ -6163,6 +6181,7 @@ L["Usable glow color"] = true
 L["Usable glow dark backing line"] = true
 L["Usable glow fade out (seconds)"] = true
 L["Usable glow frame level"] = true
+L["Usable glow hides the glows under it"] = true
 L["Usable glow in the game's own color"] = true
 L["Usable glow intensity"] = true
 L["Usable glow line length (0 = auto)"] = true
@@ -6270,6 +6289,7 @@ L["Warning glow color"] = true
 L["Warning glow dark backing line"] = true
 L["Warning glow fade out (seconds)"] = true
 L["Warning glow frame level"] = true
+L["Warning glow hides the glows under it"] = true
 L["Warning glow in the game's own color"] = true
 L["Warning glow intensity"] = true
 L["Warning glow line length (0 = auto)"] = true
@@ -6555,6 +6575,7 @@ L["While the timer is idle at 0 stacks, the count shows this many: a pool reads 
 L["While the timer runs"] = true
 L["While the weapon has it"] = true
 L["While this bar is not loaded, its count stops until the next reset."] = true
+L["While this glow shows, no trigger lower in the list glows."] = true
 L["While this icon is not loaded, its count stops until the next reset."] = true
 L["While this many of its totems are out"] = true
 L["While this page is open the window can be dragged, locked or not."] = true

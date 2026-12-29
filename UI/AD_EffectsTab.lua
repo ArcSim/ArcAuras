@@ -466,7 +466,7 @@ local function Wrap(def, fx, single)
     w.labelW = EF.LABEL_W
     if fx == "glow" then
         local fields, brk = {}, {}
-        local native
+        local native, combat
         for _, f in ipairs(def.fields) do
             local part = GlowPart(f)
             if part == "Native" then native = f
@@ -477,7 +477,9 @@ local function Wrap(def, fx, single)
                     native = nil
                 end
             end
-            if part == "Type" or part == "CombatOnly" then brk[f] = true end
+            -- what the glow waits for and hides stand on one line
+            if part == "Type" or part == "CombatOnly" or (part == "HideLower" and not combat) then brk[f] = true end
+            combat = combat or part == "CombatOnly"
         end
         if native then fields[#fields + 1] = native end
         w.fields, w.breakBefore = fields, brk
@@ -697,58 +699,15 @@ local function OrderKey(c)
     if DA ~= nil and DA.ORDER_SPELL_KEYS ~= nil and DA.ORDER_SPELL_KEYS[key] == true then return key end
     return nil
 end
-local function InBlock(k) return k == "overlay" or k:find("^stacks") ~= nil end
--- the listed movable keys, top first: the stored order, then each new one in
--- its default place (a stacks state over the aura, a spell state at the foot)
+local function InBlock(k) return NS.Factory.InAuraBlock(k) end
+-- the listed movable keys, top first (Factory.OrderSeq: the glows rank by the same list)
 local function OrderKeys(r, cards)
-    local have, order = {}, {}
+    local have = {}
     for _, c in ipairs(cards) do
         local k = OrderKey(c)
-        if k and not have[k] then
-            have[k] = true
-            order[#order + 1] = k
-        end
+        if k then have[k] = true end
     end
-    -- a spell state not placed yet goes where today's rules put it
-    local rank = {}
-    for i, k in ipairs(NS.Factory.DefaultSpellOrder(r)) do rank[k] = i end
-    table.sort(order, function(x, y)
-        local bx, by = InBlock(x), InBlock(y)
-        if bx ~= by then return bx end
-        if bx then return x < y end
-        return (rank[x] or 99) < (rank[y] or 99)
-    end)
-    local seq, placed = {}, {}
-    local s = Store.Resolve(r, "auraActive", "lookOrder")
-    if type(s) == "string" then
-        for k in s:gmatch("[^,]+") do
-            if have[k] and not placed[k] then
-                seq[#seq + 1] = k
-                placed[k] = true
-            end
-        end
-    end
-    local function At(k)
-        for i, x in ipairs(seq) do if x == k then return i end end
-    end
-    if have.overlay and not placed.overlay then
-        -- under the stored stacks, over every stored spell state
-        local i = 1
-        while seq[i] and InBlock(seq[i]) do i = i + 1 end
-        table.insert(seq, i, "overlay")
-        placed.overlay = true
-    end
-    for _, k in ipairs(order) do
-        if not placed[k] then
-            if InBlock(k) then
-                table.insert(seq, At("overlay") or 1, k)
-            else
-                seq[#seq + 1] = k
-            end
-            placed[k] = true
-        end
-    end
-    return seq
+    return NS.Factory.OrderSeq(r, have)
 end
 EF.OrderKeys = OrderKeys
 -- seq with key moved one step (dir "up" / "down"), or nil where it cannot go:
@@ -1215,6 +1174,26 @@ function EF.CardWords(r, c)
         return name, rule
     end
     return name, ""
+end
+
+-- Why a glow has no Hide lower glows row: a glow in the list it can't be told
+-- apart from in combat (Drivers\AD_GlowOrder.lua); nil = it has its row.
+function EF.HideNote(r, section, sw)
+    local GO = NS.GlowOrder
+    if not (GO and r) or r._adMulti or r._adDefaults or Store.Resolve(r, section, sw) ~= true then return nil end
+    local pre = section == "auraActive" and "overlay" or sw:gsub("Glow$", "")
+    local key = GO.BlockedKey(r, pre)
+    if key == nil or key == pre then return nil end
+    for _, c in ipairs(EF.Cards(r)) do
+        local lane = c.st and c.st.combo and ("slot" .. c.st.combo) or c.key
+        for _, w in ipairs(not c.i and GO.KINDS[r.kind] or {}) do
+            if w.key == lane then lane = w.pre end
+        end
+        if lane == key and not c.i then
+            return Tr("Hide lower glows can't work with the glow of %s."):format((EF.CardWords(r, c)))
+        end
+    end
+    return nil
 end
 
 -- a state's when, as a line of its own ("While it is ready"); a record's own
@@ -2993,6 +2972,7 @@ function EF.Build(pg, ctx, vis, owner, under)
     end)
     EF.remove = rm
     local note = Font(ed, 11, COL.faint)
+    EF.note = note
 
     -- the lines: a Look line per state entry (kinds share keys with fields of
     -- their own), an own look's lines, the add under a state's look, and the

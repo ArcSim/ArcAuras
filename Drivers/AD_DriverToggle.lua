@@ -262,6 +262,7 @@ function DT.Apply(f, rec)
         and (only == nil or preview)
         and Store.Resolve(rec, "appearance", "forceHideIcon") ~= true
         and (preview or DT.On(rec))
+    if f._adHush then want = NS.Factory.Hush(f, rec, "toggle", want) end
     if not want then
         DT.Stop(f)
         return

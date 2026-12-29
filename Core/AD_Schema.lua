@@ -856,6 +856,16 @@ Schema.MASK_LABELS = { none = "Square", rounded = "Rounded square", circle = "Ci
 -- one tooltip for the row on every tier and the Settings switch
 local PING_DESC = "A ping on a spell, item or trinket icon tells your group how its cooldown stands. Off: the ping goes to the world behind it."
 
+-- Hide lower glows on trigger pre's glow: offered only where every glow under
+-- it can be told apart in combat (Drivers\AD_GlowOrder.lua).
+function Schema.HideLowerGate(pre, also)
+    return function(rec)
+        if also and not also(rec) then return false end
+        local GO = NS.GlowOrder
+        return GO == nil or GO.BlockedKey(rec, pre) == nil
+    end
+end
+
 Schema.icon = {
     appearance = { push = true, inherit = true, fields = {
         -- skin: a Masque skin draws it (Core\AD_Skins.lua); its row steps aside
@@ -2100,6 +2110,13 @@ Schema.icon = {
             end,
             desc = "The glow waits for combat; out of combat the icon shows without it.",
             dep = { field = "activeGlow" } },
+        -- (an aura that covers the icon hides them as it is)
+        activeGlowHideLower = { d = false, t = "bool", kinds = SPX, label = "Aura glow hides the glows under it",
+            showIf = Schema.HideLowerGate("overlay", function(rec)
+                return not (NS.Factory and NS.Factory.AuraCovers and NS.Factory.AuraCovers(rec))
+            end),
+            desc = "While this glow shows, no trigger lower in the list glows.",
+            dep = { { field = "activeGlow" }, { field = "activeGlowWhen", value = "always" } } },
         -- A combined trigger on a cooldown icon's aura glow ("Ready and aura
         -- missing"): the spell's states and the conditions the glow also waits
         -- for, comma lists. The Effects tab's WHEN row writes them.
@@ -2594,8 +2611,13 @@ Schema.GLOW_LANE_WORDS = { ready = "Glow", cooldown = "Cooldown glow", proc = "P
     usable = "Usable glow", warn = "Warning glow", toggle = "Toggle glow", assist = "Suggested glow",
     range = "Out-of-range glow", recharge = "Recharging glow", totemRange = "Out of range glow",
     idle = "Ready glow", active = "Active glow" }
+-- the state glows that can hide the ones under them; the aura's, the counts' and
+-- a totem's out of range are drawn by the game's own buttons
+Schema.GLOW_HIDES = { ready = true, cooldown = true, proc = true, usable = true, warn = true, toggle = true,
+    assist = true, range = true, recharge = true, idle = true, unusable = true, nomana = true, out = true,
+    stock = true, noWeapon = true }
 Schema.LANE_LABELS = { native = "%s in the game's own color", backing = "%s dark backing line",
-    fade = "%s fade out (seconds)" }
+    fade = "%s fade out (seconds)", hide = "%s hides the glows under it" }
 -- the count glows' rows read as a state's own glow rows ("Glow style", "Glow in the game's own color")
 Schema.GLOW_LANE_WORDS.stacks = "Glow"
 Schema.GLOW_LANE_WORDS.charges = "Glow"
@@ -2838,6 +2860,13 @@ do
                     fmt = "%g", label = Schema.LANE_LABELS.fade:format(word),
                     desc = "How long the button glow takes to fade when it stops. 0: it goes at once.",
                     dep = { { field = sw }, { field = ty, value = "button" } } })
+            end
+            -- a trigger that hides the glows under it (Drivers\AD_GlowOrder.lua)
+            if Schema.GLOW_HIDES[pre] or pre:find("^xt") then
+                fields[pre .. "GlowHideLower"] = Lane({ d = false, t = "bool", label = Schema.LANE_LABELS.hide:format(word),
+                    desc = "While this glow shows, no trigger lower in the list glows.",
+                    dep = { field = sw } })
+                fields[pre .. "GlowHideLower"].showIf = Schema.HideLowerGate(pre, tdef.showIf)
             end
             local on = Schema.NativeGlowOn(sec, pre .. "GlowNative", ty)
             local cdef = fields[pre .. "GlowColor"]

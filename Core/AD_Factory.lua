@@ -536,6 +536,8 @@ local CdNum = {}
 
 local function BuildFrame(rec)
     local f = CreateFrame("Frame", nil, UIParent)
+    -- its glows' order, asked by every glow update: false = nothing set
+    f._adHush, f._adHushTurned = false, false
     f:SetSize(36, 36)
     f:EnableMouse(false)
 
@@ -1036,6 +1038,7 @@ function Factory.Release(id)
         Factory.StopRangeGlow(f)
         Factory.StopRechargeGlow(f)
         if NS.StateFx then NS.StateFx.Drop(f) end
+        if NS.GlowOrder then NS.GlowOrder.Drop(f) end
         if NS.ExtTriggers then NS.ExtTriggers.Drop(id) end
         f._adStateSig = nil   -- the lanes just stopped: the next feed repaints
         Factory.SetPhase(f, nil, false)
@@ -2860,6 +2863,8 @@ function Factory.ApplyStyle(f, rec)
     f._adStateSig = nil
     -- a merged trigger's glows read their settings again (DriverAura.PlainGates)
     f._adGated = nil
+    -- a trigger that hides the glows under it (nothing set: nil, and no lane asks)
+    if NS.GlowOrder and not f._adPreview then NS.GlowOrder.Style(f, rec) end
     local forceHide = R("appearance", "forceHideIcon") == true
     f.icon:SetShown(not forceHide)
     local L, Rt, T, B = IconTexCoords(rec)
@@ -3208,6 +3213,7 @@ function Factory.ApplyStyle(f, rec)
     if NS.DriverToggle then NS.DriverToggle.Sync(f, rec) end
     -- the suggested glow follows the game's Assisted Highlight
     if NS.DriverAssist then NS.DriverAssist.Sync(f, rec) end
+    if NS.GlowOrder and f._adHushTurned then NS.GlowOrder.Settle(f, rec) end
     -- a special icon's texts are its templates expanded, so it paints again
     if rec.kind == "special" and NS.SpecialIcon then NS.SpecialIcon.Restyle(f, rec) end
     -- so are a Custom Icon's in deck mode
@@ -4083,8 +4089,20 @@ function Factory.ApplyChargeGate(st, g, w, h, reach, L, rec, f, cutOK)
         -- the level its glow counts from: the holder's, as the icon's lanes do
         face._adLevel = L
         CountGlow(face, rec, g.glow and g or nil, w, h, 1, Factory.CHARGES_GLOW, fill, G)
+        if f then
+            f._adChargeFace = face
+            Factory.ChargeGlowHush(f)
+        end
     end
     return cb
+end
+-- the charges glow under a trigger that hides the glows below it
+function Factory.ChargeGlowHush(f)
+    local face = f._adChargeFace
+    if not face then return end
+    local hush = Factory.Hushed(f, "charges")
+    if hush or face._adHushed then face:SetAlpha(hush and 0 or 1) end
+    face._adHushed = hush or nil
 end
 
 -- A charges state with a copy look in play (the options window shows the plain look).
@@ -6249,9 +6267,11 @@ end
 -- duration runs, on the rung its overlay had; Missing and Always ones stay
 -- with the holder.
 local function PhaseGlows(f, rec, on)
-    local host = f._adPhaseGlow
     local want = on and Store.Resolve(rec, "appearance", "forceHideIcon") ~= true
         and Store.Resolve(rec, "auraActive", "activeGlow") == true and not Factory.HolderGlowOn(rec, 1)
+    if f._adHush then want = Factory.Hush(f, rec, "overlay", want) end
+    -- read after Hush: it can come back through here and make the host
+    local host = f._adPhaseGlow
     if not want and not host then return end
     if not host then
         host = CreateFrame("Frame", nil, f)
@@ -6267,6 +6287,7 @@ local function PhaseGlows(f, rec, on)
     if type(h) ~= "number" or (issecretvalue and issecretvalue(h)) then h = w end
     Factory.SetAuraButtonGlow(host, rec, want, w, h, Factory.AuraGlowAlpha(rec), 1)
 end
+Factory.PhaseGlows = PhaseGlows
 
 -- A totem's time or a set duration runs on the icon's own cooldown
 -- (Drivers\AD_DriverPhase.lua) and wears the Active look, as an aura over
@@ -6406,6 +6427,53 @@ function Factory.SpellOrder(rec)
     end
     rec._adSpellOrderStr, rec._adSpellOrder = s, out
     return out
+end
+-- The whole list's movable keys, top first: the stored order, then each new
+-- one in its default place (a stacks state over the aura, a spell state at the
+-- foot). have: the keys the list shows, as a set. The Effects tab draws it and
+-- the glows are ranked by it (Drivers\AD_GlowOrder.lua).
+function Factory.InAuraBlock(k) return k == "overlay" or k:find("^stacks") ~= nil end
+function Factory.OrderSeq(rec, have)
+    local InBlock = Factory.InAuraBlock
+    local order, rank = {}, {}
+    for k in pairs(have) do order[#order + 1] = k end
+    -- a spell state not placed yet goes where today's rules put it
+    for i, k in ipairs(Factory.DefaultSpellOrder(rec)) do rank[k] = i end
+    table.sort(order, function(x, y)
+        local bx, by = InBlock(x), InBlock(y)
+        if bx ~= by then return bx end
+        if bx then return x < y end
+        return (rank[x] or 99) < (rank[y] or 99)
+    end)
+    local seq, placed = {}, {}
+    local s = Store.Resolve(rec, "auraActive", "lookOrder")
+    if type(s) == "string" then
+        for k in s:gmatch("[^,]+") do
+            if have[k] and not placed[k] then
+                seq[#seq + 1] = k
+                placed[k] = true
+            end
+        end
+    end
+    if have.overlay and not placed.overlay then
+        -- under the stored stacks, over every stored spell state
+        local i = 1
+        while seq[i] and InBlock(seq[i]) do i = i + 1 end
+        table.insert(seq, i, "overlay")
+        placed.overlay = true
+    end
+    for _, k in ipairs(order) do
+        if not placed[k] then
+            local at
+            if InBlock(k) then
+                for i, x in ipairs(seq) do if x == "overlay" then at = i end end
+                at = at or 1
+            end
+            table.insert(seq, at or (#seq + 1), k)
+            placed[k] = true
+        end
+    end
+    return seq
 end
 -- The ordered opacity and grey: the highest state that holds and has one
 -- decides; the state itself takes the lower opacity of the usability states
@@ -6972,12 +7040,13 @@ local function RestoreFadeSteps(grp)
 end
 
 -- The frame a lane's glows hang off: an icon's glow face, any other frame itself.
-local function GlowTarget(f)
-    return f._adGlowFace or f
+local function GlowTarget(f, key)
+    local own = f._adGlowFaces
+    return own and own[key] or f._adGlowFace or f
 end
 
 local function StopLane(f, key)
-    local r = GlowTarget(f)
+    local r = GlowTarget(f, key)
     local tg = r["_adTexGlow" .. key]
     if tg then
         HideGlowParts(tg, nil)
@@ -7025,7 +7094,7 @@ end
 -- applied after the start (it takes a level but never a strata)
 local GLOW_FIELDS = { "_PixelGlow", "_AutoCastGlow", "_ButtonGlow", "_ProcGlow" }
 local function GlowFrameFor(f, key)
-    local r = GlowTarget(f)
+    local r = GlowTarget(f, key)
     for _, pre in ipairs(GLOW_FIELDS) do
         local g = r[pre .. key]
         if g then return g end
@@ -7036,6 +7105,7 @@ end
 -- strata would ride a recycled frame into its next user. The marker puts it
 -- back once the setting returns to "inherit".
 local function ApplyStrata(f, key, strata)
+    if f._adGlowFaces and f._adGlowFaces[key] then strata = nil end
     local g = GlowFrameFor(f, key)
     if not (g and g.SetFrameStrata) then return end
     if strata and strata ~= "inherit" then
@@ -7055,6 +7125,17 @@ local function LaneAllowed(f, lane)
     return only == nil or only == lane
 end
 Factory.LaneAllowed = LaneAllowed
+-- A higher trigger set to hide the glows under it (Drivers\AD_GlowOrder.lua):
+-- the lane's own answer in, what it may draw out. Nothing set: untouched.
+function Factory.Hush(f, rec, pre, want)
+    if not f._adHush then return want end
+    return NS.GlowOrder.Want(f, rec, pre, want)
+end
+-- the same question for a look that is no lane of the icon's, by its key
+function Factory.Hushed(f, key)
+    local P = f ~= nil and f._adHush or nil
+    return P ~= nil and NS.GlowOrder.Hushed(P, key)
+end
 
 -- A state at 0 opacity hides the icon, and its glows with it: they ride the
 -- frame, which the state's dim never touches (SetState re-runs them after it).
@@ -7082,7 +7163,7 @@ end
 -- per-lane host at the lane's level and strata; the icon is ours, so groups
 -- just play.
 local function TexLaneStart(f, key, gtype, p)
-    local r = GlowTarget(f)
+    local r = GlowTarget(f, key)
     local host = r["_adTexGlow" .. key]
     if not host then
         host = CreateFrame("Frame", nil, r)
@@ -7103,7 +7184,7 @@ local function TexLaneStart(f, key, gtype, p)
         host:SetFrameLevel(lvl + (p.level or GLOW_LEVEL))
     end
     -- the same strata marker rule as the library frames (ApplyStrata)
-    if p.strata and p.strata ~= "inherit" then
+    if p.strata and p.strata ~= "inherit" and not (f._adGlowFaces and f._adGlowFaces[key]) then
         host:SetFrameStrata(p.strata)
         host._adStrataOverride = p.strata
     elseif host._adStrataOverride then
@@ -7185,7 +7266,7 @@ local function StartLane(f, key, gtype, p)
     end
     local LCG = GetLCG()
     if not LCG then return end
-    local r = GlowTarget(f)
+    local r = GlowTarget(f, key)
     local lvl = p.level or GLOW_LEVEL
     -- the game's own colour: no colour handed in, so the gold art stays untinted
     local color = p.color
@@ -7271,6 +7352,7 @@ function Factory.SetProcGlow(f, rec, on)
     local want = on and R("states", "procGlow") == true
         and R("appearance", "forceHideIcon") ~= true
         and LaneAllowed(f, "proc") and not Factory.GlowHidden(f)
+    if f._adHush then want = Factory.Hush(f, rec, "proc", want) end
     if not want then
         Factory.StopProcGlow(f)
         return
@@ -7650,6 +7732,7 @@ function Factory.UpdateGlow(f, rec, ready)
     end
     -- an enchant whose glow waits for the last seconds (DriverEnchant keeps this)
     if want and rec.kind == "enchant" and f._adEnchEarly then want = false end
+    if f._adHush then want = Factory.Hush(f, rec, "ready", want) end
     if not want then
         Factory.StopReadyGlow(f)
         return
@@ -7709,6 +7792,7 @@ function Factory.UpdateUsableGlow(f, rec)
         and not InCombatLockdown() then
         want = false
     end
+    if f._adHush then want = Factory.Hush(f, rec, "usable", want) end
     if not want then
         Factory.StopUsableGlow(f)
         return
@@ -7763,6 +7847,7 @@ function Factory.UpdateRechargeGlow(f, rec)
         and not InCombatLockdown() then
         want = false
     end
+    if f._adHush then want = Factory.Hush(f, rec, "recharge", want) end
     if not want then
         Factory.StopRechargeGlow(f)
         return
@@ -7817,6 +7902,7 @@ function Factory.UpdateIdleGlow(f, rec)
         and not InCombatLockdown() then
         want = false
     end
+    if f._adHush then want = Factory.Hush(f, rec, "idle", want) end
     if not want then
         Factory.StopIdleGlow(f)
         return
@@ -7871,6 +7957,7 @@ function Factory.UpdateRangeGlow(f, rec)
         and not InCombatLockdown() then
         want = false
     end
+    if f._adHush then want = Factory.Hush(f, rec, "range", want) end
     if not want then
         Factory.StopRangeGlow(f)
         return
@@ -7928,6 +8015,7 @@ function Factory.UpdateCooldownGlow(f, rec)
         and not InCombatLockdown() then
         want = false
     end
+    if f._adHush then want = Factory.Hush(f, rec, "cooldown", want) end
     if not want then
         Factory.StopCooldownGlow(f)
         return

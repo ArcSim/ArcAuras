@@ -69,6 +69,7 @@ function AS.Apply(f, rec)
     local want = AS.Wanted(rec) and (only == nil or preview)
         and Store.Resolve(rec, "appearance", "forceHideIcon") ~= true
         and (preview or AS.On(rec))
+    if f._adHush then want = NS.Factory.Hush(f, rec, "assist", want) end
     if not want then
         AS.Stop(f)
         return

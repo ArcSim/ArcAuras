@@ -998,6 +998,10 @@ Schema.icon = {
         preserveSwipe = { adv = "text", d = false, t = "bool", label = "Keep the swipe bright while dimmed",
             desc = "The cooldown swipe keeps its own opacity while the icon dims, so only the art fades." },
         procOverride = { d = false, t = "bool", kinds = SP, label = "Proc overrides dim" },
+        -- A lit proc takes the states' grey and their tint off. Out of range,
+        -- no resource and can't use keep theirs: they say why a press fails.
+        procFullColor = { d = false, t = "bool", kinds = SP, label = "Proc shows full color",
+            desc = "The grey and the tint go while the proc is up. Out of range and not enough resource still tint it." },
         -- With the ready alpha at 0, a reactive ability shows only while
         -- usable. Out of range counts as usable; the range tint marks it.
         usableOverride = { d = false, t = "bool", kinds = SP, label = "Usable overrides dim" },
@@ -1014,7 +1018,10 @@ Schema.icon = {
         -- Which state a proc's full opacity covers; recharging counts as on cooldown.
         procOverrideWhen = { d = "always", t = "enum", values = { "always", "ready", "cooldown" }, kinds = SP,
             labels = { always = "Ready or on cooldown", ready = "Only while ready", cooldown = "Only while on cooldown" },
-            label = "When a proc lifts it", dep = { field = "procOverride" } },
+            label = "When a proc lifts it", dep = { field = "procOverride", orShows = function(rec)
+                local St = NS.Store
+                return rec ~= nil and St ~= nil and St.Resolve(rec, "states", "procFullColor") == true
+            end }, desc = "A charge spell getting a charge back counts as on cooldown." },
         -- Which state the kept-bright texts cover.
         preserveTextWhen = { adv = "text", d = "always", t = "enum", values = { "always", "ready", "cooldown" }, kinds = CDGB,
             labels = { always = "Ready or on cooldown", ready = "Only while ready", cooldown = "Only while on cooldown" },
@@ -1119,6 +1126,11 @@ Schema.icon = {
         cooldownTintColor = { d = { 0.5, 0.5, 0.5, 1 }, t = "color", kinds = CDST, label = "Cooldown tint color", dep = { field = "cooldownTintEnabled" } },
         -- On by default, mirroring Blizzard's own proc overlay.
         procGlow = { d = true, t = "bool", kinds = SP, label = "Proc glow" },
+        -- The game keeps some procs lit through the cooldown (an execute's).
+        procGlowWhen = { d = "always", t = "enum", values = { "always", "ready", "cooldown" }, kinds = SP,
+            labels = { always = "Ready or on cooldown", ready = "Only while ready", cooldown = "Only while on cooldown" },
+            label = "When the proc glow shows", dep = { field = "procGlow" },
+            desc = "A charge left counts as ready." },
         procGlowType = { d = "proc", t = "enum", values = PROC_GLOW_STYLES, labels = GLOW_STYLE_LABELS, kinds = SP, label = "Proc glow style", dep = { field = "procGlow" } },
         procGlowColor = { d = { 0.95, 0.95, 0.32, 1 }, t = "color", kinds = SP, label = "Proc glow color", dep = { field = "procGlow" } },
         procGlowSpeed = { adv = "glow", d = 0.4, t = "num", min = 0.05, max = 1, kinds = SP, label = "Proc glow speed",

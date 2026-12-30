@@ -1389,7 +1389,7 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
         cb:HookScript("OnLeave", function() cb:SetHover(false) end)
         P.ctrl = cb
         P.sync = function() cb:SetOn(Get() == on) end
-    elseif t == "enum" or t == "sound" or (t == "id" and fdef.auraSpellPick) then
+    elseif t == "enum" or t == "sound" or (t == "text" and fdef.font) or (t == "id" and fdef.auraSpellPick) then
         local items, get, set
         if t == "enum" then
             items = function()
@@ -1414,14 +1414,22 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
                 return type(v) == "string" and v or ""
             end
             set = function(v) Put(type(v) == "string" and v or "") end
+        elseif t == "text" then
+            -- the font list the Text tab offers; "" is the game's own
+            items = Options.FontItems
+            get = function()
+                local v = Get()
+                return (v == nil or v == "") and "Default" or v
+            end
+            set = function(v) Put((v == "Default") and "" or v) end
         else
             items = function() return Options.AuraGlowForItems(ctx()) end
             get = function() return Options.AuraGlowForValue(ctx(), section, field) end
             set = function(v) Put(tonumber(v) or 0) end
         end
-        -- a sound field keeps a set width: sized to the longest sound name it
+        -- a sound or font field keeps a set width: sized to its longest name it
         -- ran past the editor's edge, and its pullout with it
-        local fixed = t == "sound"
+        local fixed = t == "sound" or t == "text"
         local dd = AT.MakeDropdown(owner, ed, fixed and ET.SOUND_W or nil, items, get, set, function() relay() end)
         P.ctrl = dd
         P.sync = function()
@@ -1431,6 +1439,11 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
         if not fixed then
             P.fit = function(room)
                 dd._capW = ET.ShrinkBy(dd, P.width() - room, 80)
+                return P.width()
+            end
+        elseif t == "text" then
+            P.fit = function(room)
+                dd:SetWidth(math.max(80, math.min(ET.SOUND_W, math.floor(room - LW() - 4))))
                 return P.width()
             end
         end

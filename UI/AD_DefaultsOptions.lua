@@ -866,10 +866,11 @@ function D.BuildFamily(family, host)
                 end
             end
             if #fields > 0 then
-                local key = b.tab .. "\1" .. (b.sub or "") .. "\1" .. b.title
+                local sub = b.defaultsSub or b.sub
+                local key = b.tab .. "\1" .. (sub or "") .. "\1" .. b.title
                 local s = byKey[key]
                 if not s then
-                    s = { tab = b.tab, sub = b.sub, title = b.title, blocks = {} }
+                    s = { tab = b.tab, sub = sub, title = b.title, blocks = {} }
                     byKey[key] = s
                     P.order[#P.order + 1] = s
                 end

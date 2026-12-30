@@ -477,6 +477,8 @@ A button that shows and uses the trinket you wear in this slot, whichever it is.
 A cast that finishes, one that is interrupted, then a channel.
 A cast while it runs: start it over, add the seconds to what is left, leave it running, or end it.
 A charge left and another coming back, over and over: the Recharging look, with its opacity, grey out, tint and glow.
+A charge left counts as ready.
+A charge spell getting a charge back counts as on cooldown.
 A condition
 A condition holds
 A condition is true
@@ -529,6 +531,7 @@ A power bar; Automatic follows the power you are using.
 A proc glow ended
 A proc glow started
 A proc shows it at full opacity
+A proc shows it in full color
 A quarter turn: the bar becomes tall and thin, and its icon, texture and gradient turn with it.
 A raid pull
 A reactive ability lit up
@@ -2473,6 +2476,7 @@ Full Opacity When
 Full at (stacks)
 Full charges color
 Full charges color value
+Full color
 Full health color
 Full length of the aura
 Full length of the aura (sec)
@@ -4466,6 +4470,7 @@ Proc lit
 Proc loop (no burst)
 Proc marks
 Proc overrides dim
+Proc shows full color
 Proc sound
 Procs left
 Procs left, of the deck's
@@ -5083,6 +5088,7 @@ Shows Arc Pings above the window while it is unlocked or this page is open.
 Shows a drag handle on every layout. Drag it where you want, then lock.
 Shows as
 Shows it at full opacity
+Shows it in full color
 Shows it in the bag row while it is in your bags. It stays in the list either way.
 Shows max
 Shows only the rows where your default differs from Arc's.
@@ -5636,6 +5642,7 @@ The global name of a game frame, e.g. PlayerFrame or ElvUF_Player.
 The glow waits for combat; out of combat the bar shows without it.
 The glow waits for combat; out of combat the icon shows without it.
 The green outline and dark fill around each group while this window is open. Nothing shows groups as in play. Name tabs still work.
+The grey and the tint go while the proc is up. Out of range and not enough resource still tint it.
 The group
 The group stops showing and swapping it. + Use brings it back.
 The group takes its %s with it.
@@ -6416,6 +6423,7 @@ When the last charge is spent
 When the next draw is guaranteed
 When the proc glow of %s ends
 When the proc glow of %s starts
+When the proc glow shows
 When the slot empties
 When the timer ends
 When the timer of %s ends
@@ -6912,6 +6920,7 @@ from Settings
 from a stack count on
 from its profile '%s'
 full
+full color
 full opacity
 game says %s
 glow

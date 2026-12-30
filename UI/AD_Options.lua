@@ -1954,8 +1954,9 @@ end
 -- sub: the editor's sub-tab (b.sub; nil: a stacked or tab-wide block).
 -- extra: fx (an effect the state table draws), state (a state's look the
 -- table draws), labels (the block's own words for its rows), its own gates
--- kindOnly / when(rec), and defaultsOnly (a kind's own words for rows another
--- block already gives the layout looks). A merge widens the gates: one
+-- kindOnly / when(rec), defaultsOnly (a kind's own words for rows another
+-- block already gives the layout looks), and defaultsSub (its own sub-tab on
+-- the Defaults page, where its editor's one would be too long). A merge widens the gates: one
 -- registration without any opens the block to every kind (b.open), else any
 -- gate passes. Two registrations on different sub-tabs never merge.
 Options.LOOK_BLOCKS = Options.LOOK_BLOCKS or {}
@@ -1982,6 +1983,7 @@ function Options.LookBlock(family, tab, title, section, fields, sub, extra)
     if extra.fx then b.fx = true end
     if extra.state then b.state = true end
     if extra.defaultsOnly then b.defaultsOnly = true end
+    if extra.defaultsSub then b.defaultsSub = extra.defaultsSub end
     if extra.labels then
         b.labels = b.labels or {}
         for k, v in pairs(extra.labels) do b.labels[k] = v end
@@ -8253,6 +8255,14 @@ function Options.PreviewMode(rec)
     return m
 end
 
+-- Proc lit's preview stands on cooldown where its glow, or else its look, is
+-- set to show only then.
+function Options.PreviewProcCools(rec)
+    local function R(k) return Store.Resolve(rec, "states", k) end
+    if R("procGlow") == true and R("procGlowWhen") ~= "always" then return R("procGlowWhen") == "cooldown" end
+    return (R("procOverride") == true or R("procFullColor") == true) and R("procOverrideWhen") == "cooldown"
+end
+
 -- A charge spell: the preview offers its Recharging look.
 function Options.PreviewCharge(rec)
     local ET = Options.EditorTabs
@@ -8608,15 +8618,19 @@ local function PreviewApplyMode(rec, f)
     Factory.ApplyDurationVis(f, rec)
     if mode ~= "recharge" then f._adLoopUntil = nil end
     if mode == "loop" then
+        -- the proc is up in the ready phase, or on cooldown where it waits for that
+        local cools = Options.PreviewProcCools(rec)
         if prevPhase ~= "ready" then
             -- No charges, or a charge spell's Recharging
             Factory.SetProcGlow(f, rec, false)
             Factory.UpdateGlow(f, rec, false)
             Factory.SetState(f, rec, true, not rc)
+            if cools and not rc then Factory.SetProcGlow(f, rec, true) end
         else
+            if cools then Factory.SetProcGlow(f, rec, false) end
             Factory.SetState(f, rec, false, false)
             Factory.UpdateGlow(f, rec, true)
-            Factory.SetProcGlow(f, rec, true)
+            if not cools then Factory.SetProcGlow(f, rec, true) end
         end
     elseif mode == "recharge" then
         -- A charge left and another coming back, over and over: Recharging's
@@ -8632,8 +8646,14 @@ local function PreviewApplyMode(rec, f)
         Factory.SetState(f, rec, true, false)
     elseif mode == "proc" then
         f._adGlowLaneOnly = "proc"
-        f.cooldown:Clear()
-        Factory.SetState(f, rec, false, false)
+        local cools = Options.PreviewProcCools(rec)
+        if cools then
+            f.cooldown:SetCooldown(GetTime() - PREV_CD * 0.4, PREV_CD)
+            if f.cooldown.Pause then f.cooldown:Pause() end
+        else
+            f.cooldown:Clear()
+        end
+        Factory.SetState(f, rec, cools, cools)
         Factory.SetProcGlow(f, rec, true)
     elseif mode == "ready" then
         f._adGlowLaneOnly = "ready"
@@ -8704,8 +8724,9 @@ local function PreviewTick(_, dt)
         -- lane is event-driven, so it is re-asserted here (idempotent). An
         -- aura icon's holder has no proc lane, nor has a timer or a stance.
         if not aura and rec.kind ~= "timer" and rec.kind ~= "stance" then
-            Factory.SetProcGlow(prevIcon, rec, prevPhase == "ready")
-            if copy then Factory.SetProcGlow(copy, rec, prevPhase == "ready") end
+            local lit = prevPhase == (Options.PreviewProcCools(rec) and "cd" or "ready")
+            Factory.SetProcGlow(prevIcon, rec, lit)
+            if copy then Factory.SetProcGlow(copy, rec, lit) end
         end
         PreviewSyncHandles()
     end
@@ -10530,6 +10551,7 @@ local function BuildIconEditor(parent)
                 end
                 fields = keep
             end
+            if o.words then for f, w in pairs(o.words) do words[f] = w end end
             o.labels = words
             o.card = { when = when, word = switch }
             o.fx = section .. "." .. prefix .. (suffix or "")
@@ -10573,7 +10595,7 @@ local function BuildIconEditor(parent)
         -- a totem set to one totem: out, but its buff not on you
         Card("While out of range", "states", "totemRangeGlow", nil, "Glow while out of range", W.range,
             { kindOnly = { totem = true }, noLook = true })
-        Card("On proc", "states", "procGlow", nil, "Proc glow", W.proc, {})
+        Card("On proc", "states", "procGlow", nil, "Proc glow", W.proc, { words = { procGlowWhen = "While" } })
         Card("When usable", "states", "usableGlow", nil, "Glow when usable", W.usable, {})
         -- a spell's target out of range: the state the table styles too
         Card("When out of range", "states", "rangeGlow", nil, "Glow while out of range", W.outrange,
@@ -10881,16 +10903,17 @@ local function BuildIconEditor(parent)
         table.insert(SEC_LISTS[CT], { tab = CT, section = section, fields = fields, kindOnly = kindOnly, effList = true,
             parts = { { section = section, fields = fields } } })
     end
-    PushOnly("states", { "procOverride", "procOverrideWhen", "usableOverride", "usabilityOnCooldown",
+    PushOnly("states", { "procOverride", "procFullColor", "procOverrideWhen", "usableOverride", "usabilityOnCooldown",
         "usabilityReadyOnly", "usabilityAlphaReplaces", "readyGreyUsable" }, NOT_AURA)
     PushOnly("states", { "preserveDurationText", "preserveSwipe", "preserveTextWhen", "labelsFullOpacity",
         "ignoreHardICD", "skipShortLocks" }, NOT_AURA)
     PushOnly("auraMissing", { "missingPreserveText" }, "aura")
     PushOnly("auraActive", { "activePreserveText", "activePreserveSwipe", "activeLabelsBright" }, "aura")
     Options.BuildYield()
-    Options.LookBlock("icon", CT, "When states overlap", "states", { "procOverride", "procOverrideWhen", "usableOverride",
+    Options.LookBlock("icon", CT, "When states overlap", "states", { "procOverride", "procFullColor", "procOverrideWhen", "usableOverride",
         "usabilityOnCooldown", "usabilityReadyOnly", "usabilityAlphaReplaces", "readyGreyUsable" }, nil,
-        { kindOnly = NOT_AURA, labels = { procOverride = "A proc shows it at full opacity",
+        { kindOnly = NOT_AURA, defaultsSub = "When states overlap", labels = { procOverride = "A proc shows it at full opacity",
+            procFullColor = "A proc shows it in full color",
             usableOverride = "Usable shows it at full opacity" } })
     Options.LookBlock("icon", CT, "When states overlap", "states",
         { "preserveDurationText", "preserveSwipe", "preserveTextWhen", "labelsFullOpacity", "ignoreHardICD" },

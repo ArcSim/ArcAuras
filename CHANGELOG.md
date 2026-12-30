@@ -21,6 +21,8 @@ Charge bar options, copying and fixes.
 - **Search** - An x clears the text.
 - **Charge bars** - Charges can touch or share one border line.
 - **Aura glows** - Seconds left no longer needs the aura's length.
+- **Proc glow** - Can show only while ready, or only on cooldown.
+- **Procs** - Can show the icon in full color.
 
 ### Bug Fixes
 
@@ -28,6 +30,7 @@ Charge bar options, copying and fixes.
 - **Bar preview** - Charge bars show their cooldown text.
 - **Cooldown icons** - A charge given back by a proc shows at once.
 - **Aura glows** - Seconds left is right on extended dots.
+- **Aura stacks and time** - Font is a list again.
 
 ## 3.5.8
 

@@ -6549,13 +6549,14 @@ function Factory.DefaultSpellOrder(rec)
     local out = {}
     local function Add(k) out[#out + 1] = k end
     if R("usableOverride") == true then Add("usable") end
-    if R("procOverride") == true then Add("proc") end
+    local proc = R("procOverride") == true or R("procFullColor") == true
+    if proc then Add("proc") end
     Add("toggle")
     if rep then Add("unusable") Add("nomana") end
     Add("ready") Add("recharge") Add("idle") Add("cooldown")
     if not rep then Add("unusable") Add("nomana") end
     Add("range")
-    if R("procOverride") ~= true then Add("proc") end
+    if not proc then Add("proc") end
     if R("usableOverride") ~= true then Add("usable") end
     return out
 end
@@ -6820,8 +6821,9 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         if v == "cooldown" then return onCooldown and true or false end
         return true
     end
-    local procLift = f._adProcLit and R("states", "procOverride") == true
-        and StateWhen(R("states", "procOverrideWhen"))
+    local procHolds = f._adProcLit == true and StateWhen(R("states", "procOverrideWhen"))
+    local procLift = procHolds and R("states", "procOverride") == true
+    local procColor = procHolds and R("states", "procFullColor") == true
     local keepText = R("states", "preserveDurationText") ~= false and StateWhen(R("states", "preserveTextWhen"))
     if keepBright then
         f._adStateAlpha = 1
@@ -6923,10 +6925,18 @@ function Factory.SetState(f, rec, onCooldown, desatState)
                 grey = UGrey("rangeDesaturate") },
             toggle = { holds = f._adToggled == true, alpha = toggleA or nil,
                 grey = (lookT ~= nil and lookT) or (lookT == nil and R("states", "toggleDesaturate") == true) },
-            proc = { holds = procLift == true, alpha = 1 },
+            proc = { holds = procLift or procColor, alpha = procLift and 1 or nil },
             usable = { holds = not onCooldown and R("states", "usableOverride") == true
                 and (u == nil or (u == "range" and ((LU and LU.alpha) or R("states", "rangeAlpha") or 1) >= 1)), alpha = 1 },
         }
+        if procColor then
+            ord.proc.grey = false
+            -- under the state in the player's order: the state's tint stays too
+            for _, k in ipairs(order) do
+                if k == "proc" then break end
+                if k == bkey then procColor = false break end
+            end
+        end
         local a, g, win = Factory.OrderedLook(order, ord, bkey)
         if a ~= nil then f._adStateAlpha = a end
         ord._grey, ordWin = g, win
@@ -6987,6 +6997,8 @@ function Factory.SetState(f, rec, onCooldown, desatState)
             and f._adUsability ~= nil) then
         f.icon:SetDesaturated(true)
     end
+    -- a proc in full color takes the state's grey off, never the ones below
+    if procColor then f.icon:SetDesaturated(false) end
     -- No-resource, unusable or out of range can grey a castable icon apart from the cooldown desat.
     if usabOK and desatOK then
         local ucode = f._adUsability
@@ -7037,6 +7049,8 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     elseif castable and f._adToggled
         and (tintT == true or (tintT == nil and R("states", "toggleTintEnabled") == true)) then
         tc = (tintT and LT.tintColor) or R("states", "toggleTintColor") or { 1, 0.35, 0.35, 1 }
+    elseif procColor then
+        tc = nil
     elseif LB and LB.tint ~= nil then
         if LB.tint then tc = LB.tintColor or R("states", Factory.BUCKET_TINT[bucket]) or { 1, 1, 1, 1 } end
     elseif recharging then
@@ -7498,15 +7512,24 @@ function Factory.SetProcGlow(f, rec, on)
     on = on and true or false
     local changed = (f._adProcLit or false) ~= on
     f._adProcLit = on
-    -- a proc that lifts the icon to full opacity restyles its state, which
-    -- calls back here with the new opacity
-    if changed and f._adOnCooldown ~= nil and R("states", "procOverride") == true then
+    -- a proc that lifts the icon to full opacity or color restyles its state,
+    -- which calls back here with the new look
+    if changed and f._adOnCooldown ~= nil
+        and (R("states", "procOverride") == true or R("states", "procFullColor") == true) then
         Factory.SetState(f, rec, f._adOnCooldown, f._adDesatState)
         return
     end
     local want = on and R("states", "procGlow") == true
         and R("appearance", "forceHideIcon") ~= true
         and LaneAllowed(f, "proc") and not Factory.GlowHidden(f)
+    if want then
+        local when = R("states", "procGlowWhen")
+        if when == "ready" or when == "cooldown" then
+            -- a charge left can be cast: ready
+            local cooling = f._adOnCooldown == true and f._adRecharging ~= true
+            want = cooling == (when == "cooldown")
+        end
+    end
     if f._adHush then want = Factory.Hush(f, rec, "proc", want) end
     if not want then
         Factory.StopProcGlow(f)

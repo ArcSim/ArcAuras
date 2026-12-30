@@ -115,13 +115,22 @@ local SPLIT = { ["states.usableGlow"] = true, ["alerts.usableSoundEnabled"] = tr
 
 -- a rule that is a state's look: a proc or Usable shows the icon at full opacity
 local RULES = {
-    proc = { section = "states", fields = { "procOverride", "procOverrideWhen" }, lineName = false, rule = true,
-        labels = { procOverride = "Shows it at full opacity", procOverrideWhen = "While" },
-        breakBefore = { procOverrideWhen = true }, labelW = 162 },
+    proc = { section = "states", fields = { "procOverride", "procFullColor", "procOverrideWhen" }, lineName = false, rule = true,
+        on = { "procOverride", "procFullColor" },
+        labels = { procOverride = "Shows it at full opacity", procFullColor = "Shows it in full color",
+            procOverrideWhen = "While" },
+        breakBefore = { procFullColor = true, procOverrideWhen = true }, labelW = 162 },
     usable = { section = "states", fields = { "usableOverride" }, lineName = false, rule = true,
-        labels = { usableOverride = "Shows it at full opacity" }, labelW = 162 },
+        on = { "usableOverride" }, labels = { usableOverride = "Shows it at full opacity" }, labelW = 162 },
 }
 EF.RULES = RULES
+-- a rule does something: any switch of its on
+local function RuleOn(r, rule)
+    for _, f in ipairs(rule.on) do
+        if Store.Resolve(r, rule.section, f) == true then return true end
+    end
+    return false
+end
 
 -- A count of the icon's as a state of its own: an aura's stacks, a charge
 -- spell's charges. It holds while the count meets its rule (any = off) and
@@ -635,7 +644,7 @@ function EF.Has(r, c, fx)
     local st = c.st
     if fx == "look" then
         local rule = RULES[st.key]
-        if rule then return Store.Resolve(r, rule.section, rule.fields[1]) == true end
+        if rule then return RuleOn(r, rule) end
         return LookLit(r, st) or LookRowChip(r, st) ~= nil
     end
     for _, k in ipairs(KeysOf(r, st, fx)) do
@@ -969,9 +978,9 @@ end
 
 local function Pct(v) return math.floor(v * 100 + 0.5) .. "%" end
 
--- a glow block's style in words, "in combat" after it when gated so
+-- a glow block's style in words, then what it waits for ("in combat", a proc's While)
 local function GlowWords(r, def)
-    local style, combat
+    local style, combat, while_
     for _, f in ipairs(def.fields) do
         local part = GlowPart(f)
         if part == "Type" then
@@ -980,9 +989,13 @@ local function GlowWords(r, def)
             style = Tr((fd and fd.labels and fd.labels[v]) or tostring(v or "Glow"))
         elseif part == "CombatOnly" then
             combat = Store.Resolve(r, def.section, f) == true
+        elseif f == "procGlowWhen" then
+            local fd, v = FieldDef(def.section, f), Store.Resolve(r, def.section, f)
+            if v ~= "always" and fd and fd.labels[v] then while_ = Tr(fd.labels[v]):lower() end
         end
     end
     style = style or Tr("Glow")
+    if while_ then style = style .. ", " .. while_ end
     if combat then style = style .. ", " .. Tr("in combat") end
     return style
 end
@@ -1018,6 +1031,19 @@ local function RuleWhen(r)
     local f = FieldDef("states", "procOverrideWhen")
     local v = Store.Resolve(r, "states", "procOverrideWhen")
     return Tr((f and f.labels and f.labels[v]) or "Ready or on cooldown"):lower()
+end
+-- what a rule that is on does: the chip's words, or the shorter ones of its panel's head
+local function RuleWords(r, key, rule, chip)
+    if key ~= "proc" then return chip and Tr("Full opacity") or Tr("full opacity") end
+    local t = {}
+    if Store.Resolve(r, rule.section, "procOverride") == true then
+        t[1] = chip and Tr("Full opacity") or Tr("full")
+    end
+    if Store.Resolve(r, rule.section, "procFullColor") == true then
+        t[#t + 1] = (chip and #t == 0) and Tr("Full color") or Tr("full color")
+    end
+    t[#t + 1] = RuleWhen(r)
+    return table.concat(t, ", ")
 end
 
 -- an own look's or a state's look as parts: opacity, grey, tint
@@ -1061,9 +1087,7 @@ function EF.Chips(r, c)
         if fx == "look" then
             local rule = not c.i and RULES[c.st.key]
             if rule then
-                if Store.Resolve(r, rule.section, rule.fields[1]) == true then
-                    Chip("look", Tr("Full opacity") .. (c.st.key == "proc" and (", " .. RuleWhen(r)) or ""))
-                end
+                if RuleOn(r, rule) then Chip("look", RuleWords(r, c.st.key, rule, true)) end
             else
                 local words, hides = nil, nil
                 if not c.i then words, hides = LookRowChip(r, c.st) end
@@ -1120,8 +1144,7 @@ function EF.Summary(r, c, fx)
     if fx == "look" then
         local rule = not c.i and RULES[c.st.key]
         if rule then
-            if Store.Resolve(r, rule.section, rule.fields[1]) ~= true then return Tr("off") end
-            return c.st.key == "proc" and (Tr("full") .. ", " .. RuleWhen(r)) or Tr("full opacity")
+            return RuleOn(r, rule) and RuleWords(r, c.st.key, rule) or Tr("off")
         end
         local t = {}
         if not c.i then
@@ -1153,7 +1176,8 @@ function EF.Summary(r, c, fx)
     if fx == "sound" then return SoundWords(r, first) end
     if fx == "swipe" then return Tr("its own swipe") end
     if fx == "border" then return Tr("its own colour") end
-    return Tr("its own art")
+    if fx == "art" then return Tr("its own art") end
+    return ""
 end
 
 -- a card's words: its name, and the part after it in the accent
@@ -1449,7 +1473,7 @@ function EF.RemoveFx(r, c, fx)
     if fx == "look" then
         local rule = RULES[st.key]
         if rule then
-            Store.SetOverride(r, rule.section, rule.fields[1], false)
+            for _, f in ipairs(rule.on) do Store.SetOverride(r, rule.section, f, false) end
             return
         end
         if st.alpha then

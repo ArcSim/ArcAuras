@@ -2,7 +2,8 @@
 -- Group Buff icons: how many in your party or raid have a buff (any rank the
 -- icon lists). Between pulls the count is read and shown as have / total; in
 -- combat buffs read secret, so the count stops and the icon steps aside.
--- With "Show in combat" the game draws it instead. Nothing is read in combat.
+-- With "Show in combat" the count goes on for a buff the game leaves readable
+-- (retail's raid buffs); any other the game draws instead, with no number.
 -- Remind while Nobody has it: a buff you keep on one member (a beacon, a
 -- shield, a soulstone) shows while no one in the group carries it.
 -- Called through Driver.Attach / Detach / Refeed in AD_DriverCooldown.
@@ -24,8 +25,8 @@ end
 
 GB.EVENTS = { "GROUP_ROSTER_UPDATE", "UNIT_CONNECTION",
     "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
--- What moves the count: heard only out of combat, where it is read (buffs are
--- secret in combat and the game draws the layers itself).
+-- What moves the count: heard only while it is read, so in combat only for an
+-- icon whose count goes on (GB.SyncListen).
 GB.COUNT_EVENTS = { "UNIT_AURA", "UNIT_HEALTH" }
 -- A raid layer holds this many members, each owning every PER-th stripe of
 -- its icon, so one member's lack shows the whole icon, faint.
@@ -34,6 +35,8 @@ GB.PER = 5
 GB.STRIPE = 2
 -- Secrecy can lift a moment after combat ends: the count is read again then.
 GB.RETRY = { 0.5, 2 }
+-- Seconds between two reads in combat, where a raid's buffs never stand still.
+GB.PACE = 0.25
 GB.attached = {}   -- [iconId] = { rec, frame, roster, state, have, total, sets, slotsSig }
 GB.sets = {}       -- [iconId] = { party = set, raid = set }, kept: engine frames cannot go
 GB.dirty = {}      -- units whose buffs changed since the last flush
@@ -62,6 +65,49 @@ end
 -- the buff's IDs as its containers watch them: your rank of each too
 function GB.IDs(rec)
     return Store.TrackedAuraIDs(rec.driver or {})
+end
+
+-- The IDs the game lets anyone read in combat, or nil when its count cannot go
+-- on. A hidden ID that shares an open one's name is only a copy the name search
+-- brought along; a hidden buff of another name would read as missing.
+function GB.OpenIDs(rec)
+    local S = C_Secrets
+    local never = Enum and Enum.SecrecyLevel and Enum.SecrecyLevel.NeverSecret
+    if not (S and S.GetSpellAuraSecrecy and never) then return nil end
+    local open, shut, named = {}, {}, {}
+    for _, id in ipairs(GB.IDs(rec)) do
+        local free = S.GetSpellAuraSecrecy(id) == never
+        if free and S.ShouldSpellAuraBeSecret then
+            local now = S.ShouldSpellAuraBeSecret(id)
+            free = Plain(now) and now ~= true
+        end
+        local name = C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        if free then
+            open[#open + 1] = id
+            if name then named[name] = true end
+        else
+            shut[#shut + 1] = name or false
+        end
+    end
+    if #open == 0 then return nil end
+    for _, name in ipairs(shut) do
+        if not named[name] then return nil end
+    end
+    return open
+end
+
+-- Show in combat on, and a buff the game leaves readable: the IDs its count
+-- goes on with through a fight. Else nil.
+function GB.Live(rec)
+    if Store.Resolve(rec, "groupBuff", "combatShow") ~= true then return nil end
+    return GB.OpenIDs(rec)
+end
+
+function GB.AnyLive()
+    for _, a in pairs(GB.attached) do
+        if GB.Live(a.rec) then return true end
+    end
+    return false
 end
 
 -- Remind while nobody has it (a buff kept on one member), else while anyone lacks it.
@@ -204,13 +250,32 @@ function GB.Has(unit, ids, caster)
     return false
 end
 
+-- How a count reads now: every ID while buffs read plain, the open ones alone
+-- while they are hidden, nil when nothing can be read.
+local function Plan(a)
+    local open, hidden = GB.Live(a.rec), AurasSecret()
+    if hidden and not open then return nil end
+    return { ids = GB.IDs(a.rec), open = open, hidden = hidden, caster = GB.Caster(a.rec) }
+end
+
 -- One member's state: "has", "lacks", "out" (not counted), or nil (secret).
-local function Read(rec, unit, ids, caster)
+-- a.blind: who was last seen with a hidden copy alone. No fight shows that copy,
+-- so they keep it until one does not.
+local function Read(a, unit, p)
     local c = GB.Counted(unit)
     if c == nil then return nil end
-    if not c or not GB.Allowed(rec, unit) then return "out" end
-    local h = GB.Has(unit, ids, caster)
+    if not c or not GB.Allowed(a.rec, unit) then return "out" end
+    local h = GB.Has(unit, p.open or p.ids, p.caster)
     if h == nil then return nil end
+    if h then
+        a.blind[unit] = nil
+    elseif p.hidden then
+        h = a.blind[unit] == true
+    elseif p.open then
+        h = GB.Has(unit, p.ids, p.caster)
+        if h == nil then return nil end
+        a.blind[unit] = h or nil
+    end
     return h and "has" or "lacks"
 end
 
@@ -226,13 +291,12 @@ end
 
 -- The whole group read again; a secret answer keeps the last count.
 function GB.Recount(a)
-    if AurasSecret() then return end
-    local ids, caster = GB.IDs(a.rec), GB.Caster(a.rec)
-    local units = GB.Units()
-    if #ids == 0 or not units then return end
+    local p = Plan(a)
+    local units = p and GB.Units()
+    if not units or #p.ids == 0 then return end
     local state = {}
     for _, u in ipairs(units) do
-        local s = Read(a.rec, u, ids, caster)
+        local s = Read(a, u, p)
         if s == nil then return end
         state[u] = s
     end
@@ -240,15 +304,16 @@ function GB.Recount(a)
     Tally(a)
 end
 
--- Only the members whose buffs changed.
+-- Only the members whose buffs changed. True when the count moved.
 function GB.Update(a, dirty)
-    if AurasSecret() or not a.roster then return end
-    local ids, caster = GB.IDs(a.rec), GB.Caster(a.rec)
+    if not a.roster or (GB.inCombat and not GB.Live(a.rec)) then return false end
+    local p = Plan(a)
+    if not p then return false end
     local any = false
     for u in pairs(dirty) do
         if a.state[u] ~= nil then
-            local s = Read(a.rec, u, ids, caster)
-            if s == nil then return end
+            local s = Read(a, u, p)
+            if s == nil then break end
             if a.state[u] ~= s then
                 a.state[u] = s
                 any = true
@@ -256,6 +321,7 @@ function GB.Update(a, dirty)
         end
     end
     if any then Tally(a) end
+    return any
 end
 
 -- The count's words, as groupBuff.countShows picks: have / total, how many
@@ -272,12 +338,13 @@ function GB.SampleText(rec) return GB.CountText(rec, 4, 5) end
 
 -- The icon: its count between pulls, and its two states (someone lacks it,
 -- everyone has it; or nobody has it, someone has it). In combat the holder
--- steps aside for the layers.
+-- steps aside for the layers, unless its count goes on.
 function GB.Paint(a)
     local rec, f = a.rec, a.frame
-    f._adGBHidden = GB.inCombat or nil
+    local aside = GB.inCombat and not GB.Live(rec)
+    f._adGBHidden = aside or nil
     local text = ""
-    if not GB.inCombat and a.total and Store.Resolve(rec, "text", "stackText") ~= false then
+    if not aside and a.total and Store.Resolve(rec, "text", "stackText") ~= false then
         text = GB.CountText(rec, a.have, a.total)
     end
     f.stackText:SetText(text)
@@ -295,15 +362,34 @@ end
 function GB.Flush()
     local full, dirty = GB.full, GB.dirty
     GB.full, GB.dirty = false, {}
+    GB.readAt = GetTime()
     if full and GB.NeedClasses() then GB.ReadMembers() end
     for _, a in pairs(GB.attached) do
-        if full or not a.roster then GB.Recount(a) else GB.Update(a, dirty) end
-        GB.Paint(a)
+        local all = full or not a.roster
+        local moved = false
+        if all then GB.Recount(a) else moved = GB.Update(a, dirty) end
+        -- a fight paints only what moved
+        if all or moved or not GB.inCombat then GB.Paint(a) end
     end
 end
 
+-- In combat a member's change waits out GB.PACE since the last read; the first
+-- one after a pause is read at once.
 function GB.Mark(unit)
     if unit then GB.dirty[unit] = true else GB.full = true end
+    if unit and GB.inCombat then
+        local now = GetTime()
+        local wait = (GB.readAt or 0) + GB.PACE - now
+        if wait > 0 then
+            if GB.due and now < GB.due + 1 then return end
+            C_Timer.After(wait, function()
+                GB.due = nil
+                Events.Coalesce("adgb_flush", GB.Flush)
+            end)
+            GB.due = now + wait
+            return
+        end
+    end
     Events.Coalesce("adgb_flush", GB.Flush)
 end
 
@@ -628,11 +714,16 @@ local function Rest(slot, off)
     if slot.container and DA and DA.SlotOn then DA.SlotOn(slot.container, slot.key, not off) end
 end
 
+-- The game draws it in combat only where its own count cannot go on.
+function GB.WantsLayers(rec)
+    return Store.Resolve(rec, "groupBuff", "combatShow") == true and not GB.OpenIDs(rec)
+end
+
 -- The layers' alpha: the holder's fade in combat when switched on, for the set this group needs.
 function GB.SyncLayers(a)
     local sets = GB.sets[a.rec.id]
     if not sets then return end
-    local want = Store.Resolve(a.rec, "groupBuff", "combatShow") == true
+    local want = GB.WantsLayers(a.rec)
     local raid = IsInRaid and IsInRaid() or false
     if not Plain(raid) then raid = a.raid or false end
     a.raid = raid
@@ -687,7 +778,7 @@ function GB.EnsureSets(a)
         return
     end
     a.setsPending = nil
-    local want = Store.Resolve(a.rec, "groupBuff", "combatShow") == true
+    local want = GB.WantsLayers(a.rec)
     local sets = GB.sets[a.rec.id]
     if want then
         local raid = IsInRaid and IsInRaid() or false
@@ -733,9 +824,10 @@ function GB.SyncMouse(a)
 end
 
 function GB.OnEvent(ev, unit)
+    if unit ~= nil and not Plain(unit) then unit = Events.heard end
     if ev == "PLAYER_REGEN_DISABLED" then
         GB.inCombat = true
-        GB.ListenCounts(false)
+        GB.SyncListen()
         for _, a in pairs(GB.attached) do
             GB.Paint(a)
             GB.SyncMouse(a)
@@ -744,7 +836,7 @@ function GB.OnEvent(ev, unit)
     end
     if ev == "PLAYER_REGEN_ENABLED" then
         GB.inCombat = false
-        GB.ListenCounts(true)
+        GB.SyncListen()
         for _, a in pairs(GB.attached) do
             if a.setsPending then GB.EnsureSets(a) end
             GB.SyncMouse(a)
@@ -767,11 +859,11 @@ function GB.OnEvent(ev, unit)
     end
     if not UNIT_OK[unit] then return end
     if GB.inCombat then
-        -- buffs are secret now; only an offline flag moves the layers
+        -- hidden buffs: only an offline flag moves the layers
         if ev == "UNIT_CONNECTION" then
             for _, a in pairs(GB.attached) do GB.SyncLayers(a) end
         end
-        return
+        if not GB.listening then return end
     end
     if ev == "UNIT_HEALTH" then
         -- only a death or a revive changes the count
@@ -788,6 +880,7 @@ local function Valid(ev)
 end
 
 function GB.ListenCounts(on)
+    GB.listening = on
     for _, ev in ipairs(GB.COUNT_EVENTS) do
         if on and Valid(ev) then
             Events.On(ev, "adgroupbuff", GB.OnEvent, GROUP_UNITS)
@@ -795,6 +888,12 @@ function GB.ListenCounts(on)
             Events.Off(ev, "adgroupbuff")
         end
     end
+end
+
+-- Heard between pulls; in combat only while some icon's count goes on.
+function GB.SyncListen()
+    local on = not GB.inCombat or GB.AnyLive()
+    if on ~= GB.listening then GB.ListenCounts(on) end
 end
 
 function GB.EnsureEvents()
@@ -807,7 +906,6 @@ function GB.EnsureEvents()
             Events.On(ev, "adgroupbuff", GB.OnEvent, ev:find("^UNIT_") and GROUP_UNITS or nil)
         end
     end
-    GB.ListenCounts(not GB.inCombat)
     -- a group, layout or condition fade reaches the layers
     Events.OnMessage("AD_VISIBILITY", "adgroupbuff", function()
         for _, a in pairs(GB.attached) do GB.SyncLayers(a) end
@@ -838,10 +936,11 @@ local function HookHolder(f)
 end
 
 function GB.Attach(rec, f)
-    local a = GB.attached[rec.id] or { state = {} }
+    local a = GB.attached[rec.id] or { state = {}, blind = {} }
     GB.attached[rec.id] = a
     a.rec, a.frame = rec, f
     GB.EnsureEvents()
+    GB.SyncListen()
     HookHolder(f)
     if GB.Pick(rec) then GB.ReadMembers() end
     GB.EnsureSets(a)
@@ -860,7 +959,11 @@ function GB.Detach(id)
         end
         if not InCombatLockdown() then AimSet(set, a.rec, true) end
     end
-    if next(GB.attached) or not GB.live then return end
+    if not GB.live then return end
+    if next(GB.attached) then
+        GB.SyncListen()
+        return
+    end
     GB.live = false
     for _, ev in ipairs(GB.EVENTS) do Events.Off(ev, "adgroupbuff") end
     GB.ListenCounts(false)
@@ -1002,7 +1105,7 @@ function GB.TooltipLines(rec)
         return
     end
     GameTooltip:AddLine(Tr("%d of %d have it"):format(a.have, a.total), 1, 1, 1)
-    if GB.inCombat then
+    if GB.inCombat and not GB.Live(rec) then
         GameTooltip:AddLine(Tr("In combat the count waits for the fight to end."), 0.7, 0.7, 0.7, true)
         return
     end

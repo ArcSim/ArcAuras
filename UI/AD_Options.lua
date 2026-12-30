@@ -9369,7 +9369,7 @@ local function BuildIconEditor(parent)
     if Options.TrackList then
         Options.BuildYield()
         Options.TrackList.Build(pg, win, SelIcon, trackVis, function() RefreshAll() end, function(vis)
-            SectionRows(pg, "icon", "states", SelIcon, vis, { "skipShortLocks" })
+            SectionRows(pg, "icon", "states", SelIcon, vis, { "ignoreHardICD", "skipShortLocks" })
         end)
     end
     Options.BuildYield()
@@ -9687,12 +9687,12 @@ local function BuildIconEditor(parent)
                 C_Spell.GetSpellName(ov) or "?")) -- raw-id: and the form replacing it
         end
     end
-    -- one field shown here, in the GCD block and on the Effects tab
+    -- the lock switches, shown on the Effects tab too
     Options.BuildYield()
     SectionRows(pg, "icon", "states", SelIcon, function()
         local r = SelIcon()
         return trackVis() and r ~= nil and r.kind == "spell"
-    end, { "skipShortLocks" })
+    end, { "ignoreHardICD", "skipShortLocks" })
     -- a "who" gate (Store.IsLoaded), so a change is a load pass
     Options.BuildYield()
     AT.RowToggle(pg, "Only load once learned",

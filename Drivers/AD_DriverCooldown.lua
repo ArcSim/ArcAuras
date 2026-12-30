@@ -694,6 +694,18 @@ end
 local function CastFresh(a)
     return a.castAt ~= nil and GetTime() - a.castAt < LOCK_GRACE
 end
+
+-- Does this cast spend one of the icon's charges? Not when it is a spell that
+-- stands in for the icon's own and has no charges (Zenith Stomp over Zenith).
+function Driver.SpendsCharge(a, spellID)
+    if spellID == a.effSid then return true end -- raw-id: SpellMatch passed it, this asks which form
+    if not C_Spell.GetBaseSpell then return true end
+    local base = C_Spell.GetBaseSpell(spellID) -- raw-id: a cast the game reported
+    if issecretvalue and issecretvalue(base) then return true end
+    if not base or base == spellID then return true end
+    return C_Spell.GetSpellCharges(spellID) ~= nil -- raw-id: a cast the game reported
+end
+
 local function ShadowState(a)
     local m = Driver.Shown(a.sCD)
     local c = a.isCharge and Driver.Shown(a.sCharge) or false
@@ -819,6 +831,13 @@ local function SchedulePostGCDRepush(a)
         end
         wipe(postGCDRun)
     end)
+end
+
+-- Does the icon keep some of the recharge back until no charge is left?
+function Driver.WaitsForNone(rec)
+    return Store.Resolve(rec, "swipe", "swipeWaitForNoCharges") == true
+        or Store.Resolve(rec, "swipe", "edgeWaitForNoCharges") == true
+        or Store.Resolve(rec, "text", "hideDurWithCharges") == true
 end
 
 -- Whether the stack text shows a stand-in spell's casts left; not while the
@@ -963,6 +982,8 @@ Feed = function(a, why)
     local cooldown = a.frame.cooldown
     local pureGCD = false
     local overGCD   -- the GCD over a recharge
+    local wantsGCD = a.isCharge and c and not noGCD and not disabled
+        and Store.Resolve(a.rec, "swipe", "gcdOnRecharge") == true
     if hold then
         -- the running cooldown keeps the swipe it was given
     elseif a.frame._adPhaseUp then
@@ -975,12 +996,18 @@ Feed = function(a, why)
             -- the recharge has the swipe, so the GCD gets one over it where the
             -- player wants both; a lock of the spell's own that reads as
             -- recharging is no GCD
-            if not noGCD and not disabled and Store.Resolve(a.rec, "swipe", "gcdOnRecharge") == true
-                and not Driver.Shown(a.sCD) then
+            if wantsGCD and not Driver.Shown(a.sCD) then
                 overGCD = C_Spell.GetSpellCooldownDuration(sid)
             end
         elseif m then
             local dur = C_Spell.GetSpellCooldownDuration(sid, true)
+            -- The last charge just pressed, and a proc may have handed it straight
+            -- back: with GCD while recharging on, both swipes run as the game gives
+            -- them, right either way. The look waits for the answer.
+            if wantsGCD and onGcd and a.icdToZero and SH.Hidden(a.sCD) then
+                overGCD = C_Spell.GetSpellCooldownDuration(sid)
+                if not Driver.WaitsForNone(a.rec) then dur = C_Spell.GetSpellChargeDuration(sid, true) end
+            end
             if dur then cooldown:SetCooldownFromDurationObject(dur, true)
             else cooldown:Clear() end
         else
@@ -2004,7 +2031,8 @@ local function EnsureEvents()
                 -- came from: a cast while a charge was coming back spent the
                 -- last of two (the cooldown events only queue their feeds).
                 -- Three or more: our own count says (a.chg, nil = not known).
-                if a.isCharge then
+                local spends = a.isCharge and Driver.SpendsCharge(a, spellID)
+                if spends then
                     if a.chg then a.chg = math.max(a.chg - 1, 0) end
                     if a.maxCharges == 2 then
                         a.icdToZero = Driver.Shown(a.sCharge)
@@ -2017,11 +2045,11 @@ local function EnsureEvents()
                 end
                 -- the grace only while a charge is known to be left: with no
                 -- count it would hold every last charge in colour for a second
-                if a.isCharge and not a.icdToZero and (a.maxCharges == 2 or a.chg ~= nil)
+                if spends and not a.icdToZero and (a.maxCharges == 2 or a.chg ~= nil)
                     and Store.Resolve(a.rec, "states", "skipShortLocks") == true then
                     a.lockUntil = GetTime() + LOCK_GRACE
                     ArmLockEnd(a)
-                elseif a.isCharge then
+                elseif spends then
                     a.lockUntil = nil
                 end
                 Feed(a)

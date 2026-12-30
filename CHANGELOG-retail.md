@@ -23,6 +23,8 @@ Charge bar options, copying and fixes.
 - **Aura glows** - Seconds left no longer needs the aura's length.
 - **Proc glow** - Can show only while ready, or only on cooldown.
 - **Procs** - Can show the icon in full color.
+- **Charge spells** - Ignore a spell's lock from the Tracking tab.
+- **Group Buff** - Raid buffs keep counting in combat with Show in combat on.
 
 ### Bug Fixes
 
@@ -32,6 +34,8 @@ Charge bar options, copying and fixes.
 - **Aura glows** - Seconds left is right on extended dots.
 - **Aura stacks and time** - Font is a list again.
 - **Aura on a spell icon** - Remove icon now takes the icon off.
+- **GCD while recharging** - Shows when a proc gives your charge right back.
+- **Zenith** - Stays on its recharge when you press Zenith Stomp.
 - **Import from Arc UI** - Charge bars keep their borders, colors and text spot.
 
 ## 3.5.8

@@ -2943,8 +2943,8 @@ Icons with no shape of their own take this one.
 Icons, bars, texts and the gaps between them grow together.
 Idle icon shows the bar's background
 If it runs
-Ignore hard ICD
 Ignore spell overrides
+Ignore the lock after each cast
 Imbue damage with your weapon
 Imbues, poisons, oils
 Immolation Trap
@@ -3172,6 +3172,7 @@ Keep typing: at least 3 letters of the name
 Keeps a mashed key from flooding the group. It counts presses, not time, and the cast always goes through.
 Keeps each spec's action bars and the profiles you make. When the game loads saved buttons empty, a box offers to put them back.
 Keeps it without loading it anywhere, until you untick this.
+Keeps the icon in combat. Raid buffs like Fortitude keep their count. Other buffs show with no number while it reminds.
 Kept %s
 Kept on %s
 Key

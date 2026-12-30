@@ -1008,7 +1008,7 @@ Schema.icon = {
         -- A charge spell that locks itself after each cast (Zenith): its main
         -- cooldown with a charge in hand reads as recharging, unless the cast
         -- spent the last of two (Drivers\AD_DriverCooldown.lua ShadowState).
-        ignoreHardICD = { d = false, t = "bool", kinds = SP, showIf = ChargeShows, label = "Ignore hard ICD",
+        ignoreHardICD = { d = false, t = "bool", kinds = SP, showIf = ChargeShows, label = "Ignore the lock after each cast",
             desc = "For a charge spell that also locks for a while after each cast: show its charges and recharge, not that lock." },
         -- The same lock when it is short (Shimmer's 0.5 s): for its first
         -- second after a cast it reads as recharging (ShadowState). Off by
@@ -1815,14 +1815,17 @@ Schema.icon = {
     trinket = { push = true, kinds = { trinket = true }, fields = {
         onlyOnUse = { d = false, t = "bool", label = "Only on-use trinkets (hide passive ones)" },
     } },
-    -- A group buff (Drivers\AD_DriverGroupBuff.lua): counted between pulls, secret in combat.
+    -- A group buff (Drivers\AD_DriverGroupBuff.lua): counted between pulls; in combat
+    -- only a buff the game leaves readable.
     groupBuff = { push = true, kinds = { groupbuff = true }, fields = {
         -- a buff the whole group needs, or one kept on one member
         remind = { d = "lacks", t = "enum", values = { "lacks", "nobody" },
             labels = { lacks = "Anyone lacks it", nobody = "Nobody has it" }, label = "Remind while",
             desc = "Anyone lacks it: a buff the whole group needs. Nobody has it: a buff kept on one member, like Beacon of Light or Earth Shield." },
         combatShow = { d = false, t = "bool", label = "Show in combat",
-            desc = "In combat the game hides buffs, so the count stops; this shows the icon, without a count, while it reminds, drawn by the game." },
+            desc = NS.IsForever == true
+                and "In combat the game hides buffs, so the count stops; this shows the icon, without a count, while it reminds, drawn by the game."
+                or "Keeps the icon in combat. Raid buffs like Fortitude keep their count. Other buffs show with no number while it reminds." },
         -- who counts: class tags joined by commas, "" every class (the class icons row writes it)
         trackClasses = { noDefault = true, d = "", t = "text", hidden = true, label = "Track classes",
             desc = "Only members of the picked classes count. None picked: every class." },

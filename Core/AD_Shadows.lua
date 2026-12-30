@@ -99,6 +99,9 @@ function SH.Clear(sh)
     SH.Check(sh)
 end
 
+-- The game keeps this shadow's state to itself: Shown goes by the spell's flags.
+function SH.Hidden(sh) return Secret(sh:IsShown()) end
+
 -- The shadow runs: its own answer while plain, else the spell's flags.
 function SH.Shown(sh)
     if not sh then return false end

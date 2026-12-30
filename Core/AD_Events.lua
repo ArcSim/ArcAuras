@@ -34,6 +34,7 @@ local function UnitDispatch(self, event, ...)
     local byUnit = unitSubs[event]
     local list = byUnit and byUnit[self._adUnit]
     if not list then return end
+    Events.heard = self._adUnit   -- the unit in plain words: its own event may hide it
     local P = NS.Perf
     if P and P.on then
         for key, fn in pairs(list) do P.Top(P.Key("event", event, key), fn, event, ...) end

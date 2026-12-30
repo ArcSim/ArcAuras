@@ -31,6 +31,7 @@ Charge bar options, copying and fixes.
 - **Cooldown icons** - A charge given back by a proc shows at once.
 - **Aura glows** - Seconds left is right on extended dots.
 - **Aura stacks and time** - Font is a list again.
+- **Aura on a spell icon** - Remove icon now takes the icon off.
 - **Import from Arc UI** - Charge bars keep their borders, colors and text spot.
 
 ## 3.5.8

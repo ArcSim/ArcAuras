@@ -464,11 +464,12 @@ end
 -- under its sound.
 local wraps = {}
 local function Wrap(def, fx, single)
+    single = single and def.isCard == true
     wraps[def] = wraps[def] or {}
     local w = wraps[def][single]
     if w then return w end
     w = setmetatable({}, { __index = def })
-    if single and def.isCard then
+    if single then
         w.noCheck = true
         w.lineName = false
     end
@@ -1393,6 +1394,12 @@ end
 
 -- Changes
 
+-- a pick drawn as a switch (the aura's icon) that the record has a use for
+local function SwitchOf(r, section, field)
+    local f = FieldDef(section, field)
+    return f and f.switch and FieldShows(r, section, field) and f.switch or nil
+end
+
 -- an effect comes on: a glow, a sound or a rule switches on, a look or an
 -- icon starts as it is
 function EF.AddFx(r, c, fx)
@@ -1422,6 +1429,11 @@ function EF.AddFx(r, c, fx)
         if def and def.isCard then
             if not KeyOn(r, k) then E.SetSwitch(r, def, true) end
             return
+        elseif def then
+            for _, f in ipairs(def.fields) do
+                local sw = SwitchOf(r, def.section, f)
+                if sw then Store.SetOverride(r, def.section, f, sw.on) end
+            end
         end
     end
 end
@@ -1502,7 +1514,11 @@ function EF.RemoveFx(r, c, fx)
         if def and def.isCard then
             if KeyOn(r, k) then E.SetSwitch(r, def, false) end
         elseif def then
-            for _, f in ipairs(def.fields) do Reset(r, def.section, f) end
+            -- a switch goes off: its default can be on, and a reset would keep it
+            for _, f in ipairs(def.fields) do
+                local sw = SwitchOf(r, def.section, f)
+                if sw then Store.SetOverride(r, def.section, f, sw.off) else Reset(r, def.section, f) end
+            end
         end
     end
 end

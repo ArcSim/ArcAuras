@@ -10834,7 +10834,8 @@ local function BuildIconEditor(parent)
     }, { fx = "art.active", lineName = false,
         labels = { activeIconFrom = "Icon from", activeIcon = "ID" }, lit = function(r)
         return (tonumber(Store.Resolve(r, "auraActive", "activeIcon")) or 0) ~= 0
-            or (r.kind ~= "aura" and NS.Schema.OverlayArtShows(r))
+            or (r.kind ~= "aura" and NS.Schema.OverlayArtShows(r)
+                and Store.Resolve(r, "auraActive", "overlayArt") == "aura")
     end })
     -- The aura's swipe and its border's colour while it is up, as effects of
     -- the aura's trigger: the rows the Swipe and Border tabs already draw. The

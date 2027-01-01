@@ -921,9 +921,22 @@ function Factory.TimeTextOn(rec, onAura)
     return Store.Resolve(rec, "text", field) ~= false
 end
 
+-- The reader of a text's fields: on the aura's button (onAura) of a cooldown
+-- icon its time ("auraTime") and stacks ("auraStacks") may have a look of their
+-- own, each shared field then read from its twin. map: those twins, or nil.
+function Factory.TextReader(rec, onAura, part)
+    local own = onAura and rec.kind ~= "aura" and NS.Schema and NS.Schema.AURA_OWN_TEXT
+    local o = own and own[part]
+    if o and Store.Resolve(rec, "text", o.on) == true then
+        local map = o.map
+        return function(s, k) return Store.Resolve(rec, s, map[k] or k) end, map
+    end
+    return function(s, k) return Store.Resolve(rec, s, k) end, nil
+end
+
 -- The icon's countdown formatter and signature (holder and aura button alike).
 local function CountdownFormatterFor(rec, onAura)
-    local R = function(s, k) return Store.Resolve(rec, s, k) end
+    local R = Factory.TextReader(rec, onAura, "auraTime")
     -- switched off: nothing to print, whatever shows the numbers
     if not Factory.TimeTextOn(rec, onAura) then return BlankTimerFormatter(), "off" end
     local decTo, bands = 0, nil
@@ -1103,7 +1116,21 @@ local function ApplySwipeAlpha(f)
     local T = f._adTimed
     -- kept bright: its own opacity whenever the icon shows at all
     local bright = f._adSwipeBright
+    -- the state keeps it bright and the aura-down look not, or the other way
+    -- round: each dims it for itself
+    local under = f._adUnderDim
+    local apart = under ~= nil and (f._adUnderBright == true) ~= (bright == true)
     local function A(own)
+        if apart then
+            local k = own * (bright and (f._adUnderShown or under) or (under > 0 and 1 or 0))
+            if T then
+                if bright then return TimedValue(f, T.late > 0 and k or 0, T.before > 0 and k or 0) end
+                return TimedValue(f, k * T.late, k * T.before)
+            end
+            local s = f._adShownAlpha or 1
+            if bright then return s > 0 and k or 0 end
+            return k * s
+        end
         if bright then
             if T then return TimedValue(f, T.late > 0 and own or 0, T.before > 0 and own or 0) end
             return a > 0 and own or 0
@@ -1196,6 +1223,7 @@ local function ApplyStateAlpha(f, a, preserveText, under)
     -- (tint, swipe) must use f._adArtAlpha; a raw 0 would undo the preview.
     f._adStateAlpha = a
     f._adUnderDim = under
+    f._adUnderShown = under and EditFloor(under) or nil
     local shown = EditFloor(a)
     f._adShownAlpha = shown
     local la = under and EditFloor(a * under) or shown
@@ -2413,7 +2441,7 @@ end
 -- pinOwner / slot: the holder whose countdown may ride another frame (Core\AD_TextAnchor.lua);
 -- nil for a copy on the game's aura button, which cannot move in combat.
 local function StyleCountdownText(cfs, rec, kS, anchorTo, fontPath, pinOwner, slot)
-    local R = function(s, k) return Store.Resolve(rec, s, k) end
+    local R, map = Factory.TextReader(rec, pinOwner == nil, "auraTime")
     local outline = R("text", "durationOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     -- kept on the text for /arcauras why: the font and size it was given
@@ -2432,7 +2460,10 @@ local function StyleCountdownText(cfs, rec, kS, anchorTo, fontPath, pinOwner, sl
         cfs:SetPoint(dan, anchorTo, dan, x, y)
     end
     local TD = NS.TextDrag
-    if TD then TD.Note(cfs, rec, "icon", "text", "durationX", "durationY", kS, pinOwner or anchorTo) end
+    if TD then
+        TD.Note(cfs, rec, "icon", "text", map and map.durationX or "durationX", map and map.durationY or "durationY", kS,
+            pinOwner or anchorTo)
+    end
     local dsc = R("text", "durationShadowColor") or { 0, 0, 0, 1 }
     cfs:SetShadowColor(dsc[1], dsc[2], dsc[3], R("text", "durationShadow") == true and (dsc[4] or 1) or 0)
     cfs:SetShadowOffset(R("text", "durationShadowX") or 1, R("text", "durationShadowY") or -1)
@@ -2443,7 +2474,7 @@ end
 -- colour above the top one; steps carry epsilon gaps, as curves interpolate.
 local pctCurves = {}
 function Pct.Curve(rec, onAura)
-    local R = function(s, k) return Store.Resolve(rec, s, k) end
+    local R = Factory.TextReader(rec, onAura, "auraTime")
     if not Factory.TimeTextOn(rec, onAura) or R("text", "durationColorBands") ~= true
         or R("text", "durationBandsPercent") ~= true then
         return nil
@@ -2690,7 +2721,7 @@ end
 -- pinOwner: the holder, whose own texts may ride another frame (Core\AD_TextAnchor.lua);
 -- nil for a copy on the game's aura button, which cannot move in combat.
 local function StyleStackText(fs, rec, kS, anchorTo, pinOwner)
-    local R = function(s, k) return Store.Resolve(rec, s, k) end
+    local R, map = Factory.TextReader(rec, pinOwner == nil, "auraStacks")
     local outline = R("text", "stackOutline") or "OUTLINE"
     if outline == "NONE" then outline = "" end
     fs:SetFont(IconFont(R("text", "stackFont")),
@@ -2707,7 +2738,9 @@ local function StyleStackText(fs, rec, kS, anchorTo, pinOwner)
         fs:SetPoint(anch, anchorTo, anch, x, y)
     end
     local TD = NS.TextDrag
-    if TD then TD.Note(fs, rec, "icon", "text", "stackX", "stackY", kS, pinOwner or anchorTo) end
+    if TD then
+        TD.Note(fs, rec, "icon", "text", map and map.stackX or "stackX", map and map.stackY or "stackY", kS, pinOwner or anchorTo)
+    end
     local ssc = R("text", "stackShadowColor") or { 0, 0, 0, 1 }
     fs:SetShadowColor(ssc[1], ssc[2], ssc[3], R("text", "stackShadow") == true and (ssc[4] or 1) or 0)
     fs:SetShadowOffset(R("text", "stackShadowX") or 1, R("text", "stackShadowY") or -1)
@@ -3137,8 +3170,8 @@ function Factory.ApplyStyle(f, rec)
     -- under the time gate the button and the missing look carry every label
     local split = rec.kind == "aura" and Factory.TimeGateFrac(rec) ~= nil
     -- custom texts out of the state dim ride a host of their own at the text
-    -- host's level, which SetState keeps bright (states.labelsFullOpacity)
-    local bright = rec.kind ~= "aura" and R("states", "labelsFullOpacity") == true
+    -- host's level, which SetState keeps bright (Factory.KeepBright)
+    local bright = rec.kind ~= "aura" and Factory.AnyLabelsBright(rec)
     if bright and not f._adLabelHost then
         f._adLabelHost = CreateFrame("Frame", nil, f)
         f._adLabelHost:SetAllPoints()
@@ -4153,6 +4186,19 @@ function Factory.FeedChargeGate(f, ch)
     if v ~= nil then bar:SetValue(v) end
 end
 
+-- Pixels past the icon its countdown and count can reach, the aura's own with them.
+function Factory.TextReach(rec, kS)
+    local reach = 0
+    for _, t in ipairs({ { "duration", 5, "auraTime" }, { "stack", 3, "auraStacks" } }) do
+        for _, onAura in ipairs({ false, true }) do
+            local R = Factory.TextReader(rec, onAura, t[3])
+            local off = math.max(math.abs(R("text", t[1] .. "X") or 0), math.abs(R("text", t[1] .. "Y") or 0))
+            reach = math.max(reach, off * kS + t[2] * (R("text", t[1] .. "Size") or 14) * 0.7 * Factory.TextK(rec, kS))
+        end
+    end
+    return reach
+end
+
 -- Pixels past a spell icon its texts and glows can reach: the charges window covers them.
 local SPELL_GLOW_LANES = { "ready", "cooldown", "proc", "usable", "warn", "toggle", "assist", "range", "recharge",
     "idle", "charges" }
@@ -4160,11 +4206,7 @@ function Factory.SpellLookReach(rec, kS, w)
     kS = kS or 1
     local R = function(s, k) return Store.Resolve(rec, s, k) end
     local reach = Factory.LabelReachAll(rec, kS)
-    for _, t in ipairs({ { "duration", 5 }, { "stack", 3 } }) do
-        local p = t[1]
-        local off = math.max(math.abs(R("text", p .. "X") or 0), math.abs(R("text", p .. "Y") or 0))
-        reach = math.max(reach, off * kS + t[2] * (R("text", p .. "Size") or 14) * 0.7 * Factory.TextK(rec, kS))
-    end
+    reach = math.max(reach, Factory.TextReach(rec, kS))
     for _, pre in ipairs(SPELL_GLOW_LANES) do
         reach = math.max(reach, Factory.GlowReach(rec, "states", pre, w or 36 * kS, kS))
     end
@@ -4191,11 +4233,12 @@ function Factory.StyleAuraButton(b, rec, px, opts)
     if rec.kind == "aura" then
         keep = R("auraActive", "activePreserveText") ~= false
     else
-        keep = R("states", "preserveDurationText") ~= false
+        keep = R("states", "overlayKeepText") ~= false
     end
     local textA = (forceHide or (aA > 0 and keep)) and 1 or aA
     -- custom texts out of the active dim (a hidden active look still hides them)
-    local lb = (rec.kind == "aura") and R("auraActive", "activeLabelsBright") or R("states", "labelsFullOpacity")
+    local lb
+    if rec.kind == "aura" then lb = R("auraActive", "activeLabelsBright") else lb = R("states", "overlayKeepLabels") end
     local labelA = (aA > 0 and lb == true) and 1 or textA
     -- a cooldown icon's aura that leaves the cooldown seen: no picture, its
     -- parts (time, stacks, swipe) at full, each by its own switch
@@ -4356,8 +4399,8 @@ function Factory.StyleAuraButton(b, rec, px, opts)
         sw:SetDrawBling(R("auraSwipe", "swipeBling") == true and not forceHide)
         -- the swipe out of the active dim, as the texts can be (a hidden
         -- active look still hides it); a spell's aura phase asks its States
-        local swKeep = (rec.kind == "aura") and R("auraActive", "activePreserveSwipe")
-            or R("states", "preserveSwipe")
+        local swKeep
+        if rec.kind == "aura" then swKeep = R("auraActive", "activePreserveSwipe") else swKeep = R("states", "overlayKeepSwipe") end
         local swA = (parts or (aA > 0 and swKeep == true)) and 1 or aA
         sw:SetSwipeColor(sc[1], sc[2], sc[3], (sc[4] or 0.8) * swA)
         -- Edge colour and length as on the cooldown swipe (template art, no
@@ -6268,11 +6311,7 @@ function Factory.LiveTextReach(rec, kS)
     kS = kS or 1
     local R = function(s, k) return Store.Resolve(rec, s, k) end
     local reach = LabelReach(rec, kS, Factory.LabelOnButton)
-    for _, t in ipairs({ { "duration", 5 }, { "stack", 3 } }) do
-        local p = t[1]
-        local off = math.max(math.abs(R("text", p .. "X") or 0), math.abs(R("text", p .. "Y") or 0))
-        reach = math.max(reach, off * kS + t[2] * (R("text", p .. "Size") or 14) * 0.7 * Factory.TextK(rec, kS))
-    end
+    reach = math.max(reach, Factory.TextReach(rec, kS))
     return math.ceil(reach)
 end
 
@@ -6456,10 +6495,11 @@ local function PaintPhase(f, rec)
         f._adLabelsBright = R("auraActive", "activeLabelsBright") == true
         f._adSwipeBright = R("auraActive", "activePreserveSwipe") == true
     else
-        keep = R("states", "preserveDurationText") ~= false
-        f._adLabelsBright = R("states", "labelsFullOpacity") == true
-        f._adSwipeBright = R("states", "preserveSwipe") == true
+        keep = R("states", "overlayKeepText") ~= false
+        f._adLabelsBright = R("states", "overlayKeepLabels") == true
+        f._adSwipeBright = R("states", "overlayKeepSwipe") == true
     end
+    f._adKeepText = keep
     SetTimed(f, nil)
     ApplyCdPresentation(f, rec)
     local aA = R("auraActive", "activeAlpha") or 1
@@ -6637,7 +6677,7 @@ end
 -- st[key] = { holds, alpha (nil: no say), grey (nil: no say) }; base = the state's key.
 function Factory.OrderedLook(order, st, base)
     local below, a, g, win = false, nil, nil, nil
-    local capA, capG = nil, false
+    local capA, capG, capK, cap = nil, false, nil, nil
     -- the usability states under the state cap it
     for _, k in ipairs(order) do
         if k == base then
@@ -6645,7 +6685,10 @@ function Factory.OrderedLook(order, st, base)
         elseif below and Factory.ORDER_USABILITY[k] then
             local x = st[k]
             if x and x.holds then
-                if x.alpha ~= nil then capA = math.min(capA or 1, x.alpha) end
+                if x.alpha ~= nil then
+                    if x.alpha < (capA or 1) then capK = k end
+                    capA = math.min(capA or 1, x.alpha)
+                end
                 if x.grey == true then capG = true end
             end
         end
@@ -6655,7 +6698,10 @@ function Factory.OrderedLook(order, st, base)
         if x and x.holds then
             if a == nil and x.alpha ~= nil then
                 a, win = x.alpha, k
-                if k == base and capA then a = math.min(a, capA) end
+                if k == base and capA then
+                    if capA < a then cap = capK end
+                    a = math.min(a, capA)
+                end
             end
             if g == nil and x.grey ~= nil then
                 g = x.grey
@@ -6664,8 +6710,37 @@ function Factory.OrderedLook(order, st, base)
             if k == base then break end
         end
     end
-    return a, g, win
+    return a, g, win, cap
 end
+
+-- What a look keeps bright (Schema.KEEP): its texts, swipe and custom texts.
+-- One that can hold in either state and has no answer of its own follows
+-- "When texts stay bright" for the state it is in.
+function Factory.KeepBright(rec, look, onCooldown)
+    local Sch = NS.Schema
+    local K = Sch.KEEP[look]
+    local text = Store.Resolve(rec, "states", K.Text) == true
+    if K.either then
+        local when = Store.Resolve(rec, "states", "preserveTextWhen")
+        if (when == "ready" or when == "cooldown") and text == Sch.icon.states.fields[K.Text].like(rec) then
+            text = text and (when == "cooldown") == (onCooldown == true)
+        end
+    end
+    return text, Store.Resolve(rec, "states", K.Swipe) == true, Store.Resolve(rec, "states", K.Labels) == true
+end
+
+-- Any look of the icon keeps its custom texts bright: they need a host apart.
+function Factory.AnyLabelsBright(rec)
+    if Store.Resolve(rec, "states", "labelsFullOpacity") == true then return true end
+    local own = rec.o and rec.o.states
+    if not own then return false end
+    for _, K in pairs(NS.Schema.KEEP) do
+        if K.Labels and own[K.Labels] == true then return true end
+    end
+    return false
+end
+-- the look order's keys whose settings go by another word
+Factory.KEEP_KEY = { nomana = "resource" }
 
 -- The look order (DriverAura.OrderMarks): while a spell state ranked over the
 -- aura holds, the aura steps aside (its containers go to 0, our own frames:
@@ -6824,7 +6899,8 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     local procHolds = f._adProcLit == true and StateWhen(R("states", "procOverrideWhen"))
     local procLift = procHolds and R("states", "procOverride") == true
     local procColor = procHolds and R("states", "procFullColor") == true
-    local keepText = R("states", "preserveDurationText") ~= false and StateWhen(R("states", "preserveTextWhen"))
+    -- the look whose opacity the icon wears: it says what stays bright
+    local look = (recharging and "recharge") or (idle and "idle") or (onCooldown and "cooldown") or "ready"
     if keepBright then
         f._adStateAlpha = 1
     else
@@ -6847,12 +6923,16 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         local replace = R("states", "usabilityAlphaReplaces") == true
         if ucode == "unusable" then
             local ua = (LU and LU.alpha) or R("states", "unusableAlpha") or 1
+            if replace or ua < f._adStateAlpha then look = "unusable" end
             f._adStateAlpha = replace and ua or math.min(f._adStateAlpha, ua)
         elseif ucode == "nomana" then
             local ra = (LU and LU.alpha) or R("states", "resourceAlpha") or 1
+            if replace or ra < f._adStateAlpha then look = "resource" end
             f._adStateAlpha = replace and ra or math.min(f._adStateAlpha, ra)
         elseif ucode == "range" then
-            f._adStateAlpha = math.min(f._adStateAlpha, (LU and LU.alpha) or R("states", "rangeAlpha") or 1)
+            local oa = (LU and LU.alpha) or R("states", "rangeAlpha") or 1
+            if oa < f._adStateAlpha then look = "range" end
+            f._adStateAlpha = math.min(f._adStateAlpha, oa)
         end
     end
     -- Toggled on (Shoot, Auto Shot, Attack, pet autocast: Drivers\AD_DriverToggle.lua) has its own alpha.
@@ -6860,6 +6940,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         or (R("states", "toggleAlphaEnabled") == true and (R("states", "toggleAlpha") or 1))) or nil
     if toggleA then
         f._adStateAlpha = toggleA
+        look = "toggle"
     end
     -- A group buff in combat: nobody's buffs can be read, so its count and
     -- icon step aside (its driver's layers show instead, when switched on).
@@ -6867,6 +6948,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     -- A weapon enchant whose hand holds no weapon: its No weapon state.
     if rec.kind == "enchant" and f._adNoWeapon then
         f._adStateAlpha = (LN and LN.alpha) or R("states", "noWeaponAlpha") or 0
+        look = "noWeapon"
     end
     -- procOverride: a lit proc forces full opacity, over the usability dim too.
     if procLift then
@@ -6937,8 +7019,13 @@ function Factory.SetState(f, rec, onCooldown, desatState)
                 if k == bkey then procColor = false break end
             end
         end
-        local a, g, win = Factory.OrderedLook(order, ord, bkey)
-        if a ~= nil then f._adStateAlpha = a end
+        local a, g, win, cap = Factory.OrderedLook(order, ord, bkey)
+        if a ~= nil then
+            f._adStateAlpha = a
+            local k = cap or win
+            k = Factory.KEEP_KEY[k] or k
+            if NS.Schema.KEEP[k] then look = k end
+        end
         ord._grey, ordWin = g, win
     end
     -- On cooldown's opacity waiting for the last seconds: only On cooldown's
@@ -6946,6 +7033,9 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     -- duration object (the driver's, or the preview's fake one). The plain
     -- value is the brighter of the two, for packing and the glows.
     local T
+    local keepText
+    keepText, f._adSwipeBright, f._adLabelsBright = Factory.KeepBright(rec, look, onCooldown)
+    f._adKeepText = keepText
     local cdA = R("states", "cooldownAlpha") or 1
     if rec.kind == "spell" and onCooldown and not recharging and not keepBright
         and f._adTimedDur ~= nil
@@ -6963,13 +7053,11 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         f._adStateAlpha = math.max(cdA, before)
     end
     SetTimed(f, T)
-    -- preserveDurationText (on by default) keeps the texts out of the dim.
-    f._adLabelsBright = R("states", "labelsFullOpacity") == true
-    f._adSwipeBright = R("states", "preserveSwipe") == true
     -- its look while the aura is down: the aura's button covers it while up,
     -- so nothing is read
     local under = Factory.AuraCovers(rec) and (R("auraActive", "overlayAlphaInactive") or 1) or 1
     if under < 0 then under = 0 end
+    f._adUnderBright = under < 1 and R("states", "underKeepSwipe") == true
     ApplyStateAlpha(f, f._adStateAlpha, keepText, under < 1 and under or nil)
     local desatOK = not keepBright or R("appearance", "keepBrightAllowDesat") == true
     -- an own look's grey stands in for its state's (nil: the state's own)
@@ -7098,7 +7186,8 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         local outA = (LO and LO.alpha)
             or (R("outOfStock", "outAlphaEnabled") == true and (R("outOfStock", "outAlpha") or 0.4)) or nil
         if outA then
-            -- preserveDurationText applies: items and ammo have a States tab.
+            keepText, f._adSwipeBright, f._adLabelsBright = Factory.KeepBright(rec, "out", onCooldown)
+            f._adKeepText = keepText
             ApplyStateAlpha(f, outA, keepText, f._adUnderDim)
         end
         local tintO = LO and LO.tint
@@ -7123,9 +7212,13 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     -- every state above, each look the highest holder's
     local XT = NS.ExtTriggers
     if XT then
-        local xa, xg, xtc = XT.Looks(f, rec)
+        local xa, xg, xtc, xk = XT.Looks(f, rec)
         if xa ~= nil then
             SetTimed(f, nil)
+            if xk then
+                keepText, f._adSwipeBright, f._adLabelsBright = Factory.KeepBright(rec, "xt" .. xk, onCooldown)
+                f._adKeepText = keepText
+            end
             ApplyStateAlpha(f, xa, keepText, f._adUnderDim)
         end
         if xg and desatOK then f.icon:SetDesaturated(true) end

@@ -1183,9 +1183,23 @@ function CR.Visible(e)
             if not lane.on or lane.dark or (e.crWin ~= nil and (lane.row or 0) > e.crWin) then la = 0 end
             if kind == "up" and Blind(lane) then la = 0 end
             local f = (kind == "up") and lane.container or lane.stage
+            -- a stage only shows or hides: the look inside it wears the opacity
+            if kind == "miss" then
+                if e.restHid then
+                    lane.halpha = nil
+                    lane.host:SetAlpha(Bars.Rest.Of(e, la))
+                elseif lane.halpha ~= la then
+                    lane.halpha = la
+                    lane.host:SetAlpha(la)
+                end
+                la = (la > 0) and 1 or 0
+            end
             if gate ~= nil and la > 0 and f.SetAlphaFromBoolean then
                 f:SetAlphaFromBoolean(gate, 0, la)
                 lane.alpha = nil
+            elseif e.restHid and kind == "up" then
+                lane.alpha = nil
+                f:SetAlpha(Bars.Rest.Of(e, la))
             elseif lane.alpha ~= la then
                 lane.alpha = la
                 f:SetAlpha(la)

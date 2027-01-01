@@ -52,7 +52,8 @@ function XU.LayoutSpells(r)
     return out
 end
 
--- the aura icons of the record's layout, one row per aura name, in name order
+-- the aura icons of the record's layout, one row per aura name, in name order;
+-- ids: the icon's IDs of that name (an aura's ranks)
 function XU.LayoutAuras(r)
     local out, seen = {}, {}
     local lay = r and Store.LayoutOf(r)
@@ -64,7 +65,11 @@ function XU.LayoutAuras(r)
             local name = sid and sid > 0 and XT.SpellName(sid)
             if name and not seen[name] then
                 seen[name] = true
-                out[#out + 1] = { sid = sid, name = name }
+                local ids = {}
+                for _, id in ipairs(Store.AuraIDList(m.driver)) do
+                    if XT.SpellName(id) == name then ids[#ids + 1] = id end
+                end
+                out[#out + 1] = { sid = sid, name = name, all = ids }
             end
         end
     end

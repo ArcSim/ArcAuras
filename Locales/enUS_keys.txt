@@ -174,6 +174,7 @@
 %d pieces
 %d pieces beat your gear on %s
 %d profiles
+%d ranks
 %d reminder
 %d reminder joins
 %d reminders
@@ -225,6 +226,7 @@
 %s (active)
 %s (animated)
 %s (bar)
+%s (here)
 %s (icon)
 %s (not on this client)
 %s (not on your bar)
@@ -366,6 +368,10 @@
 + %d more
 + Add
 + Add 
++ Add %d auras
++ Add %d spells
++ Add 1 aura
++ Add 1 spell
 + Add Icon
 + Add New
 + Add Reminder
@@ -391,7 +397,9 @@
 + Add step
 + Add threshold
 + Add to this layout
++ Add trigger
 + And
++ And another condition
 + And...
 + From Action Bars
 + Load for...
@@ -802,6 +810,8 @@ All of or Any of
 All of them
 All of them: every pick must hold. Any one of them: one is enough.
 All of them: every talent picked here must hold. Any one of them: one is enough.
+All of these
+All of: every one must hold. Any of: any one is enough.
 All of: every part must hold. Any of: any one is enough, its state too.
 All options
 All paired icons match now.
@@ -823,6 +833,7 @@ All trinket icons
 All trinket icons in %s
 All types
 Alliance only
+Already in the list
 Already in this layout
 Also
 Also count as empty
@@ -912,6 +923,7 @@ Anchored to this
 Anchored to this one: it would loop
 Anchors 1 to %d are not there.
 And
+And another condition
 And their icons
 And...
 Animated Picture
@@ -923,8 +935,10 @@ Animations
 Another Custom item's timer ended
 Another anchor
 Another aura
+Another condition
 Another frame
 Another group on screen already moves this frame. A frame moves with one group.
+Another part this trigger waits for.
 Another part this trigger waits for. Every part must hold.
 Another spell
 Another wheel
@@ -955,6 +969,7 @@ Any of %d items: the icon shows the best one you carry and can use.
 Any of its parts
 Any of its spells
 Any of the icon's spells, or only one of them (its ranks together). Works in combat.
+Any of these
 Any one of them
 Any one of them: %s
 Any one, or tick the ones it goes on in.
@@ -967,7 +982,6 @@ Any slot
 Any spec
 Any spec, or tick the ones it goes on in.
 Any spell ID
-Any spell ID above lights this one icon.
 Any talent
 Any talent build
 Any text you like in place of the name. Leave it empty to show the default name.
@@ -1061,6 +1075,8 @@ At or above the value
 At or below
 At or below a value, at or above it, or full
 At or below the value
+At rest
+At rest means
 At the end of the swing while an ability comes back later than the swings you look ahead.
 At the top: worn while a condition holds, like Carrot on a Stick while mounted.
 At these percents
@@ -1115,6 +1131,7 @@ Aura missing
 Aura name or ID
 Aura name or spell ID
 Aura name or spell IDs
+Aura name, ID or a list
 Aura on this icon
 Aura on unit
 Aura on whom
@@ -1125,6 +1142,14 @@ Aura reminder spacing
 Aura reminders sit
 Aura spell IDs
 Aura stacks
+Aura stacks X
+Aura stacks Y
+Aura stacks anchor
+Aura stacks color
+Aura stacks font
+Aura stacks have their own look
+Aura stacks outline
+Aura stacks size
 Aura swipe
 Aura swipe color
 Aura swipe edge
@@ -1134,7 +1159,15 @@ Aura swipe inset W
 Aura text
 Aura texture
 Aura time
+Aura time X
+Aura time Y
+Aura time anchor
+Aura time color
+Aura time font
+Aura time has its own look
 Aura time left
+Aura time outline
+Aura time size
 Aura time text
 Aura to watch
 Aura type
@@ -1152,8 +1185,10 @@ Auto-rank Action Bars
 Auto-rank action bar spells
 Autocast
 Autocast (sparkles)
+Automatic
 Automatic (current power)
 Automatic follows the power you are using right now.
+Automatic: full for mana, energy, focus, runes and essence, empty for the others.
 Available
 BACKGROUND
 BARS  (%d)
@@ -1529,12 +1564,14 @@ Click to hide this layout on screen while this window is open, so you can get at
 Click to load for it too.
 Click to load in this spec too.
 Click to load only for it.
+Click to make it one tile again.
 Click to pick   Right-click or Esc: cancel
 Click to pick the fill color while it holds. Right-click takes it off this trigger.
 Click to pick the gradient's end color while it holds. Right-click to keep the bar's own.
 Click to pick the text color while it holds. Right-click takes it off this trigger.
 Click to pick this talent.
 Click to require this talent.
+Click to see each rank.
 Click what %s should anchor to. Esc cancels.
 Click, then press a key (with Shift, Ctrl or Alt if you like). Right-click clears it. The key drops this totem, not its usual action.
 Click, then press a key or mouse button 3 to 5 (with Shift, Ctrl or Alt if you like). Right-click clears it. Replaces its usual action.
@@ -1711,6 +1748,7 @@ Copy %s's %s to %d icons in 1 group
 Copy %s's %s to 0 icons
 Copy %s's %s to 1 icon
 Copy %s's effects to...
+Copy IDs
 Copy a Tracked Bar
 Copy and Clear reach the icons inside the ticked groups too.
 Copy and turn off
@@ -2036,6 +2074,7 @@ Drag it onto a spot, or click to add it.
 Drag it to move it. Right-click to take it off.
 Drag on screen
 Drag the layout anywhere on your screen.
+Drag to change the order.
 Drag to make the layouts list wider or narrower.
 Drag to move the bag trinkets
 Drag up or down to set how much of the page the element list takes.
@@ -2225,6 +2264,7 @@ Every %s, by spec and talents
 Every 2 s
 Every 2nd press
 Every 3rd press
+Every ID as text
 Every Slot
 Every Style
 Every X percent
@@ -2239,6 +2279,7 @@ Every class counts. Click to count only this one.
 Every class it can load for. Click a class to load only for it.
 Every condition
 Every default of this kind back to Arc's. It asks first, then whether the items you have change too.
+Every extra glow is in use
 Every food counts.
 Every group in this layout uses these looks unless it sets its own.
 Every icon
@@ -2255,7 +2296,7 @@ Every piece you can get outside raids that beats your gear, by where it comes fr
 Every point
 Every press
 Every rank counts, from anyone.
-Every rank of the buff, and its group version, separated by commas or spaces. A member counts as having it with any of them on.
+Every rank of the buff, and its group version. A member counts as having it with any of them on.
 Every row on this page back to Arc's value. It asks whether the items you have change too.
 Every slot is added
 Every stack added runs its own timer (the rule's seconds, else Default seconds) and drops off when it ends.
@@ -2294,15 +2335,18 @@ Fade Curve (override)
 Fade Settings
 Fade When
 Fade in
+Fade in combat too
 Fade out
 Fade out (s)
 Fade out (seconds)
 Fade rules
 Fade time
 Fade time (seconds)
+Fade when at rest
 Fade-out length (s)
 Faded opacity
 Fades it while a condition is true
+Fades it while full or empty
 Fades only while EVERY checked condition is true. This wins over Full Opacity When.
 Fades or shows it while a condition is true
 Fades out the game's own bar for this resource while this bar is loaded.
@@ -2366,6 +2410,7 @@ First run here for these. Each kill of their boss is one more try.
 First summoned
 First threshold (%)
 First threshold color
+First threshold gradient end
 Five-Second Rule
 Five-second rule
 Flametongue Totem
@@ -2471,6 +2516,7 @@ From your action bars
 From your bars now
 Frost Trap
 Frostbrand Weapon
+Full
 Full Item Finder
 Full Opacity When
 Full at (stacks)
@@ -3128,6 +3174,7 @@ Its look
 Its opacity replaces the state's
 Its own addon
 Its own addon is installed: set it up there.
+Its own font, size, color and place. Off: the same as the icon's duration text.
 Its own icon
 Its own key, ping only
 Its own spot
@@ -3339,6 +3386,7 @@ Lower case (cs2, m4)
 Lowest level
 Lvl
 MEDIUM
+MORE TRIGGERS
 MP5
 Macro name
 Macro text: {interrupt} and {marker} fill in for you
@@ -3481,7 +3529,7 @@ Moves it right (or left, below zero) from that spot.
 Moves it up (or down, below zero) from that spot.
 Moves the layout one pixel. Shift-click moves it ten.
 Moves the selection to the picked place. Positions and settings travel with each item.
-Moves this into another layout or a group. Tick Make a copy to keep this one and put a copy there, same name and position.
+Moves this into another layout or a group. Tick Make a copy to keep this one and put a copy there; its own place works too.
 Moves with it: %s
 Moving
 Moving mark
@@ -3844,6 +3892,7 @@ Nudge down
 Nudge left
 Nudge right
 Nudge up
+Number 1 wins, then 2. Drag to change it.
 Number format
 Number of ammo thresholds
 Number of charge bands
@@ -3960,6 +4009,7 @@ Once the spell stops being usable, the pulse this trigger started leaves the scr
 One card per element with its preview, kind, load conditions, Edit and Delete.
 One color
 One editor for every selected icon (or bar): the rows they all share, read from the first one; a change lands on all of them.
+One from the full list
 One icon for a gear slot: your use item, and what it wears while that cools down.
 One layer for every element of this layout, or each element's own layer moved up or down.
 One look
@@ -4014,6 +4064,7 @@ Only while this window is open
 Only your own
 Only your own copy of the aura shows, not another player's.
 Opacity
+Opacity at rest
 Opacity at that count
 Opacity while it holds
 Opacity while the aura is down
@@ -4883,6 +4934,7 @@ Second ammo threshold color
 Second half color
 Second threshold (%)
 Second threshold color
+Second threshold gradient end
 Secondary
 Seconds
 Seconds (0 = the default)
@@ -4909,6 +4961,7 @@ Select All
 Select None
 Select all
 Selected Spell
+Selected. Press Ctrl+C.
 Selected: press Ctrl+C to copy it, then paste it anywhere.
 Selection
 Send it now
@@ -4988,6 +5041,7 @@ Short value (5.2k)
 Short-of-cost tint
 Shoulder
 Show
+Show %d more
 Show %s
 Show & Hide
 Show Curse auras. Tick any dispel types to show only those; none ticked shows every aura.
@@ -5022,6 +5076,7 @@ Show custom text only while out of totem range
 Show custom text only while the aura is missing
 Show every Arc Proc
 Show every option
+Show fewer
 Show for
 Show group names
 Show icon
@@ -5198,7 +5253,6 @@ Spell ID
 Spell ID or name
 Spell ID: %s
 Spell IDs
-Spell IDs this icon lights for, separated by commas or spaces. One icon covers all of them. The first ID sets its art and name.
 Spell IDs to leave out of this group, separated by commas or spaces.
 Spell IDs whose cast ends it before its time, such as a spender. Optional.
 Spell IDs whose cast starts the time, any rank, separated by commas. Empty: this icon's spell.
@@ -5217,6 +5271,7 @@ Spell icons on cost ticks
 Spell in range
 Spell is ready
 Spell name or ID
+Spell name, ID or a list
 Spell or aura
 Spell or name
 Spell out of range
@@ -5567,11 +5622,9 @@ The aura's picture covers the cooldown's swipe and time while it is up. Off: the
 The aura's spell ID, or the spell whose cooldown it follows: an ID, a link or the name of a spell you know. Enter applies it.
 The aura's spell IDs, comma separated.
 The aura's spell IDs, comma separated. Any caster's copy counts.
-The aura's spell IDs, separated by commas or spaces. Add every rank's ID if they differ. The game shows whichever is up.
 The aura's spell IDs, separated by commas or spaces. Tracking sets its unit.
 The aura's spell IDs, separated by commas or spaces; any of them counts.
 The aura's spell IDs, separated by commas or spaces; any of them shows the picture.
-The aura's spell IDs, separated by commas. A debuff usually has the ID of the spell that puts it up.
 The band your target is in; blank with no target or a friendly one.
 The bar
 The bar at 3 stacks, or at its Max stacks when that is lower.
@@ -5615,6 +5668,7 @@ The end of your cast that your connection's delay covers: start the next cast on
 The fill behind this group while the options window is open; opacity 0 means none.
 The fill shows how many of this deck's procs are used: none, some or all. Off: the Fill color.
 The filter button sits beside Refresh in the Looking For Group window.
+The first one gives the art and name.
 The first one that can go on is worn
 The first one up
 The first time you log in after Arc Auras updates, a window opens once with what changed in the new version.
@@ -5804,9 +5858,10 @@ The windup as it fills, and a faint outline of its spot while you reload.
 Their other triggers stay as they are.
 Their own class and spec checks
 Their own class checks
+Their own font, size, color and place. Off: the same as the icon's stack text.
 Then
 These spells
-These spells: the spell IDs below. A debuff type: any debuff of that type on the units you pick, with its own icon.
+These spells: the auras listed below. A debuff type: any debuff of that type on the units you pick, with its own icon.
 Thick
 Thick line
 Thick outline
@@ -5818,6 +5873,7 @@ Third ammo threshold (at or below)
 Third ammo threshold color
 Third threshold (%)
 Third threshold color
+Third threshold gradient end
 This %s fails its load conditions on this character (%s). You can still edit it. Click its eye to show it on screen.
 This Slot
 This bar doesn't load on this character (%s). Click its eye to show it while you edit.
@@ -5885,6 +5941,7 @@ Tick height anchor
 Tick marks
 Tick marks on channels only
 Tick mode
+Tick one or more
 Tick percents (comma list)
 Tick spark
 Tick spark color
@@ -6093,6 +6150,8 @@ Two-Hand
 Type /reload once to turn these on.
 Type a frame name or pick one.
 Type a name or ID
+Type a name or an ID, or paste a list of IDs. A debuff usually has the ID of the spell that puts it up.
+Type a name or an ID, or paste a list of IDs. Enter adds what the list under it shows first.
 Type a new name and press Enter.
 Type a number.
 Type a spell ID
@@ -6104,7 +6163,6 @@ Type an item ID.
 Type how many cards a deck holds.
 Type order
 Type the aura's NAME and click a spell ID, or type IDs separated by commas or spaces. The first sets the icon's art and name.
-Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces and press Enter. Settings are kept.
 Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces. The first names the bar.
 Type the aura's full length, or this shows the whole time.
 Type the aura's name and click one to add its ID, or type IDs separated by commas or spaces. Any of them lights the glow.
@@ -6500,7 +6558,7 @@ Where to find the pack or you, a page or a Discord. It shows as text to copy.
 Where you are
 Which Casts
 Which casts
-Which listed aura the icon shows while more than one is up. In list order: the first ID listed wins.
+Which listed aura the icon shows while more than one is up. In list order: the first one listed wins.
 Which of the game's volume sliders the sounds follow. Spoken words use WoW's text to speech volume.
 Which one
 Which other windows the feed sits above or below.
@@ -6575,6 +6633,7 @@ While the aura is up, the border takes its own color. A skin's border takes it t
 While the button is held
 While the cast can't be interrupted
 While the hand holds no weapon
+While the power is full or empty
 While the shot winds up or waits to fire
 While the slot is empty
 While the spell is ready
@@ -6678,6 +6737,7 @@ Y position
 YOU ALREADY HAVE THIS PACK
 YOU DELETED
 YOUR CLASS
+YOUR LIST
 YOUR SPELLS
 YOUR STRING
 You
@@ -6831,6 +6891,8 @@ and %d more
 and %d more IDs
 and restart the timer
 and their icons
+and: all of these hold
+and: every part must hold. or: any one is enough, its state too.
 another character only
 another frame
 any hero tree
@@ -6882,8 +6944,7 @@ drain
 draw a card
 drop
 e.g. %d
-e.g. %d, %d
-e.g. 2825, 32182, 80353
+e.g. 12294, 23922
 e.g. Core Rotation
 e.g. PlayerFrame
 e.g. Power Word: Fortitude
@@ -7067,6 +7128,7 @@ optional
 optional: a name, version, link and notes whoever imports it sees first
 or
 or type %s
+or: any one holds
 out of combat
 outside the listed zones
 paste a skin string first

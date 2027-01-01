@@ -1,5 +1,32 @@
 # Arc Auras
 
+## 3.6.0
+
+Spell lists you drag, easier triggers and fading bars.
+
+### New Features
+
+- **Spell and aura lists** - Named tiles you drag into order.
+- **Paste and copy IDs** - Add many spells at once, or copy them all.
+- **Triggers** - Tick several conditions at once when adding one.
+- **Aura time and stacks** - Can have their own look on spell icons.
+- **Resource bars** - Can fade when full, or when empty for rage.
+- **Health thresholds** - Each can have its own gradient end color.
+- **Move or copy to** - Copy an icon into its own group.
+
+### Improvements
+
+- **Keep bright** - Each trigger has its own.
+- **+ And...** - Also in the trigger list, under the open trigger.
+- **Triggers** - Can join just an aura and a condition.
+
+### Bug Fixes
+
+- **Icons with several spells** - Moving or removing one keeps the others' settings.
+- **Aura icons** - A name you typed stays when the first aura changes.
+- **+ And...** - Its button and menu stay inside the window.
+- **Resource bars** - A "while missing" color matches a faded bar's opacity.
+
 ## 3.5.9
 
 Charge bar options, copying and fixes.

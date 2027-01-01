@@ -20,6 +20,8 @@ CT.STATE_ORDER = { "ready", "recharge", "cooldown", "unusable", "nomana", "range
 CT.GLOW_PRE = { ready = "ready", recharge = "recharge", cooldown = "cooldown", range = "range" }
 -- the aura part: its glow while the aura is down (its layer) or up (its lane)
 CT.AURA_WHEN = { auraMissing = "missing", auraUp = "always" }
+-- the aura state's card each part comes from
+CT.AURA_STATE = { auraMissing = "overlayMissing", auraUp = "overlay" }
 -- a glow's style, moved between a state's glow and the trigger's
 local STYLE = { "Type", "Native", "Color", "Speed", "Lines", "Thickness", "Length", "Backing", "Particles",
     "Intensity", "Scale", "XOffset", "YOffset", "MoveX", "MoveY", "CombatOnly" }
@@ -67,9 +69,11 @@ function CT.Slots(rec)
     -- one that waits on the aura only while the icon has one
     local aura = CT.On(rec)
     for k = 2, Slots() do
-        local st = CT.Parts(rec, k)
+        local st, conds = CT.Parts(rec, k)
         local when = Get(rec, "activeGlowWhen", k)
-        if st[1] and CT.Lit(rec, k) and (when == "parts" or (aura and (when == "missing" or when == "always"))) then
+        -- the aura part with conditions alone names no state
+        if (st[1] or (conds[1] and when ~= "parts")) and CT.Lit(rec, k)
+            and (when == "parts" or (aura and (when == "missing" or when == "always"))) then
             out[#out + 1] = k
         end
     end
@@ -82,6 +86,11 @@ function CT.AuraPart(rec, k)
     if when == "missing" then return "auraMissing" end
     if when == "always" then return "auraUp" end
     return nil
+end
+
+-- the state whose card it sits under: its first one, else the aura's
+function CT.Home(rec, k)
+    return CT.Parts(rec, k)[1] or CT.AURA_STATE[CT.AuraPart(rec, k) or ""]
 end
 
 -- Any of: any one part is enough (its own state is one of them)
@@ -199,11 +208,28 @@ local function Save(rec, field, k, list)
     Put(rec, field, k, (#list > 0) and table.concat(list, ",") or nil)
 end
 
+-- A new trigger from parts picked together: on a free slot with a glow of its
+-- own, so what its states already do stays theirs. states: those with a glow
+-- first; aura: its part or nil. Returns the slot, or nil.
+function CT.New(rec, states, aura, conds, any)
+    if not CT.Takes(rec) or (aura and not (CT.On(rec) and CT.AURA_WHEN[aura])) then return nil end
+    if not (states[1] or (aura and conds[1])) then return nil end
+    local k = CT.FreeSlot(rec)
+    if not k then return nil end
+    CT.Clear(rec, k)
+    Put(rec, "activeGlow", k, true)
+    Put(rec, "activeGlowWhen", k, aura and CT.AURA_WHEN[aura] or "parts")
+    Put(rec, "activeGlowAny", k, any and true or nil)
+    Save(rec, "activeGlowState", k, states)
+    Save(rec, "activeGlowAnd", k, conds)
+    return k
+end
+
 -- A part the trigger can still take: a state of the family it has none of,
 -- or a condition it does not name.
 function CT.CanAdd(rec, k, part)
     local states, conds = CT.Parts(rec, k)
-    if not states[1] then return false end
+    if not (states[1] or conds[1]) then return false end
     if CT.AURA_WHEN[part] then return CT.AuraPart(rec, k) == nil end
     local fam = CT.FAMILY[part]
     if fam then
@@ -257,6 +283,20 @@ function CT.RemovePart(rec, k, part)
     return false
 end
 
+-- The aura's trigger with its last condition off: its glow goes on as the aura
+-- state's own. Returns that state's key, or nil while it still has parts.
+function CT.ToAura(rec, k)
+    local states, conds = CT.Parts(rec, k)
+    local home = CT.AURA_STATE[CT.AuraPart(rec, k) or ""]
+    if states[1] or conds[1] or not home then return nil end
+    if Get(rec, "activeGlow", k) ~= true then
+        CT.Clear(rec, k)
+        return home
+    end
+    for _, f in ipairs({ "activeGlowAny", "activeGlowGrey", "activeGlowTint", "activeGlowTintColor" }) do Put(rec, f, k, nil) end
+    return home
+end
+
 -- The state's entry on this icon (its card's: words, look columns).
 local function StateEntry(rec, key)
     local ET = NS.Options and NS.Options.EditorTabs
@@ -296,6 +336,7 @@ local function AddLook(rec, stKey, parts, cols)
     OL.Set(rec, idx, "when", parts)
     return #(OL.List(rec, key) or EMPTY)
 end
+CT.AddLook = AddLook
 
 -- The aura part taken off: the trigger goes on as its state's, waiting on its
 -- other parts as an own look of that state (with its glow), or as the
@@ -431,10 +472,10 @@ function CT.BackToLook(rec, k)
     return CT.Dissolve(rec, k)
 end
 
--- The aura's x on a combined trigger: while Any of, or with no other way to
--- keep its parts, the trigger goes on with no aura part; else it dissolves.
+-- The aura's x on a combined trigger: while Any of, or where its state has no
+-- glow to take the trigger's, it goes on with no aura part; else it dissolves.
 function CT.DropAura(rec, k)
-    if CT.Any(rec, k) then
+    if CT.Any(rec, k) or not CT.GLOW_PRE[CT.Parts(rec, k)[1] or ""] then
         Put(rec, "activeGlowWhen", k, "parts")
         return "combo" .. k
     end
@@ -448,6 +489,7 @@ local function Tr(s)
     return (AT and AT.Tr) and AT.Tr(s) or s
 end
 local function Lower(s) return (s:gsub("^%u", string.lower)) end
+CT.Lower = Lower
 
 -- A state's word on this icon (its card's: "No charges" on a charge spell).
 function CT.StateWord(rec, key)
@@ -472,13 +514,11 @@ end
 
 -- "Ready and aura missing and in combat"
 function CT.Name(rec, k)
-    local states, conds = CT.Parts(rec, k)
-    if not states[1] then return "" end
-    local parts = { CT.StateWord(rec, states[1]) }
-    local aura = CT.AuraPart(rec, k)
-    if aura then parts[2] = Lower(CT.PartWord(rec, aura)) end
-    for i = 2, #states do parts[#parts + 1] = Lower(CT.StateWord(rec, states[i])) end
-    for _, c in ipairs(conds) do parts[#parts + 1] = Lower(CT.CondWord(c)) end
+    local parts = {}
+    for i, p in ipairs(CT.PartList(rec, k)) do
+        local w = CT.PartWord(rec, p)
+        parts[i] = (i == 1) and w or Lower(w)
+    end
     return table.concat(parts, " " .. CT.Joiner(rec, k) .. " ")
 end
 
@@ -517,7 +557,7 @@ function CT.PartList(rec, k)
     local states, conds = CT.Parts(rec, k)
     local out = { states[1] }
     local aura = CT.AuraPart(rec, k)
-    if aura then out[2] = aura end
+    if aura then out[#out + 1] = aura end
     for i = 2, #states do out[#out + 1] = states[i] end
     for _, c in ipairs(conds) do out[#out + 1] = c end
     return out
@@ -540,7 +580,7 @@ function CT.Offer(rec, k, base, look)
     for p in pairs(have) do
         if CT.FAMILY[p] then fam[CT.FAMILY[p]] = true end
     end
-    if CT.On(rec) and CT.GLOW_PRE[base] then
+    if CT.On(rec) and (k ~= nil or CT.GLOW_PRE[base]) then
         local auraOK = (k == nil and CT.FreeSlot(rec) ~= nil) or (k ~= nil and CT.AuraPart(rec, k) == nil)
         groups[#groups + 1] = { title = Tr("ITS AURA"), items = {
             { key = "auraUp", text = Tr("Aura active"), on = auraOK },

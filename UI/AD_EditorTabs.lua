@@ -361,8 +361,9 @@ local function AuraGlowKeys(missing)
             local sfx = (k > 1) and tostring(k) or ""
             local key = A .. ".activeGlow" .. sfx
             local s = Store.Resolve(r, A, "activeGlowState" .. sfx)
+            local c = Store.Resolve(r, A, "activeGlowAnd" .. sfx)
             -- a combined trigger's glow is its own card's (UI\AD_CombinedTriggers.lua)
-            if k > 1 and type(s) == "string" and s ~= "" then
+            if k > 1 and ((type(s) == "string" and s ~= "") or (type(c) == "string" and c ~= "")) then
                 -- not this card's, and never its spare
             elseif Store.Resolve(r, A, "activeGlow" .. sfx) == true then
                 local when = Store.Resolve(r, A, "activeGlowWhen" .. sfx)
@@ -1609,8 +1610,10 @@ local function MakePair(ed, blk, field, ctx, owner, relay)
 end
 
 -- A setting shows on the record: its kind, class and game, and its deps but
--- the block's own switch (an off block dims instead).
-local function PairShows(r, blk, fdef)
+-- the block's own switch (an off block dims instead). blk.hide(r, field): the
+-- settings a block leaves out for now.
+local function PairShows(r, blk, fdef, field)
+    if field and blk.hide and blk.hide(r, field) then return false end
     if not (Options.FieldShows and Options.FieldShows(r, "icon", blk.section, fdef)) then return false end
     local dep = fdef.dep
     if not dep then return true end
@@ -1622,6 +1625,27 @@ local function PairShows(r, blk, fdef)
     return true
 end
 ET.PairShows = PairShows
+
+-- An aura text part's card (Schema.AURA_OWN_TEXT): its switches, then the
+-- settings it shares with the icon's own text or, once it has its own look,
+-- its own in their place; then `more`. Returns the fields and the block's opts.
+function ET.AuraTextCard(part, more, opts)
+    local o = Schema.AURA_OWN_TEXT[part]
+    local all = Schema.icon.text.fields
+    local fields = { part, o.on }
+    opts.labels = { [part] = "Show", [o.on] = all[o.on].short }
+    for _, list in ipairs({ o.fields, o.own }) do
+        for _, f in ipairs(list) do
+            fields[#fields + 1] = f
+            opts.labels[f] = all[f].short
+        end
+    end
+    for _, f in ipairs(more or {}) do fields[#fields + 1] = f end
+    opts.hide = function(r, f)
+        return o.map[f] ~= nil and Store.Resolve(r, "text", o.on) == true
+    end
+    return fields, opts
+end
 
 local LINE_H, PAIR_GAP, BLOCK_GAP = 26, 18, 6
 
@@ -1844,7 +1868,7 @@ function ET.LayLines(ed, r, defs, Line, x0, right, y, note, opts)
         -- a pair with its own show test (an own look's cells)
         local function Shows(P)
             if P.shows then return P.shows() == true end
-            return PairShows(r, def, P.fdef)
+            return PairShows(r, def, P.fdef, P.field)
         end
         if B.name and B.check and not def.noCheck then
             if editing then MS.SetMark(B, B.name, MS.Mixed(r, def.section, def.fields[1]) == true)

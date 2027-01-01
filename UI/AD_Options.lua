@@ -1289,7 +1289,9 @@ Options.AURA_SORT_PICKS = {
     -- one button per listed aura, the first over the rest (DriverAura.ListRanks)
     { value = "list", text = "In list order" },
 }
-function Options.AuraSortRow(pg, win, shapeOf, vis)
+-- note: what the first listed aura decides besides; in list order the row says
+-- that the numbers count
+function Options.AuraSortRow(pg, win, shapeOf, vis, note)
     local row = AT.RowDropdown(pg, win, "When several are up, show",
         function()
             local d = shapeOf(SelIcon())
@@ -1305,7 +1307,15 @@ function Options.AuraSortRow(pg, win, shapeOf, vis)
         function() return Options.AURA_SORT_PICKS end,
         function() return vis() and NS.DriverAura.SortOK(SelIcon()) end)
     AT.Tooltip(row, "When several are up, show",
-        "Which listed aura the icon shows while more than one is up. In list order: the first ID listed wins.")
+        "Which listed aura the icon shows while more than one is up. In list order: the first one listed wins.")
+    if Options.TrackList then
+        Options.TrackList.SideNote(row, pg, function()
+            local d = shapeOf(SelIcon())
+            if d and NS.DriverAura.SortOf(d) == "list" then return "Number 1 wins, then 2. Drag to change it." end
+            return note
+        end)
+    end
+    return row
 end
 
 -- What shows over a spell icon's cooldown: nothing, the aura (the engine's),
@@ -6513,10 +6523,18 @@ local function BandActions(host, nameFS, getRec, opts)
     opts = opts or {}
     -- Make a copy is ticked in the open list: a pick copies instead of moving
     local copying = false
+    -- where it lives now is listed too: a copy can stay beside it
     local function MoveTargets(rec)
         local items = { { value = 0, text = "Move or copy to..." } }
         if not rec or rec.type == "layout" then return items end
         local isIcon = rec.type == "icon"
+        local BGO = rec.type == "bar" and Options.BarGroupOptions
+        local cur = BGO and Store.BarGroupOf(rec.id) or nil
+        local function Add(value, text, here)
+            -- the names as typed: these items are raw
+            items[#items + 1] = { value = value, raw = true, here = here or nil,
+                text = here and AT.Tr("%s (here)"):format(text) or text }
+        end
         for _, lay in ipairs(Store.Layouts()) do
             local here
             if isIcon then
@@ -6524,31 +6542,26 @@ local function BandActions(host, nameFS, getRec, opts)
             else
                 here = rec.layoutId == lay.id
             end
-            -- the names as typed: these items are raw
-            if not here then
-                items[#items + 1] = { value = "L" .. lay.id, raw = true,
-                    text = isIcon and AT.Tr("Free in %s"):format(lay.name) or lay.name }
+            -- a bar in a Bar Group is out of it in its own layout: that line is below
+            if not (here and cur) then
+                Add("L" .. lay.id, isIcon and AT.Tr("Free in %s"):format(lay.name) or lay.name, here)
             end
             if isIcon then
                 local groups = Store.ChildrenOf(lay)
                 for _, g in ipairs(groups) do
-                    if g.id ~= rec.groupId and Store.GroupTakes(g, rec.kind) then
-                        items[#items + 1] = { value = "G" .. g.id, raw = true, text = lay.name .. " / " .. g.name }
+                    if Store.GroupTakes(g, rec.kind) then
+                        Add("G" .. g.id, lay.name .. " / " .. g.name, g.id == rec.groupId)
                     end
                 end
             end
         end
         -- a bar: the Bar Groups of its layout, and out of the one it is in
-        local BGO = rec.type == "bar" and Options.BarGroupOptions
         if BGO then
-            local cur = Store.BarGroupOf(rec.id)
             local lay = Store.Get(rec.layoutId)
             for _, g in ipairs(BGO.Targets(rec)) do
-                if g ~= cur then
-                    items[#items + 1] = { value = "B" .. g.id, raw = true, text = (lay and lay.name or "") .. " / " .. g.name }
-                end
+                Add("B" .. g.id, (lay and lay.name or "") .. " / " .. g.name, g == cur)
             end
-            if cur then items[#items + 1] = { value = "U" .. cur.id, raw = true, text = AT.Tr("Out of %s"):format(cur.name) } end
+            if cur then Add("U" .. cur.id, AT.Tr("Out of %s"):format(cur.name)) end
         end
         if #items > 1 then
             table.insert(items, 2, { value = "copy", text = "Make a copy", check = copying })
@@ -6571,15 +6584,20 @@ local function BandActions(host, nameFS, getRec, opts)
             SelectRecord(rec)
         end
     end
-    -- the original stays; the copy keeps its name, and its spot in a layout
+    -- the original stays; the copy keeps its name and its spot in a layout,
+    -- but where the original lives it stands beside it as Duplicate's does
     local function CopyTo(rec, value)
         local kind, id = value:sub(1, 1), tonumber(value:sub(2))
         if not id then return end
         local target = { layoutId = (kind == "L") and id or rec.layoutId }
         if kind == "G" then target = { groupId = id } end
+        local cur = kind == "B" and Store.BarGroupOf(rec.id)
         local c = Store.CopyMany({ rec.id }, target)[1]
         if not c then return end
-        if kind == "B" and Store.MoveBar(c.id, id) then Store.Rename(c.id, rec.name) end
+        -- beside the original it keeps the " copy" on its name
+        if kind == "B" and Store.MoveBar(c.id, id) and not (cur and cur.id == id) then
+            Store.Rename(c.id, rec.name)
+        end
         if kind == "L" then ExpandedSet()[id] = true end
         SelectRecord(c)
     end
@@ -6591,6 +6609,10 @@ local function BandActions(host, nameFS, getRec, opts)
             copying = false
             CopyTo(rec, value)
         else
+            -- already there: a move would send it to the end of its group
+            for _, it in ipairs(MoveTargets(rec)) do
+                if it.here and it.value == value then return end
+            end
             MoveTo(rec, value)
         end
     end
@@ -6624,7 +6646,7 @@ Options.BuildYield()
         move:SetScript("PreClick", function() copying = false end)
         move:SetHeight(18)
         move._adFitItems = true
-        AT.Tooltip(move, "Move or copy to", "Moves this into another layout or a group. Tick Make a copy to keep this one and put a copy there, same name and position.")
+        AT.Tooltip(move, "Move or copy to", "Moves this into another layout or a group. Tick Make a copy to keep this one and put a copy there; its own place works too.")
         Place(move)
     end
     local exp = Btn("Export", 50, "Opens Import / Export with just this ticked and its share string ready to copy.")
@@ -8122,14 +8144,24 @@ local PREV_MODES = {
 -- which text drags which fields; the countdown text is the swipe widget's
 -- own fontstring, fetched when the handles sync
 local PREV_DRAGS = {
-    { fs = "stackText",   name = "Stack text",    sec = "text",    a = "stackAnchor",    x = "stackX",    y = "stackY" },
+    { fs = "stackText",   name = "Stack text",    sec = "text",    a = "stackAnchor",    x = "stackX",    y = "stackY",
+        part = "auraStacks", partName = "Aura stacks" },
     { fs = "ammoText",    name = "Count text",    sec = "text",    a = "ammoAnchor",     x = "ammoX",     y = "ammoY" },
     { fs = "keybindText", name = "Keybind",       sec = "keybind", a = "keybindAnchor",  x = "keybindX",  y = "keybindY" },
     { fs = "labelText",   name = "Custom text 1", sec = "label",   a = "labelAnchor",    x = "labelX",    y = "labelY" },
     { fs = "labelText2",  name = "Custom text 2", sec = "label",   a = "labelAnchor2",   x = "labelX2",   y = "labelY2" },
     { fs = "labelText3",  name = "Custom text 3", sec = "label",   a = "labelAnchor3",   x = "labelX3",   y = "labelY3" },
-    { fs = "countdown",   name = "Duration text", sec = "text",    a = "durationAnchor", x = "durationX", y = "durationY" },
+    { fs = "countdown",   name = "Duration text", sec = "text",    a = "durationAnchor", x = "durationX", y = "durationY",
+        part = "auraTime", partName = "Aura time left" },
 }
+-- An aura's text with a look of its own drags its own offsets while the
+-- preview shows the aura.
+for _, d in ipairs(PREV_DRAGS) do
+    local o = d.part and Schema.AURA_OWN_TEXT[d.part]
+    if o then
+        d.own = { on = o.on, name = d.partName, sec = d.sec, a = o.map[d.a], x = o.map[d.x], y = o.map[d.y] }
+    end
+end
 
 -- One glow at a time. On Effects with a state picked: the first of its glows
 -- switched on, else its first. Otherwise the first lane the icon has on, in a
@@ -8375,9 +8407,14 @@ end
 -- re-anchor every handle to its text; a hidden or empty text has no handle
 local function PreviewSyncHandles()
     if not prevHandles then return end
+    local rec = SelIcon()
+    local ab = prevIcon._adAuraBtn
+    local onAura = ab and ab:IsShown() and rec ~= nil and rec.kind ~= "aura"
     for _, h in ipairs(prevHandles) do
         local fs = PreviewFS(h._d)
         h._fs = fs
+        local own = onAura and h._d.own
+        h._f = own and Store.Resolve(rec, "text", own.on) == true and own or h._d
         local txt = fs and fs:GetText()
         if fs and fs:IsShown() and txt and txt ~= "" then
             h:ClearAllPoints()
@@ -8815,10 +8852,10 @@ local function PreviewWireHandles()
         local h = CreateFrame("Button", nil, prevIcon)
         h:SetFrameLevel(prevIcon:GetFrameLevel() + 40)
         h:RegisterForDrag("LeftButton")
-        h._d = d
+        h._d, h._f = d, d
         h:Hide()
         h:SetScript("OnEnter", function(s)
-            local rec = SelIcon()
+            local rec, d = SelIcon(), s._f
             if not rec then return end
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
             GameTooltip:SetText(AT.Tr(d.name), 1, 1, 1)
@@ -8829,7 +8866,7 @@ local function PreviewWireHandles()
         end)
         h:SetScript("OnLeave", function() GameTooltip:Hide() end)
         h:SetScript("OnDragStart", function(s)
-            local rec = SelIcon()
+            local rec, d = SelIcon(), s._f
             local fs = s._fs
             if not (rec and fs) then return end
             local cx, cy = GetCursorPosition()
@@ -8859,7 +8896,7 @@ local function PreviewWireHandles()
         h:SetScript("OnDragStop", function(s)
             s:SetScript("OnUpdate", nil)
             prevIcon._adDragging = nil
-            local live, rec = s._live, SelIcon()
+            local live, rec, d = s._live, SelIcon(), s._f
             s._live, s._start = nil, nil
             if rec and live then
                 Store.SetOverride(rec, d.sec, d.x, live[1])
@@ -9441,39 +9478,13 @@ local function BuildIconEditor(parent)
         end,
         function() return Options.AURA_TRACK_ITEMS end,
         auraVis), "Tracks",
-        "These spells: the spell IDs below. A debuff type: any debuff of that type on the units you pick, with its own icon.")
-    Options.BuildYield()
-    AT.RowInput(pg, "Spell IDs",
-        function()
-            local r = SelIcon()
-            if not r then return "" end
-            return table.concat(NS.DriverAura.SpellIDList(r.driver), ", ")
-        end,
-        function(v)
-            local r = SelIcon()
-            if not r then return end
-            local ids = Options.ParseSpellIDs(v)
-            if #ids == 0 then return end
-            local old = r.driver.spellID
-            Options.SetAuraSpellIDs(r.driver, ids)
-            -- the icon takes the first id's name only when the first id
-            -- moves: a name typed by hand survives adding more ids
-            if ids[1] ~= old then
-                local nm = C_Spell.GetSpellName and C_Spell.GetSpellName(ids[1])
-                if nm then r.name = nm end
-            end
-            Store.Dirty("tree")
-            RefreshAll()
-        end,
-        function() return auraVis() and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
-        "Spell IDs this icon lights for, separated by commas or spaces. One icon covers all of them. The first ID sets its art and name.",
-        "e.g. 2825, 32182, 80353")
-    -- what those IDs are
+        "These spells: the auras listed below. A debuff type: any debuff of that type on the units you pick, with its own icon.")
     Options.BuildYield()
     if Options.TrackList then
-        Options.TrackList.ListRow(pg, "Auras",
+        Options.TrackList.AuraRows(pg,
             function() return auraVis() and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
-            SelIcon, nil, function(r) return NS.DriverAura.SpellIDList(r.driver) end)
+            SelIcon, function(r) return r.driver end,
+            { named = true, sorts = true, Relay = function() RefreshAll() end, words = { "Spell IDs" } })
     end
     -- Forever's ranks share only a name: the icon can follow the one you know
     Options.BuildYield()
@@ -9492,7 +9503,7 @@ local function BuildIconEditor(parent)
         function() return auraVis() and NS.IsForever == true and Options.AuraTrackOf(SelIcon().driver) == "spells" end,
         Options.FOLLOW_RANK_DESC)
     Options.BuildYield()
-    Options.AuraSortRow(pg, win, function(r) return r and r.driver end, auraVis)
+    Options.AuraSortRow(pg, win, function(r) return r and r.driver end, auraVis, "The first one gives the art and name.")
     Options.BuildYield()
     AT.RowDropdown(pg, win, "Aura type",
         function()
@@ -9585,29 +9596,11 @@ local function BuildIconEditor(parent)
         return trackVis() and r ~= nil and r.kind == "groupbuff"
     end
     Options.BuildYield()
-    AT.RowInput(pg, "Buff spell IDs",
-        function()
-            local r = SelIcon()
-            if not r then return "" end
-            return table.concat(NS.DriverAura.SpellIDList(r.driver), ", ")
-        end,
-        function(v)
-            local r = SelIcon()
-            if not r then return end
-            local ids = Options.ParseSpellIDs(v)
-            if #ids == 0 then return end
-            local old = r.driver.spellID
-            Options.SetAuraSpellIDs(r.driver, ids)
-            if ids[1] ~= old then
-                local nm = C_Spell.GetSpellName and C_Spell.GetSpellName(ids[1])
-                if nm then r.name = nm end
-            end
-            Store.Dirty("tree")
-            RefreshAll()
-        end,
-        gbVis,
-        "Every rank of the buff, and its group version, separated by commas or spaces. A member counts as having it with any of them on.",
-        "e.g. 10938, 21564")
+    if Options.TrackList then
+        Options.TrackList.AuraRows(pg, gbVis, SelIcon, function(r) return r.driver end,
+            { named = true, Relay = function() RefreshAll() end, words = { "Buff spell IDs" },
+                desc = "Every rank of the buff, and its group version. A member counts as having it with any of them on." })
+    end
     Options.BuildYield()
     local gbCaster = AT.RowDropdown(pg, win, "Cast by",
         function()
@@ -9847,12 +9840,6 @@ local function BuildIconEditor(parent)
     Options.EnchantRows(pg, win, SelIcon, enchVis,
         "Enchant IDs this icon lights for, separated by commas or spaces. Empty: any weapon enchant. If two are on, the first listed shows.",
         RefreshAll)
-    Options.BuildYield()
-    AT.RowDesc(pg, "Any spell ID above lights this one icon.", 20,
-        function()
-            local r = SelIcon()
-            return trackVis() and r ~= nil and r.kind == "aura"
-        end)
     -- A Dynamic aura group's live rows carry only buffs on you or your pet and
     -- debuffs on your target; a static group gives every member its own slot.
     Options.BuildYield()
@@ -10006,23 +9993,10 @@ local function BuildIconEditor(parent)
         end,
         ovCastVis)
     Options.BuildYield()
-    AT.RowInput(pg, "Aura spell IDs",
-        function()
-            local ov = Options.OverlayOf(SelIcon())
-            return ov and table.concat(NS.DriverAura.SpellIDList(ov), ", ") or ""
-        end,
-        function(v)
-            local r = SelIcon()
-            local ov = Options.OverlayOf(r)
-            if not ov then return end
-            local ids = Options.ParseSpellIDs(v)
-            if #ids == 0 then return end
-            Options.SetAuraSpellIDs(ov, ids)
-            Store.Dirty("style", r.id)
-        end,
-        ovVis,
-        "The aura's spell IDs, separated by commas or spaces. Add every rank's ID if they differ. The game shows whichever is up.",
-        "e.g. 5118")
+    if Options.TrackList then
+        Options.TrackList.AuraRows(pg, ovVis, SelIcon, Options.OverlayOf,
+            { sorts = true, Relay = function() RefreshAll() end, words = { "Aura spell IDs" } })
+    end
     Options.BuildYield()
     AT.RowToggle(pg, "Follow my rank",
         function()
@@ -10169,7 +10143,7 @@ local function BuildIconEditor(parent)
         if ET and (o.fx or o.fxKind) then
             def.fxOnly = true
             def.isCard = o.card ~= nil
-            def.labels, def.lit, def.onOn, def.note = o.labels, o.lit, o.onOn, o.note
+            def.labels, def.lit, def.onOn, def.note, def.hide = o.labels, o.lit, o.onOn, o.note, o.hide
             def.lineName = o.lineName
             if o.card then def.cardWhen, def.word = o.card.when, o.card.word end
             if o.fx then ET.FxBlock(o.fx, def) else ET.FxKindBlock(o.fxKind, def) end
@@ -10530,7 +10504,7 @@ local function BuildIconEditor(parent)
             end
             for _, f in ipairs(def.fields) do
                 local fdef = sec and sec.fields[f]
-                if fdef and ET.PairShows(r, def, fdef) then return true end
+                if fdef and ET.PairShows(r, def, fdef, f) then return true end
             end
             return false
         end
@@ -10852,22 +10826,15 @@ local function BuildIconEditor(parent)
     -- cooldown (its time can stay seen over the aura). Each tab's switch is its
     -- first field; the Text and Appearance tabs show the same fields.
     local AURA_PART = { spell = true, item = true, trinket = true, timer = true }
-    Block(CT, nil, "Aura time", "text", {
-        "auraTime", "durationFont", "durationSize", "durationColor", "durationOutline", "durationAnchor", "durationX", "durationY",
-        "durationColorBands", "durationBandsPercent",
-        "durBand1Sec", "durBand1Pct", "durBand1Color", "durBand2Sec", "durBand2Pct", "durBand2Color",
-        "durBand3Sec", "durBand3Pct", "durBand3Color", "durBand4Sec", "durBand4Pct", "durBand4Color",
-        "durBand5Sec", "durBand5Pct", "durBand5Color", "durBandCount",
-    }, { fx = "text.auraTime", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
-        labels = { auraTime = "Show", durationFont = "Font", durationSize = "Size", durationColor = "Color",
-            durationOutline = "Outline", durationAnchor = "Anchor", durationX = "Offset X", durationY = "Offset Y" } })
-    Block(CT, nil, "Aura stacks", "text", {
-        "auraStacks", "stackFont", "stackSize", "stackColor", "stackOutline", "stackAnchor", "stackX", "stackY", "stackShowSingle",
-        "stackColorBands", "stkBand1Min", "stkBand1Color", "stkBand2Min", "stkBand2Color", "stkBand3Min", "stkBand3Color",
-        "stkBand4Min", "stkBand4Color", "stkBand5Min", "stkBand5Color", "stkBand6Min", "stkBand6Color", "stkBandCount",
-    }, { fx = "text.auraStacks", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
-        labels = { auraStacks = "Show", stackFont = "Font", stackSize = "Size", stackColor = "Color", stackOutline = "Outline",
-            stackAnchor = "Anchor", stackX = "Offset X", stackY = "Offset Y" } })
+    if ET then
+        Block(CT, nil, "Aura time", "text", ET.AuraTextCard("auraTime", nil,
+            { fx = "text.auraTime", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART }))
+        Block(CT, nil, "Aura stacks", "text", ET.AuraTextCard("auraStacks", {
+            "stackShowSingle", "stackColorBands", "stkBand1Min", "stkBand1Color", "stkBand2Min", "stkBand2Color",
+            "stkBand3Min", "stkBand3Color", "stkBand4Min", "stkBand4Color", "stkBand5Min", "stkBand5Color",
+            "stkBand6Min", "stkBand6Color", "stkBandCount",
+        }, { fx = "text.auraStacks", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART }))
+    end
     Block(CT, nil, "Cooldown", "auraActive", { "overlayCover" },
         { fx = "auraActive.overlayCover", card = {}, lineName = false, noLook = true, kindOnly = AURA_PART,
             labels = { overlayCover = "Hide the cooldown" } })
@@ -10908,6 +10875,17 @@ local function BuildIconEditor(parent)
         "usabilityReadyOnly", "usabilityAlphaReplaces", "readyGreyUsable" }, NOT_AURA)
     PushOnly("states", { "preserveDurationText", "preserveSwipe", "preserveTextWhen", "labelsFullOpacity",
         "ignoreHardICD", "skipShortLocks" }, NOT_AURA)
+    -- each look's own, the triggers on another spell aside (they stay the icon's)
+    do
+        local own = {}
+        for look, K in pairs(Schema.KEEP) do
+            if not look:find("^xt") then
+                for _, part in ipairs(Schema.KEEP_PARTS) do own[#own + 1] = K[part] end
+            end
+        end
+        table.sort(own)
+        PushOnly("states", own, NOT_AURA)
+    end
     PushOnly("auraMissing", { "missingPreserveText" }, "aura")
     PushOnly("auraActive", { "activePreserveText", "activePreserveSwipe", "activeLabelsBright" }, "aura")
     Options.BuildYield()
@@ -10968,8 +10946,10 @@ local function BuildIconEditor(parent)
     end
     Sub(durDef, "Cooldown text", "text", { "cdTextOwn", "cdTextAnchor", "cdTextX", "cdTextY", "cdTextSize", "cdTextColor" },
         { vis = function() return durDef.vis() and AuraOnIcon() end })
-    -- the aura's own countdown, the same switch as its Aura time effect
-    Sub(durDef, "Aura time left", "text", { "auraTime" }, { vis = function() return durDef.vis() and AuraOnIcon() end })
+    -- the aura's own countdown, the same switches and own look as its Aura time effect
+    local OWN = Schema.AURA_OWN_TEXT
+    Sub(durDef, "Aura time left", "text", { "auraTime", "auraTimeOwn", unpack(OWN.auraTime.own) },
+        { vis = function() return durDef.vis() and AuraOnIcon() end })
     -- One band when switched on; "+ Add band" (durBandCount) under the bands
     Sub(durDef, "Color by time left", "text", {
         "durationColorBands", "durationBandsPercent",
@@ -11016,8 +10996,9 @@ local function BuildIconEditor(parent)
     -- a charge spell with an aura on it: the charges apart from the aura's stacks
     Sub(stackDef, "Charges", "text", { "chargeTextOwn", "chargeAnchor", "chargeX", "chargeY", "chargeSize", "chargeColor" },
         { vis = function() return stackDef.vis() and AuraOnIcon("spell") end })
-    -- the aura's own stack count, the same switch as its Aura stacks effect
-    Sub(stackDef, "Aura stacks", "text", { "auraStacks" }, { vis = function() return stackDef.vis() and AuraOnIcon() end })
+    -- the aura's own stack count, the same switches and own look as its Aura stacks effect
+    Sub(stackDef, "Aura stacks", "text", { "auraStacks", "auraStacksOwn", unpack(OWN.auraStacks.own) },
+        { vis = function() return stackDef.vis() and AuraOnIcon() end })
     local function AuraCountOn()
         local r = SelIcon()
         return stackDef.vis() and r ~= nil and (r.kind == "aura" or Store.Resolve(r, "text", "auraStacks") ~= false)
@@ -12868,42 +12849,10 @@ local function BuildBarPane()
     end
     -- every ID lights the bar (a Cooldown Manager pick carries several); the
     -- first names it
-    local function CommitBarAura(v)
-        local r = SelBar()
-        if not r then return end
-        local ids = Options.ParseSpellIDs(v)
-        local sid = ids[1]
-        if sid then
-            Options.SetAuraSpellIDs(r.driver, ids)
-            local nm = C_Spell.GetSpellName and C_Spell.GetSpellName(sid) -- raw-id: the typed ID names the record
-            if nm then r.name = nm end
-            Store.Dirty("tree")
-            RefreshAll()
-        end
-    end
-    Options.BuildYield()
-    local rowBarAuraID = AT.RowInput(pg, "Aura name or spell ID",
-        function()
-            local r = SelBar()
-            return r and table.concat(Store.AuraIDList(r.driver), ", ") or ""
-        end,
-        CommitBarAura,
-        barAuraVis,
-        "Type the aura's NAME and click one of its spell IDs, or type IDs separated by commas or spaces and press Enter. Settings are kept.")
-    local RefreshBarEdSug = Options.AuraSuggestPanel(pg, barAuraVis,
-        function()
-            local eb = rowBarAuraID._colCtrl
-            return eb and eb:GetText() or ""
-        end,
-        function(v)
-            if rowBarAuraID._colCtrl then rowBarAuraID._colCtrl:SetText(v) end
-            CommitBarAura(v)
-        end, false)
-    -- the field commits on Enter only; the panel follows every keystroke
-    if rowBarAuraID._colCtrl then
-        rowBarAuraID._colCtrl:HookScript("OnTextChanged", function(_, userInput)
-            if userInput then RefreshBarEdSug(false) end
-        end)
+    if Options.TrackList then
+        Options.BuildYield()
+        Options.TrackList.AuraRows(pg, barAuraVis, SelBar, function(r) return r.driver end,
+            { named = true, Relay = function() RefreshAll() end, words = { "Aura name or spell ID" } })
     end
     Options.BuildYield()
     AT.RowToggle(pg, "Follow my rank",
@@ -14000,8 +13949,9 @@ local function BuildBarPane()
     -- health bars: colour by health percent (a low-health warning, the
     -- execute range); wins over the Bar color while a band applies
     BarBlock("Health Colors", "healththresholds", "Effects", {
-        "hpthEnabled", "hpthDirection", "hpth2Value", "hpth2Color",
-        "hpth3Value", "hpth3Color", "hpth4Value", "hpth4Color", "hpthCount", "hpthText", "hpthPulse",
+        "hpthEnabled", "hpthDirection", "hpth2Value", "hpth2Color", "hpth2End",
+        "hpth3Value", "hpth3Color", "hpth3End", "hpth4Value", "hpth4Color", "hpth4End",
+        "hpthCount", "hpthText", "hpthPulse",
     }, nil, "Health", nil, { rows = function(vis)
         SectionRows(pg, "bar", "healththresholds", SelBar, vis, { "hpthDirection" })
         if Options.BarEffects then Options.BarEffects.StepsRows(pg, SelBar, vis, Options.BarEffects.STEPS.health) end
@@ -14427,6 +14377,8 @@ local function BuildBarPane()
     -- Conditions > By State: the state hides and their opacity (a cooldown
     -- bar's ready and full charges; an aura, timer, swing or enchant bar's
     -- inactive). Per bar, like the driver: no push bar.
+    BarBlock("At rest", "behavior", "Effects", { "restFade", "restWhen", "restAlpha", "restCombat" },
+        function(r) return r.barKind == "resource" end, "At rest")
     BarBlock("Hide by state", "behavior", "Effects", {
         "hideWhenReady", "hideWhenFullCharges", "hiddenAlpha",
     }, function(r) return r.barKind == "cooldown" end, "Ready")

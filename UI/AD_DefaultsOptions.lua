@@ -724,6 +724,8 @@ function D.Decorate(row, family)
         local words, swatch, word
         if changed then
             local v, byKind = D.ArcValue(family, px, m.section, m.field)
+            -- a color that follows another shows the one it follows
+            if v == nil and not byKind and m.def.like then v = m.def.like(px) end
             if m.def.showPick or m.def.statePick then
                 word = PickArc(family, px, m)
             elseif byKind then

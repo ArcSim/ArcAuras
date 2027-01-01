@@ -2153,6 +2153,8 @@ function Store.Resolve(rec, section, field)
         local v = d and d.unit and def.du[d.unit]
         if v ~= nil then return v end
     end
+    -- a field that reads another one's answer until it is set (Schema.KEEP)
+    if def and def.like then return def.like(rec) end
     return def and def.d
 end
 
@@ -2374,6 +2376,18 @@ end
 -- Copies this record's resolved `fields` of `section` onto every target they
 -- apply to (by kind and mode; a field's pushWhen(target, rec) narrows it per
 -- target). Returns how many targets took at least one.
+-- What a push hands over for one field: nil for a `pushUnset` field nothing
+-- sets here, so the copy keeps following its own bar as this one does.
+local function PushValue(rec, section, field, def)
+    if def.pushUnset then
+        local own, lay, kind = Store.SavedTables(rec, section)
+        if not ((own and own[field] ~= nil) or (lay and lay[field] ~= nil) or (kind and kind[field] ~= nil)) then
+            return nil
+        end
+    end
+    return Store.Resolve(rec, section, field)
+end
+
 local function PushInto(rec, section, targets, fields)
     local family = Store.FamilyOf(rec)
     local sec = Schema[family][section]
@@ -2388,7 +2402,7 @@ local function PushInto(rec, section, targets, fields)
                 local def = sec.fields[field]
                 if def and Schema.Applies(def, sec, Store.KindOf(target), target.barMode)
                     and (def.pushWhen == nil or def.pushWhen(target, rec) == true) then
-                    Store.SetOverride(target, section, field, Store.Resolve(rec, section, field))
+                    Store.SetOverride(target, section, field, PushValue(rec, section, field, def))
                     hit = true
                 end
             end
@@ -2428,7 +2442,7 @@ function Store.SaveAsDefault(rec, section, fields, batch)
     for _, field in ipairs(FieldList(sec, fields)) do
         local def = sec.fields[field]
         if def and not def.noDefault and Schema.Applies(def, sec, kind) then
-            Store.SetDefaultValue(family, kind, section, field, Store.Resolve(rec, section, field), batch)
+            Store.SetDefaultValue(family, kind, section, field, PushValue(rec, section, field, def), batch)
         end
     end
 end
@@ -2536,6 +2550,8 @@ do
         local t = Store.KindTemplate(family, kind)[section]
         if t and t[field] ~= nil then return t[field] end
         if def.dk and kind and def.dk[kind] ~= nil then return def.dk[kind] end
+        -- a field that follows another ships with no value of its own
+        if def.like then return nil end
         return def.d
     end
 

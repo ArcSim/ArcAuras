@@ -94,7 +94,7 @@ local function SetAdded(r, key, fx, on)
     local s = PerRec("effAdded", r)
     if s then s[key .. ":" .. fx] = on or nil end
 end
-EF.SetAdded = SetAdded
+EF.SetAdded, EF.SetShown = SetAdded, SetShown
 
 -- an own look's card: its state's key and its place under the state
 local function SplitLook(p)
@@ -370,12 +370,8 @@ local function LookLit(r, st)
 end
 EF.LookLit = LookLit
 
--- Kept bright while a look dims: one setting, on every look with an opacity.
+-- Kept bright while a look dims: each look with an opacity has its own.
 local KEEP = {
-    states = { section = "states", fields = { "preserveDurationText", "preserveSwipe", "labelsFullOpacity", "preserveTextWhen" },
-        lineName = "KEEP BRIGHT", cap = true, flat = true, capW = EF.CAP_W,
-        labels = { preserveDurationText = "Texts", preserveSwipe = "Swipe", labelsFullOpacity = "Custom texts",
-            preserveTextWhen = "When" } },
     auraActive = { section = "auraActive", fields = { "activePreserveText", "activePreserveSwipe", "activeLabelsBright" },
         lineName = "KEEP BRIGHT", cap = true, flat = true, capW = EF.CAP_W,
         labels = { activePreserveText = "Texts", activePreserveSwipe = "Swipe", activeLabelsBright = "Custom texts" } },
@@ -384,6 +380,16 @@ local KEEP = {
         labels = { missingPreserveText = "Texts" } },
 }
 EF.KEEP = KEEP
+for look, K in pairs(Schema.KEEP) do
+    local def = { section = "states", fields = {}, lineName = "KEEP BRIGHT", cap = true, flat = true, capW = EF.CAP_W, labels = {} }
+    for _, part in ipairs(Schema.KEEP_PARTS) do
+        if K[part] then
+            def.fields[#def.fields + 1] = K[part]
+            def.labels[K[part]] = (part == "Text" and "Texts") or (part == "Swipe" and "Swipe") or "Custom texts"
+        end
+    end
+    KEEP[look] = def
+end
 local function KeepDef(r, st)
     -- a count state's look is the whole icon's: nothing to keep bright
     if not st.alpha or st.count then return nil end
@@ -392,8 +398,12 @@ local function KeepDef(r, st)
         if st.key == "missing" then return KEEP.auraMissing end
         return nil
     end
-    return KEEP.states
+    -- a While fades the whole frame, and an aura's look is drawn by the game
+    local XT = NS.ExtTriggers
+    if st.ext and XT and XT.Kind(r, st.ext) ~= "spell" then return nil end
+    return KEEP[Schema.KEEP_OF[st.alpha[2]]]
 end
+EF.KeepDef = KeepDef
 
 -- The usability rules Can't use it and Not enough resource share: a fold,
 -- named for the other card while shut.
@@ -551,7 +561,7 @@ local function AllCards(r)
             end
         end
         for _, k in ipairs(combos) do
-            if (CT.Parts(r, k))[1] == st.key then
+            if CT.Home(r, k) == st.key then
                 local cs = ComboState(k)
                 out[#out + 1] = { key = cs.key, st = cs, under = st.key, kind = "combo" }
             end
@@ -852,6 +862,8 @@ end
 function EF.SetPicking(r, on)
     local s = Slot("effPicking")
     if s and r then s[r.kind or "?"] = on and true or nil end
+    -- the ticks last as long as the picker is open
+    if Options.AndParts then Options.AndParts.Reset() end
 end
 
 -- The open trigger: the one picked for the kind, else the first listed (a
@@ -1495,6 +1507,10 @@ function EF.RemoveFx(r, c, fx)
         if st.grey then Store.SetOverride(r, st.grey[1], st.grey[2], false) end
         if st.tint and st.tint.on then Store.SetOverride(r, st.tint[1], st.tint.on, false) end
         if st.timed and FieldShows(r, st.timed[1], st.timed.on) then Store.SetOverride(r, st.timed[1], st.timed.on, false) end
+        local keep = KeepDef(r, st)
+        if keep and keep.section == "states" then
+            for _, f in ipairs(keep.fields) do Reset(r, "states", f) end
+        end
         -- a row with a chip is this state's only while the chip has words; a
         -- Show pick goes back to Always whole (its partner switches with it)
         for _, def in ipairs(LookRows(r, st)) do
@@ -1987,13 +2003,13 @@ end
 -- the Tracking tab's add button wears it too (UI\AD_TrackList.lua)
 EF.DashEdge = DashEdge
 
--- THE WHEN ROW, under a trigger's head (UI\AD_CombinedTriggers.lua): its
--- state, then "and" and a chip per part with an x, then + And... and its
--- pullout. On a state's card the aura starts a combined trigger and a
--- condition an own look; on a combined trigger's card parts come and go.
+-- THE WHEN ROW, under a trigger's head: its state, then "and" and a chip per
+-- part with an x, then + And... and its list. What a part does as it comes and
+-- goes is UI\AD_AndParts.lua's, which the list's own lines share.
 EF.WHEN_H = 30
-local CHIP_H = 20
+local CHIP_H, WHEN_LINE = 20, 24
 function EF.MakeWhenRow(row, owner, Rec, Relay)
+    local AP = Options.AndParts
     local w = CreateFrame("Frame", nil, row)
     w:Hide()
     local fill = Tex(w, "BACKGROUND")
@@ -2001,34 +2017,15 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
     local edge = Edges(w)
     local cap = Font(w, 10, COL.faint)
     cap:SetText(Tr("WHEN"))
-    cap:SetPoint("LEFT", w, "LEFT", 10, 0)
+    cap:SetPoint("LEFT", w, "TOPLEFT", 10, -EF.WHEN_H / 2)
     local chips, ands = {}, {}
     -- All of / Any of: every part must hold, or any one (its state one of them)
     local MODES = { { value = "all", text = "All of" }, { value = "any", text = "Any of" } }
-    local function GetMode()
-        local r, card, CT = Rec(), w._card, NS.CombinedTriggers
-        if r and card and card.st and card.st.combo and CT and CT.Any(r, card.st.combo) then return "any" end
-        return "all"
-    end
     local function SetMode(v)
-        local r, card, CT = Rec(), w._card, NS.CombinedTriggers
-        if not (r and card and card.st and CT) then return end
-        if card.st.combo then
-            -- with no aura part, All of is an own look of its state again
-            local open = v ~= "any" and CT.BackToLook(r, card.st.combo)
-            if open then
-                EF.Pick(r, type(open) == "table" and EF.LookKey(open.state, open.n) or open)
-            else
-                CT.SetAny(r, card.st.combo, v == "any")
-            end
-        elseif card.i and v == "any" then
-            -- an own look always needs its state: Any of makes it a combined trigger
-            local idx, look = ET().LookAt(card.entry)
-            local k = idx and CT.FromLookAny(r, card.st.key, idx, look)
-            if k then EF.Pick(r, "combo" .. k) end
-        end
+        if w._card then AP.SetAny(Rec(), w._card, v == "any") end
     end
-    local mode = AT.MakeDropdown(owner, w, 76, function() return MODES end, GetMode, SetMode, function() Relay() end)
+    local mode = AT.MakeDropdown(owner, w, 76, function() return MODES end,
+        function() return AP and AP.Any(Rec(), w._card) and "any" or "all" end, SetMode, function() Relay() end)
     w.SetMode = function(v) SetMode(v) Relay() end
     AT.Tooltip(mode, "All of or Any of", "All of: every part must hold. Any of: any one is enough, its state too.")
     w.mode = mode
@@ -2042,38 +2039,8 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
         c.x = RedX(c, 14)
         c.x:SetPoint("RIGHT", c, "RIGHT", -3, 0)
         c.x:SetScript("OnClick", function(self)
-            local r, card, CT = Rec(), w._card, NS.CombinedTriggers
-            if not (r and card and card.st and CT and self._part) then return end
             AT.CloseDropdown()
-            if card.st.combo then
-                local k = card.st.combo
-                if CT.AURA_WHEN[self._part] then
-                    local open = CT.DropAura(r, k)
-                    if type(open) == "table" then
-                        EF.Pick(r, EF.LookKey(open.state, open.n))
-                    elseif open then
-                        EF.Pick(r, open)
-                    end
-                else
-                    CT.RemovePart(r, k, self._part)
-                end
-            elseif card.i then
-                -- an own look: its last part off, its look goes back to the state
-                local E, OL = ET(), NS.OwnLooks
-                local idx, look = E.LookAt(card.entry)
-                if not (idx and look and OL) then return end
-                local rest = {}
-                for _, p in ipairs(look.when or {}) do
-                    if p ~= self._part then rest[#rest + 1] = p end
-                end
-                if rest[1] then
-                    OL.Set(r, idx, "when", rest)
-                else
-                    CT.LookToState(r, card.st.key, look)
-                    OL.Remove(r, idx)
-                    EF.Pick(r, card.st.key)
-                end
-            end
+            AP.Drop(Rec(), w._card, self._part)
             Relay()
         end)
         AT.Tooltip(c.x, "Remove this part", "The trigger no longer waits for it.")
@@ -2102,170 +2069,48 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
     add:SetScript("OnEnter", function() dash:Color(GREEN) end)
     add:SetScript("OnLeave", function() dash:Color(menu:IsShown() and GREEN or GREEN_EDGE) end)
     AT.Tooltip(add, "And...", "Another part this trigger waits for. Every part must hold.")
-    -- a part picked: on a state's card the aura makes a combined trigger, a
-    -- condition an own look; on a combined trigger's, the part joins it
-    local function Pick(part)
-        local r, card, CT = Rec(), w._card, NS.CombinedTriggers
-        AT.CloseDropdown()
-        if not (r and card and CT) then return end
-        local E = ET()
-        if card.st and card.st.combo then
-            CT.AddPart(r, card.st.combo, part)
-        elseif card.i then
-            -- an own look: the aura makes it a combined trigger, else the part joins it
-            local idx, look = E.LookAt(card.entry)
-            if not (idx and look) then return end
-            if CT.AURA_WHEN[part] then
-                local k = CT.FromLook(r, card.st.key, idx, look, part)
-                if k then EF.Pick(r, "combo" .. k) end
-            else
-                local when = {}
-                for _, p in ipairs(look.when or {}) do when[#when + 1] = p end
-                when[#when + 1] = part
-                NS.OwnLooks.Set(r, idx, "when", when)
-            end
-        elseif CT.AURA_WHEN[part] then
-            local k = CT.Make(r, card.st.key, part)
-            if k then
-                -- the state stays listed only while something is left on it
-                SetShown(r, card.st.key, nil)
-                EF.Pick(r, "combo" .. k)
-            end
-        elseif E.LookAddFor then
-            -- the state's trigger becomes "<state> and <part>": its look and
-            -- glow move onto a look of the state that waits on the part
-            local n = E.LookAddFor(r, card.st, part)
-            if n then
-                for _, fx in ipairs({ "look", "glow" }) do
-                    if EF.Has(r, card, fx) then EF.RemoveFx(r, card, fx) end
-                end
-                SetShown(r, card.st.key, nil)
-                EF.Pick(r, EF.LookKey(card.st.key, n))
-            end
-        end
-        Relay()
-    end
-    local COL_W, ITEM_H, TITLE_H = 176, 22, 22
     add:SetScript("OnClick", function()
-        if AT.openDropdown == menu then
-            AT.CloseDropdown()
-            return
-        end
+        local was = AT.openDropdown == menu
         AT.CloseDropdown()
-        local r, card, CT = Rec(), w._card, NS.CombinedTriggers
-        if not (r and card and CT) then return end
-        local k = card.st and card.st.combo
-        local _, look = nil, nil
-        if card.i then _, look = ET().LookAt(card.entry) end
-        local groups = CT.Offer(r, k, k and (CT.Parts(r, k))[1] or card.st.key, look)
-        -- two columns: the aura and the spell, then the conditions
-        local n, cols = 0, { {}, {} }
-        for gi, g in ipairs(groups) do
-            local col = (gi == #groups and #groups > 1) and cols[2] or cols[1]
-            col[#col + 1] = { title = g.title }
-            for _, it in ipairs(g.items) do col[#col + 1] = it end
-        end
-        local tall = 0
-        for ci, col in ipairs(cols) do
-            local y = -3
-            for _, it in ipairs(col) do
-                n = n + 1
-                local b = menu:Item(n, ITEM_H)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", menu, "TOPLEFT", 1 + (ci - 1) * COL_W, y)
-                b:SetWidth(COL_W - 2)
-                b._fs:ClearAllPoints()
-                if it.title then
-                    b._fs:SetPoint("LEFT", 9, 0)
-                    b._fs:SetText(it.title)
-                    b._fs:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-                    b:EnableMouse(false)
-                    b:SetHeight(TITLE_H)
-                    y = y - TITLE_H
-                else
-                    b._fs:SetPoint("LEFT", 16, 0)
-                    b._fs:SetText(it.text)
-                    local ink = it.on and MidInk() or COL.faint
-                    b._fs:SetTextColor(ink[1], ink[2], ink[3])
-                    b:EnableMouse(it.on == true)
-                    b:SetHeight(ITEM_H)
-                    b._part = it.key
-                    b:SetScript("OnClick", function(self) Pick(self._part) end)
-                    y = y - ITEM_H
-                end
-                b:Show()
-            end
-            tall = math.max(tall, -y)
-        end
-        for i = n + 1, #menu._items do menu._items[i]:Hide() end
-        local wide = (#cols[2] > 0) and 2 or 1
-        menu:SetSize(wide * COL_W, tall + 3)
-        menu:ClearAllPoints()
-        menu:SetPoint("TOPLEFT", add, "BOTTOMLEFT", 0, -4)
-        menu:Show()
-        AT.openDropdown = menu
+        local r, card = Rec(), w._card
+        if was or not (r and card and AP) then return end
+        AP.Open(menu, owner, add, AP.Columns(AP.Offer(r, card), 176, 176), 4, function(part)
+            AT.CloseDropdown()
+            AP.Join(Rec(), w._card, part)
+            Relay()
+        end)
         dash:Color(GREEN)
     end)
     w:HookScript("OnHide", function() menu:Hide() end)
 
     -- The row for a card at width pw, under its head; its height, or 0 when the
-    -- card takes no parts.
+    -- card takes no parts. A chip or + And... that would pass the right edge
+    -- starts a new line under the first chip.
     function w:Lay(r, c, pw)
-        local CT, OL = NS.CombinedTriggers, NS.OwnLooks
-        local one = r ~= nil and r.type == "icon" and not (r._adMulti or r._adDefaults or r._adLayoutTier)
-        local combo = c and c.st and c.st.combo
-        local state = c and c.st and not c.i and not combo and not c.isCount and not c.isWhile and c.st.key
-        local takes = state and CT and ((CT.On(r) and CT.GLOW_PRE[state] ~= nil)
-            or (OL and OL.Offered and OL.Offered(r, OL.StateKey(r.kind, state))))
-        if not (one and c and CT and ((combo and CT.Takes(r)) or (c.i and OL) or takes)) then
+        if not (AP and AP.Takes(r, c)) then
             self:Hide()
             return 0
         end
+        local CT = NS.CombinedTriggers
         self._card = c
-        self:SetWidth(pw)
-        self:SetHeight(EF.WHEN_H)
         fill:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
-        edge:Lay()
-        -- it hangs under the head: the head's bottom edge is its top
-        edge:Color(COL.line, { b = true, l = true, r = true })
-        -- the chips: the state, then each part (the aura first)
-        local parts = {}
-        if combo then
-            local states, conds = CT.Parts(r, combo)
-            parts[1] = { text = CT.StateWord(r, states[1]) }
-            local aura = CT.AuraPart(r, combo)
-            if aura then parts[2] = { text = CT.PartWord(r, aura), part = aura } end
-            for i = 2, #states do parts[#parts + 1] = { text = CT.StateWord(r, states[i]), part = states[i] } end
-            for _, k2 in ipairs(conds) do parts[#parts + 1] = { text = CT.CondWord(k2), part = k2 } end
-        elseif c.i then
-            local _, look = ET().LookAt(c.entry)
-            parts[1] = { text = CT.StateWord(r, c.st.key) }
-            for _, k2 in ipairs((look and look.when) or {}) do
-                parts[#parts + 1] = { text = CT.PartWord(r, k2), part = k2 }
-            end
-        else
-            parts[1] = { text = CT.StateWord(r, c.st.key) }
-        end
-        local x = 10 + Measure(cap) + 10
+        local parts = AP.PartsOf(r, c)
+        local x, line = 10 + Measure(cap) + 10, 0
         -- the pick while there is something to join and Any of can be drawn
-        local joinable = #parts > 1 and (combo ~= nil or (c.i ~= nil and CT.CanAny(r, c.st.key, c.look)))
+        local joinable = AP.HasMode(r, c, parts)
         mode:SetShown(joinable)
         if joinable then
             mode:ClearAllPoints()
-            mode:SetPoint("LEFT", self, "LEFT", x, 0)
+            mode:SetPoint("TOPLEFT", self, "TOPLEFT", x, -5)
             if mode.Refresh then mode:Refresh() end
             x = x + mode:GetWidth() + 8
         end
-        local joiner = CT.Joiner(r, combo)
+        local x0, right = x, pw - 10
+        local function Fit(need)
+            if x > x0 and x + need > right then x, line = x0, line + 1 end
+        end
+        local joiner = CT.Joiner(r, c.st.combo)
         for i, p in ipairs(parts) do
-            if i > 1 then
-                local a = And(i)
-                a:SetText(joiner)
-                a:ClearAllPoints()
-                a:SetPoint("LEFT", self, "LEFT", x, 0)
-                a:Show()
-                x = x + Measure(a) + 7
-            end
             local ch = Chip(i)
             ch.fs:SetText(p.text)
             local lead = i == 1
@@ -2273,20 +2118,36 @@ function EF.MakeWhenRow(row, owner, Rec, Relay)
             AT.Skin(ch, lead and COL.btn or COL.sel, lead and COL.line2 or COL.arc)
             ch.x:SetShown(p.part ~= nil)
             ch.x._part = p.part
-            ch:SetWidth(8 + Measure(ch.fs) + (p.part and (6 + 14 + 3) or 8))
+            local chw = 8 + Measure(ch.fs) + (p.part and (6 + 14 + 3) or 8)
+            ch:SetWidth(chw)
+            if i > 1 then
+                local a = And(i)
+                a:SetText(joiner)
+                Fit(Measure(a) + 7 + chw)
+                a:ClearAllPoints()
+                a:SetPoint("LEFT", self, "TOPLEFT", x, -EF.WHEN_H / 2 - line * WHEN_LINE)
+                a:Show()
+                x = x + Measure(a) + 7
+            end
             ch:ClearAllPoints()
-            ch:SetPoint("LEFT", self, "LEFT", x, 0)
+            ch:SetPoint("TOPLEFT", self, "TOPLEFT", x, -5 - line * WHEN_LINE)
             ch:Show()
-            x = x + ch:GetWidth() + 7
+            x = x + chw + 7
         end
         for i = #parts + 1, #chips do chips[i]:Hide() end
         for i, a in pairs(ands) do
             if i > #parts then a:Hide() end
         end
+        Fit(1 + add:GetWidth())
         add:ClearAllPoints()
-        add:SetPoint("LEFT", self, "LEFT", x + 1, 0)
+        add:SetPoint("TOPLEFT", self, "TOPLEFT", x + 1, -5 - line * WHEN_LINE)
+        local h = EF.WHEN_H + line * WHEN_LINE
+        self:SetSize(pw, h)
+        edge:Lay()
+        -- it hangs under the head: the head's bottom edge is its top
+        edge:Color(COL.line, { b = true, l = true, r = true })
         self:Show()
-        return EF.WHEN_H
+        return h
     end
     return w
 end
@@ -2298,7 +2159,7 @@ end
 -- the pieces the bar editor's Effects tab shares (UI\AD_BarEffects.lua)
 EF.Kit = { Edges = Edges, DashEdge = DashEdge, QuietX = QuietX, RedX = RedX, OrderArrow = OrderArrow,
     ArrowInk = ArrowInk, Menu = Menu, MidInk = MidInk, Measure = Measure, GREEN = GREEN, GREEN_EDGE = GREEN_EDGE,
-    ARROW_W = ARROW_W, ORDER_CAP_H = ORDER_CAP_H, PaintDanger = PaintDanger }
+    ARROW_W = ARROW_W, ORDER_CAP_H = ORDER_CAP_H, PaintDanger = PaintDanger, Font = Font }
 
 function EF.Build(pg, ctx, vis, owner, under)
     local E = ET()
@@ -2314,6 +2175,10 @@ function EF.Build(pg, ctx, vis, owner, under)
         if not vis() then return false end
         local r = Rec()
         return r ~= nil and #AllCards(r) > 0
+    end)
+    -- the picker's bar sits on the page, not in the row
+    row:HookScript("OnHide", function()
+        if Options.AndParts then Options.AndParts.HideBar() end
     end)
     EF.cards = row
     -- The board's page under the tab row: the window's darker ground, so the
@@ -2487,8 +2352,9 @@ function EF.Build(pg, ctx, vis, owner, under)
         return b
     end
 
-    -- each listed trigger's row at a text width: its chips' flow, its lines, its height
-    local function MeasureRows(r, cards, textW)
+    -- each listed trigger's row at a text width: its chips' flow, its lines, its
+    -- height (base), and under it the joined parts of the open one (UI\AD_AndParts.lua)
+    local function MeasureRows(r, cards, textW, openKey, rowW, strip)
         local out, total = {}, 0
         for _, c in ipairs(cards) do
             local indent = c.i and OWN_INDENT or 0
@@ -2498,9 +2364,15 @@ function EF.Build(pg, ctx, vis, owner, under)
             local pieces, lines, hidden = FlowChips(EF.Chips(r, c), tw, W10)
             local cl = math.max(1, lines)
             local h = math.max(EF.ROW_MIN, ROW_PAD_Y + nl * NAME_LH + 3 + cl * CHIP_LH + (cl - 1) * CHIP_GAP_Y + ROW_PAD_Y)
-            out[#out + 1] = { card = c, name = name, rule = rule, nameLines = nl, pieces = pieces, lines = lines,
-                hidden = hidden, h = h, textW = tw, indent = indent }
-            total = total + h
+            local L = { card = c, name = name, rule = rule, nameLines = nl, pieces = pieces, lines = lines,
+                hidden = hidden, h = h, base = h, textW = tw, indent = indent }
+            if openKey == c.key and Options.AndParts then
+                local ph
+                L.parts, ph = Options.AndParts.ListLines(r, c, rowW, strip)
+                L.h = h + ph
+            end
+            out[#out + 1] = L
+            total = total + L.h
         end
         return out, total
     end
@@ -2519,7 +2391,7 @@ function EF.Build(pg, ctx, vis, owner, under)
                 b._can = EF.CanMove(r, c.key, b._dir, EF.passSeq)
                 ArrowInk(b, b:IsMouseOver())
                 b:ClearAllPoints()
-                b:SetPoint("RIGHT", rw, "RIGHT", ax, (b._dir == "up") and 7 or -7)
+                b:SetPoint("RIGHT", rw, "TOPRIGHT", ax, -L.base / 2 + ((b._dir == "up") and 7 or -7))
             end
         end
         rw:ClearAllPoints()
@@ -2536,11 +2408,11 @@ function EF.Build(pg, ctx, vis, owner, under)
         rw._e.l:SetVertexColor(COL.arc[1], COL.arc[2], COL.arc[3], 1)
         local x0 = TEXT_X + L.indent
         rw._mini:ClearAllPoints()
-        rw._mini:SetPoint("LEFT", rw, "LEFT", 10 + L.indent, 0)
+        rw._mini:SetPoint("LEFT", rw, "TOPLEFT", 10 + L.indent, -L.base / 2)
         PaintMini(rw._mini, r, EF.MiniLook(r, c))
         local cl = math.max(1, L.lines)
         local block = L.nameLines * NAME_LH + 3 + cl * CHIP_LH + (cl - 1) * CHIP_GAP_Y
-        local top = math.floor((L.h - block) / 2)
+        local top = math.floor((L.base - block) / 2)
         rw._name:SetText(L.name .. (L.rule ~= "" and ("|cff" .. AT.Hex(COL.arc) .. L.rule .. "|r") or ""))
         rw._name:SetWidth(L.textW)
         rw._name:ClearAllPoints()
@@ -3355,15 +3227,23 @@ function EF.Build(pg, ctx, vis, owner, under)
             t._line:SetTextColor(l[1], l[2], l[3])
             m:SetAlpha(0.55)
         else
-            local bg = hot and COL.btn or COL.well
-            local e = hot and COL.arc or COL.line
+            local on = t._ticked
+            local bg = on and COL.sel or (hot and COL.btn or COL.well)
+            local e = (on or hot) and COL.arc or COL.line
+            -- one the ticked ones cannot be joined with
+            local dim = t._dim and not hot
+            local ink = dim and COL.faint or COL.ink
             t:SetBackdropColor(bg[1], bg[2], bg[3], 1)
             t:SetBackdropBorderColor(e[1], e[2], e[3], 1)
-            t._name:SetTextColor(COL.ink[1], COL.ink[2], COL.ink[3])
+            t._name:SetTextColor(ink[1], ink[2], ink[3])
             t._line:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-            m:SetAlpha(1)
+            m:SetAlpha(dim and 0.55 or 1)
         end
         if t._check then t._check:SetShown(t._added == true) end
+        if t._box then
+            t._box:SetShown(t._tick == true)
+            t._box:SetOn(t._ticked == true)
+        end
     end
     local function Picker()
         if picker then return picker end
@@ -3404,6 +3284,11 @@ function EF.Build(pg, ctx, vis, owner, under)
             local r = Rec()
             if not r then return end
             AT.CloseDropdown()
+            if self._tick then
+                Options.AndParts.Tick(r, self._key)
+                Relay()
+                return
+            end
             -- the trigger lists and opens, the picker shuts (a count state gets its start rule)
             if not (EF.AddExt(r, self._key) or EF.AddCount(r, self._key)) then EF.Pick(r, self._key) end
             local played = self._key ~= "while" and Options.PlayPreview and Options.PlayPreview(r, self._key)
@@ -3415,6 +3300,7 @@ function EF.Build(pg, ctx, vis, owner, under)
     -- Lays the picker from y, pw wide; returns its height. The states fill
     -- the width two or three to a row (one on a narrow panel), the other
     -- groups sit side by side under them.
+    local AP = Options.AndParts
     local function LayPicker(r, y, pw)
         Picker()
         picker:ClearAllPoints()
@@ -3440,6 +3326,7 @@ function EF.Build(pg, ctx, vis, owner, under)
             cap:SetPoint("TOPLEFT", picker, "TOPLEFT", 10 + gx, gy - 6)
             cap:Show()
             local ty = gy - 22
+            if g.conds then return AP.LayConds(r, picker, g.conds, 10 + gx, ty, gw, Rec, Relay) end
             local tw = math.floor((gw - 9 * (gcols - 1)) / gcols)
             local i = 1
             while i <= #g.tiles do
@@ -3450,13 +3337,20 @@ function EF.Build(pg, ctx, vis, owner, under)
                     nt = nt + 1
                     local t = Tile(nt)
                     t._key, t._added, t._card, t._blocked = d.key, d.added == true, d.card, d.blocked == true
+                    t._tick = d.tick == true
+                    t._ticked = t._tick and AP.Ticked(r, d.key)
+                    t._dim = t._tick and not t._ticked and AP.Clashes(r, d.key)
+                    if t._tick and not t._box then
+                        t._box = AP.Box(t, 16)
+                        t._box:SetPoint("TOPRIGHT", t, "TOPRIGHT", -8, -9)
+                    end
                     if t._added and not t._check then
                         t._check = Check(t)
                         t._check:SetPoint("RIGHT", t, "RIGHT", -9, 0)
                     end
                     t._name:SetText(d.name)
                     t._line:SetText(d.line)
-                    local textW = tw - 41 - 9 - (t._added and (12 + 8) or 0)
+                    local textW = tw - 41 - 9 - (t._tick and (16 + 8) or t._added and (12 + 8) or 0)
                     local nl, ll = WrapLines(d.name, textW, W13), WrapLines(d.line, textW, W10)
                     t._name:SetWidth(textW)
                     t._line:SetWidth(textW)
@@ -3485,6 +3379,9 @@ function EF.Build(pg, ctx, vis, owner, under)
             return ty + 5
         end
         local groups = EF.Offers(r)
+        -- one icon whose triggers can be joined: its tiles take ticks
+        local ticks = AP and AP.Groups(r, groups)
+        groups = ticks or groups
         local y0, bottom = 0, 0
         local sideW = cols >= 2 and math.floor((inner - 9 * (cols - 1)) / cols) or inner
         local gx, rowBottom = 0, 0
@@ -3504,11 +3401,13 @@ function EF.Build(pg, ctx, vis, owner, under)
         end
         for i = nt + 1, #tiles do tiles[i]:Hide() end
         for i = nc + 1, #caps do caps[i]:Hide() end
+        if ticks then return -bottom + 10 + AP.LayBar(pg, owner, Rec, Relay, r, pw), true end
+        if AP then AP.HideConds() end
         return -bottom + 10
     end
 
     -- the pass
-    local lastOpen, lastRec
+    local lastOpen, lastRec, lastH
     row._sync = function()
         local r = Rec()
         if not r then return end
@@ -3533,17 +3432,19 @@ function EF.Build(pg, ctx, vis, owner, under)
         local textW = rowW - TEXT_X - 9 - (order and ARROW_W or 0)
         local ct = COL_TOP + (order and ORDER_CAP_H or 0)
         local lmax = ListMax() - (ct - COL_TOP)
-        local lays, total = MeasureRows(r, cards, textW)
+        local openKey = open and open.key
+        local lays, total = MeasureRows(r, cards, textW, openKey, rowW, 0)
         local scroll = total > lmax
-        if scroll then lays, total = MeasureRows(r, cards, textW - STRIP) end
+        if scroll then lays, total = MeasureRows(r, cards, textW - STRIP, openKey, rowW, STRIP) end
         local listH = scroll and lmax or total
         local colMin = ct + listH + COL_FOOT
         EF.scrolls, EF.listH = scroll, listH
         -- the panel: the picker, the open trigger, or a word
         local pw = w - EF.PANEL_X
         local ph, last, lastOwn = 0, nil, 0
+        local bar = false
         if picking then
-            ph = LayPicker(r, top, pw)
+            ph, bar = LayPicker(r, top, pw)
             last, lastOwn = picker, ph
         elseif picker then
             picker:Hide()
@@ -3576,20 +3477,30 @@ function EF.Build(pg, ctx, vis, owner, under)
         -- the column and the panel end together
         local H = math.max(colMin, ph)
         if last then last:SetHeight(lastOwn + (H - ph)) end
+        -- the picker's bar at its foot, held at the page's end while it scrolls
+        if bar then
+            local vh = pg:GetHeight() or 0
+            AP.PlaceBar(row, EF.PANEL_X, H - top, vh > 100 and (vh - above + (pg._scrollOff or 0)) or nil)
+        elseif AP then
+            AP.HideBar()
+        end
         col:SetHeight(H)
         colFill:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
         colEdge:Lay()
         colEdge:Color(COL.line)
         -- the rows
         local y = 0
-        local openAt, openH
+        local openAt, openH, openRow, openLay
         for i, L in ipairs(lays) do
             local on = open ~= nil and L.card.key == open.key
-            if on then openAt, openH = y, L.h end
+            if on then openAt, openH, openRow, openLay = y, L.h, ListRow(i), L end
             PaintRow(ListRow(i), r, L, on, y, rowW)
             y = y + L.h
         end
         for i = #lays + 1, #rows do rows[i]:Hide() end
+        if Options.AndParts then
+            Options.AndParts.PaintList(content, owner, Rec, Relay, openRow, open, openLay and openLay.parts, openLay and openLay.base)
+        end
         content:SetSize(rowW, math.max(1, total))
         -- the list stays in view while a long panel scrolls, as far as its
         -- column goes
@@ -3624,13 +3535,13 @@ function EF.Build(pg, ctx, vis, owner, under)
         local key = open and open.key or (picking and "+pick") or nil
         if not scroll then
             host:SetVerticalScroll(0)
-        elseif (key ~= lastOpen or r ~= lastRec) and openAt then
+        elseif (key ~= lastOpen or r ~= lastRec or openH ~= lastH) and openAt then
             local cur = host:GetVerticalScroll() or 0
             if openAt < cur then cur = openAt
             elseif openAt + openH > cur + listH then cur = openAt + openH - listH end
             host:SetVerticalScroll(math.max(0, math.min(cur, total - listH)))
         end
-        lastOpen, lastRec = key, r
+        lastOpen, lastRec, lastH = key, r, openH
         host:UpdateScroll()
         -- + Add a trigger 9 under the last row, the column running on below it
         add:ClearAllPoints()
@@ -3687,7 +3598,7 @@ function EF.Build(pg, ctx, vis, owner, under)
                 local sec = def.section and Schema.icon[def.section]
                 for _, fld in ipairs(def.fields or {}) do
                     local fdef = sec and sec.fields[fld]
-                    if fdef and Options.FieldShows(r, "icon", def.section, fdef) then
+                    if fdef and Options.FieldShows(r, "icon", def.section, fdef) and not (def.hide and def.hide(r, fld)) then
                         out[#out + 1] = { label = fdef.label or fld, def = def, fdef = fdef, fx = fx,
                             adv = fdef.adv ~= nil and not def.flat }
                     end

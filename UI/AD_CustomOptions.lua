@@ -665,21 +665,15 @@ function CO.SourceRows(pg, Rec, vis, owner, pair)
             if O.RefreshAll then O.RefreshAll() end
         end,
         auraVis, "While the aura is up the game shows it over the icon: its time, and gone the moment it drops. Works in combat.")
-    AT.RowInput(pg, "Aura spell IDs",
-        function()
-            local ov = Ov()
-            return ov and table.concat(Store.AuraIDList(ov), ", ") or ""
-        end,
-        function(v)
-            local ov = Ov()
-            if not (ov and O and O.ParseSpellIDs) then return end
-            local ids = O.ParseSpellIDs(v)
-            if #ids == 0 then return end
-            O.SetAuraSpellIDs(ov, ids)
-            Dirty()
-        end,
-        auraOn, "The aura's spell IDs, separated by commas. A debuff usually has the ID of the spell that puts it up.",
-        "e.g. 13797")
+    if O.TrackList then
+        O.TrackList.AuraRows(pg, auraOn, Rec,
+            function(r)
+                local ov = r.driver and r.driver.overlay
+                return type(ov) == "table" and ov or nil
+            end,
+            { Relay = function() AT.LayoutPage(pg) end, words = { "Aura spell IDs" },
+                desc = "Type a name or an ID, or paste a list of IDs. A debuff usually has the ID of the spell that puts it up." })
+    end
     AT.RowDropdown(pg, owner, "Unit",
         function()
             local ov = Ov()

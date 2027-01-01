@@ -4280,6 +4280,7 @@ local function ResourceRefresh(entry)
     end
     -- glows of rows that read secret follow the power through the client's alpha
     if entry.crGlowHidden and Bars.Glow and Bars.Glow.RowsAlpha then Bars.Glow.RowsAlpha(entry) end
+    if entry.restOn then Bars.Rest.Feed(entry) end
 
     local cur = ResourceCurrent(pt)
     if cur == nil then return end
@@ -4333,6 +4334,7 @@ local function ResourceEnsure(entry)
     entry.cr, entry.cg, entry.cb = nil, nil, nil
     entry.txMode = nil
     entry.stateHidden = false     -- the refresh hides a power the character lacks
+    if Bars.Rest then Bars.Rest.Sync(entry) end
     ResourceRefresh(entry)
     ApplyVisibility(entry)
     EnsurePredictEvents()
@@ -4834,7 +4836,8 @@ function HB.Bands(rec)
         local v = tonumber(R(rec, "healththresholds", "hpth" .. i .. "Value")) or 0
         if v > 0 and v < 100 then
             list[#list + 1] = { p = v / 100,
-                color = R(rec, "healththresholds", "hpth" .. i .. "Color") or { 1, 0, 0, 1 } }
+                color = R(rec, "healththresholds", "hpth" .. i .. "Color") or { 1, 0, 0, 1 },
+                fin = R(rec, "healththresholds", "hpth" .. i .. "End") }
         end
     end
     if #list == 0 then return nil end
@@ -4908,7 +4911,82 @@ function HB.BuildBands(entry)
     end
     for k = n + 1, #entry.hpBandTex do entry.hpBandTex[k]:Hide() end
     entry.hpBandN = n
+    HB.BuildEnds(entry, n > 0 and bands or nil, below)
     HB.BuildPulse(entry, bands, below, texPath)
+end
+
+-- The gradient's end follows the thresholds: a layer per end colour in play,
+-- the bar's own first, each one's opacity a curve that holds 1 only where its
+-- thresholds win. With one end for all the shell's own gradient stays.
+function HB.BuildEnds(entry, bands, below)
+    local rec, shell = entry.rec, entry.shell
+    local function Key(c) return string.format("%.3f,%.3f,%.3f,%.3f", c[1], c[2], c[3], c[4] or 1) end
+    local own = R(rec, "fill", "gradientColor") or { 0, 0, 0, 0.45 }
+    local ends, at = { own }, { [Key(own)] = 1 }
+    -- each stretch of health from empty to full: its end colour's layer
+    local seg, hash = {}, below and "b" or "a"
+    if bands and R(rec, "fill", "useGradient") ~= false then
+        for k, b in ipairs(bands) do
+            local c = b.fin or own
+            local key = Key(c)
+            if not at[key] then
+                ends[#ends + 1] = c
+                at[key] = #ends
+            end
+            seg[k] = at[key]
+            hash = hash .. string.format("|%.3f:%d", b.p, seg[k])
+        end
+    end
+    local n = #ends > 1 and #ends or 0
+    if n > 0 then
+        if below then seg[#seg + 1] = 1 else table.insert(seg, 1, 1) end
+        if entry.hpEndHash ~= hash then
+            entry.hpEndHash = hash
+            entry.hpEndCurves = {}
+            for i = 1, n do
+                local c = NS.Caps and NS.Caps.AlphaCurve() or C_CurveUtil.CreateCurve()
+                local function V(k) return seg[k] == i and 1 or 0 end
+                c:AddPoint(0, V(1))
+                for k, b in ipairs(bands) do
+                    c:AddPoint(below and b.p or (b.p - HB.EPS), V(k))
+                    c:AddPoint(below and (b.p + HB.EPS) or b.p, V(k + 1))
+                end
+                c:AddPoint(1, V(#seg))
+                entry.hpEndCurves[i] = c
+            end
+        end
+    end
+    entry.hpEnds = entry.hpEnds or {}
+    for i = 1, n do
+        local L = entry.hpEnds[i]
+        if not L then
+            L = CreateFrame("Frame", nil, shell)
+            L:EnableMouse(false)
+            L:SetAllPoints(shell.fill)
+            L.tex = L:CreateTexture(nil, "ARTWORK")
+            entry.hpEnds[i] = L
+        end
+        L:SetFrameLevel(shell.fill:GetFrameLevel() + Bars.LADDER.marks)
+        -- re-anchored every pass: a texture swap makes a new fill texture
+        L.tex:ClearAllPoints()
+        L.tex:SetAllPoints(shell.fillTex)
+        ApplySheen(L.tex, rec, entry.texApplied, ends[i])
+        L:Show()
+    end
+    for i = n + 1, #entry.hpEnds do entry.hpEnds[i]:Hide() end
+    entry.hpEndN = n
+    shell.sheen:SetShown(n == 0 and R(rec, "fill", "useGradient") ~= false)
+end
+
+function HB.PaintEnds(entry, unit, preview)
+    for i = 1, entry.hpEndN or 0 do
+        local a
+        local c = entry.hpEndCurves[i]
+        if preview then a = c:Evaluate(HB.PREVIEW) else a = HB.Ask(unit, c) end
+        -- no answer: the bar's own end stays
+        if a == nil then a = (i == 1) and 1 or 0 end
+        entry.hpEnds[i]:SetAlpha(a)
+    end
 end
 
 -- "Pulse at the last threshold": the band that wins when all hold (the lowest
@@ -4962,6 +5040,7 @@ function HB.PaintBands(entry, unit, preview)
             t:SetAlpha(a)
         end
     end
+    HB.PaintEnds(entry, unit, preview)
     local pc = entry.hpPulseK and curves and curves[entry.hpPulseK]
     if pc and entry.hpPulse then
         local a
@@ -8119,6 +8198,7 @@ function Bars.Release(barId)
     HB.Disarm()                -- the last health bar takes its events with it
     if e.kind == "resource" and Bars.ResPowers then Bars.ResPowers.Release(e) end
     if e.kind == "resource" and Bars.ManaRegen then Bars.ManaRegen.Release(e) end
+    if e.kind == "resource" and Bars.Rest then Bars.Rest.Release(e) end
     local KX = Bars.KINDS[e.kind]
     if KX and KX.Release then KX.Release(e) end
     if e.kind == "swing" and Bars.SwingOH then Bars.SwingOH.Release(e) end

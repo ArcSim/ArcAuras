@@ -13,6 +13,46 @@ NS.Changelog = CL
 -- @whatsnew-begin (generated from CHANGELOG.md by tools\whatsnew_sync.lua)
 CL.versions = {
     {
+        version = "3.6.0",
+        intro = "Spell lists you drag, easier triggers and fading bars.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Spell and aura lists",
+                    desc = "Named tiles you drag into order." },
+                { title = "Paste and copy IDs",
+                    desc = "Add many spells at once, or copy them all." },
+                { title = "Triggers",
+                    desc = "Tick several conditions at once when adding one." },
+                { title = "Aura time and stacks",
+                    desc = "Can have their own look on spell icons." },
+                { title = "Resource bars",
+                    desc = "Can fade when full, or when empty for rage." },
+                { title = "Health thresholds",
+                    desc = "Each can have its own gradient end color." },
+                { title = "Move or copy to",
+                    desc = "Copy an icon into its own group." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Keep bright",
+                    desc = "Each trigger has its own." },
+                { title = "+ And...",
+                    desc = "Also in the trigger list, under the open trigger." },
+                { title = "Triggers",
+                    desc = "Can join just an aura and a condition." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Icons with several spells",
+                    desc = "Moving or removing one keeps the others' settings." },
+                { title = "Aura icons",
+                    desc = "A name you typed stays when the first aura changes." },
+                { title = "+ And...",
+                    desc = "Its button and menu stay inside the window." },
+                { title = "Resource bars",
+                    desc = "A \"while missing\" color matches a faded bar's opacity." },
+            } },
+        },
+    },
+    {
         version = "3.5.9",
         intro = "Charge bar options, copying and fixes.",
         sections = {
@@ -2620,6 +2660,46 @@ CL.versions = {
     },
 }
 CL.retailVersions = {
+    {
+        version = "3.6.0",
+        intro = "Spell lists you drag, easier triggers and fading bars.",
+        sections = {
+            { header = "New Features", items = {
+                { title = "Spell and aura lists",
+                    desc = "Named tiles you drag into order." },
+                { title = "Paste and copy IDs",
+                    desc = "Add many spells at once, or copy them all." },
+                { title = "Triggers",
+                    desc = "Tick several conditions at once when adding one." },
+                { title = "Aura time and stacks",
+                    desc = "Can have their own look on spell icons." },
+                { title = "Resource bars",
+                    desc = "Can fade when full, or when empty for rage." },
+                { title = "Health thresholds",
+                    desc = "Each can have its own gradient end color." },
+                { title = "Move or copy to",
+                    desc = "Copy an icon into its own group." },
+            } },
+            { header = "Improvements", items = {
+                { title = "Keep bright",
+                    desc = "Each trigger has its own." },
+                { title = "+ And...",
+                    desc = "Also in the trigger list, under the open trigger." },
+                { title = "Triggers",
+                    desc = "Can join just an aura and a condition." },
+            } },
+            { header = "Bug Fixes", items = {
+                { title = "Icons with several spells",
+                    desc = "Moving or removing one keeps the others' settings." },
+                { title = "Aura icons",
+                    desc = "A name you typed stays when the first aura changes." },
+                { title = "+ And...",
+                    desc = "Its button and menu stay inside the window." },
+                { title = "Resource bars",
+                    desc = "A \"while missing\" color matches a faded bar's opacity." },
+            } },
+        },
+    },
     {
         version = "3.5.9",
         intro = "Charge bar options, copying and fixes.",

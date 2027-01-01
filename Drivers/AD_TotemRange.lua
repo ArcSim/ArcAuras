@@ -407,6 +407,11 @@ local function ShownAlpha(f)
     if type(a) ~= "number" or not Plain(a) then a = 1 end
     return a
 end
+-- what a layer was painted for: the opacity (0 to 1), and whether its texts
+-- dim with it
+local function PaintKey(f)
+    return ShownAlpha(f) + (f._adKeepText == false and 2 or 0)
+end
 
 -- The art in its Out of range look, and the border over it (the holder's
 -- border shares the layer's level, so either may draw last).
@@ -535,7 +540,8 @@ local function PaintTop(layer, rec, f, w, h, kS, a)
     end
     if host then
         host:SetFrameLevel(st:GetFrameLevel() + TR.TEXT)
-        local textA = (a > 0 and R("states", "preserveDurationText") ~= false) and 1 or a
+        -- the holder's look in charge says whether its texts dim with it
+        local textA = (a > 0 and f._adKeepText ~= false) and 1 or a
         local want = {}
         for _, suf in ipairs(texts) do want[suf] = true end
         for i, suf in ipairs(SUFFIXES) do
@@ -609,7 +615,7 @@ end
 -- reaches as far as its look before a fight needs it).
 function TR.Paint(a, all)
     local wantArt, wantTop = TR.Wants(a.rec)
-    a.painted = ShownAlpha(a.frame)
+    a.painted = PaintKey(a.frame)
     for k, L in pairs(Sets(a)) do
         if all or IsLive(a, k) then PaintSet(a, L, wantArt, wantTop) end
     end
@@ -831,13 +837,13 @@ function TR.Feed(rec, f, active)
         local moved = live ~= a.live
         a.live = live
         if moved then TR.LightSets(a) end
-        if a.active and (moved or a.painted ~= ShownAlpha(f)) then TR.Paint(a) end
+        if a.active and (moved or a.painted ~= PaintKey(f)) then TR.Paint(a) end
         TR.Sync(a)
         return
     end
     local L = TR.layers[rec.id]
     if not L then return end
-    if a.active and a.painted ~= ShownAlpha(f) then
+    if a.active and a.painted ~= PaintKey(f) then
         TR.Paint(a)
     elseif L.art and L.art.art then
         -- the art follows the live totem, as the holder's does

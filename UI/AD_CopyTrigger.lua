@@ -49,7 +49,8 @@ CY.EXT_FX = {
     bar = { order = { "alpha", "fill", "glow" },
         on = { alpha = { "AlphaOn" }, fill = { "FillOn" }, glow = { "Glow" } } },
 }
-local LOOK_PARTS = { AlphaOn = true, Alpha = true, Desaturate = true, TintEnabled = true, TintColor = true }
+local LOOK_PARTS = { AlphaOn = true, Alpha = true, Desaturate = true, TintEnabled = true, TintColor = true,
+    KeepText = true, KeepSwipe = true, KeepLabels = true }
 function CY.ExtFxOfPart(fam, sec, part)
     if fam == "bar" then
         if part == "AlphaOn" or part == "Alpha" then return "alpha" end
@@ -210,8 +211,10 @@ local function SlotLit(r, sfx) return Store().Resolve(r, "auraActive", "activeGl
 -- a slot nothing holds: off, no combined trigger in it, and drawn for this icon
 local function SlotFree(r, sfx)
     if SlotLit(r, sfx) then return false end
-    local st = Store().Resolve(r, "auraActive", "activeGlowState" .. sfx)
-    if type(st) == "string" and st ~= "" then return false end
+    for _, f in ipairs({ "activeGlowState", "activeGlowAnd" }) do
+        local v = Store().Resolve(r, "auraActive", f .. sfx)
+        if type(v) == "string" and v ~= "" then return false end
+    end
     return ET().KeyDef(r, "auraActive.activeGlow" .. sfx) ~= nil
 end
 CY.SlotFree = SlotFree
@@ -230,6 +233,10 @@ function CY.LookFields(r, st)
     if st.tint then Add(st.tint[1], st.tint[2]); Add(st.tint[1], st.tint.on) end
     if st.timed then
         for _, f in ipairs(st.timed.fields or {}) do Add(st.timed[1], f) end
+    end
+    local keep = E.KeepDef and E.KeepDef(r, st)
+    if keep then
+        for _, f in ipairs(keep.fields) do Add(keep.section, f) end
     end
     local shows = ET().blockShows
     for _, def in ipairs(E.lookRows[st.key] or {}) do

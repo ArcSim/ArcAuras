@@ -615,6 +615,19 @@ for k in pairs(STK) do STK_LOOK[k] = true end
 local function StackLookShows(rec)
     return rec == nil or rec.kind ~= "trinket" or ButtonOverShows(rec)
 end
+-- The shared size, colour and place draw nothing once the aura's text has its
+-- own look and the icon's own number has a spot apart: their rows go.
+local function DurationSpotShows(rec)
+    if rec == nil or rec._adDefaults or SPX[rec.kind] ~= true then return true end
+    local F = NS.Factory
+    return not (NS.Store.Resolve(rec, "text", "auraTimeOwn") == true and F ~= nil and F.CdNumOn ~= nil and F.CdNumOn(rec))
+end
+local function StackSpotShows(rec)
+    if not StackLookShows(rec) then return false end
+    if rec == nil or rec._adDefaults or rec.kind ~= "spell" then return true end
+    local R = NS.Store.Resolve
+    return not (R(rec, "text", "auraStacksOwn") == true and R(rec, "text", "chargeTextOwn") == true and ButtonOverShows(rec))
+end
 
 -- A cooldown icon's own look while its aura is down: only while the aura's
 -- look covers it (not Only its glows, not at 0%).
@@ -2175,7 +2188,8 @@ Schema.icon = {
             desc = NS.IsForever == true
                 and "While the aura is up, only once little time is left, only while the aura is missing, or always. Works in combat."
                 or "The pandemic window is when a recast wastes no time, right on extended DoTs too. Auras without one never glow with it.",
-            label = "Glow when", dep = { { field = "activeGlow" }, { field = "activeGlowState", empty = true } },
+            label = "Glow when", dep = { { field = "activeGlow" }, { field = "activeGlowState", empty = true },
+                { field = "activeGlowAnd", empty = true } },
             onSetSlot = function(rec, _, suf) Schema.FillGlowLength(rec, suf) end },
         -- Both count what is really left; seconds need the aura's length only
         -- where Schema.GlowLengthShows says so.
@@ -2266,11 +2280,11 @@ Schema.icon = {
         durationUnitGap = { kinds = DUR, d = "", t = "text", label = "Space before units",
             desc = "Spaces between the number and its unit: 0 reads 3m, 1 reads 3 m. Empty: as in Settings.",
             hintFn = function() return "Same as Settings" end, dep = DURATION_ON },
-        durationSize = { kinds = DUR, d = 14, t = "int", min = 6, max = 32, label = "Duration text size", short = "Size", dep = DURATION_ON },
+        durationSize = { kinds = DUR, showIf = DurationSpotShows, d = 14, t = "int", min = 6, max = 32, label = "Duration text size", short = "Size", dep = DURATION_ON },
         -- every text on the icon: on (as shipped), sizes are for a 36 px icon and follow its height
         textScale = { kinds = DUR, d = true, t = "bool", label = "Scale text with icon size",
             desc = "On: sizes are for a 36 px icon and follow its height. Off: every text on this icon draws at the size you set." },
-        durationColor = { kinds = DUR, d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Duration text color", short = "Color", dep = DURATION_ON },
+        durationColor = { kinds = DUR, showIf = DurationSpotShows, d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Duration text color", short = "Color", dep = DURATION_ON },
         -- A baked NumericRuleFormatter renders the countdown from the real
         -- remaining time, so it works on secret durations with no ticker. M:SS
         -- ("1:30") from 60 s up to this many seconds, "12 m" above; 0 = off.
@@ -2293,11 +2307,11 @@ Schema.icon = {
         durationOutline = { kinds = DUR, adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" },
             label = "Duration text outline", short = "Outline", dep = DURATION_ON },
         durationFont = { kinds = DUR, d = "", t = "text", font = true, label = "Duration text font", short = "Font", dep = DURATION_ON },
-        durationAnchor = { kinds = DUR, d = "CENTER", t = "enum",
+        durationAnchor = { kinds = DUR, showIf = DurationSpotShows, d = "CENTER", t = "enum",
             values = { "CENTER", "TOP", "BOTTOM", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT", "LEFT", "RIGHT" },
             label = "Duration text anchor", short = "Anchor", dep = DURATION_ON },
-        durationX = { kinds = DUR, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text X", short = "Offset X", dep = DURATION_ON },
-        durationY = { kinds = DUR, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text Y", short = "Offset Y", dep = DURATION_ON },
+        durationX = { kinds = DUR, showIf = DurationSpotShows, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text X", short = "Offset X", dep = DURATION_ON },
+        durationY = { kinds = DUR, showIf = DurationSpotShows, adv = "text", d = 0, t = "int", min = -50, max = 50, label = "Duration text Y", short = "Offset Y", dep = DURATION_ON },
         -- not an aura's: the game's button draws it
         durationStrata = { kinds = { spell = true, item = true, trinket = true, timer = true, totem = true, enchant = true,
             special = true }, adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, label = "Duration text strata", short = "Strata",
@@ -2324,6 +2338,16 @@ Schema.icon = {
         -- own part; the duration and stack rows style them
         auraTime = { d = true, t = "bool", kinds = SPX, showIf = ButtonOverShows, label = "Aura time left", short = "Show" },
         auraStacks = { d = true, t = "bool", kinds = SPX, showIf = ButtonOverShows, label = "Aura stacks", short = "Show" },
+        -- each in a look of its own; off, both wear the rows above. Their
+        -- fields are made from the shared ones (Schema.AURA_OWN_TEXT). A
+        -- trinket has no count of its own, so its stack rows are the aura's.
+        auraTimeOwn = { d = false, t = "bool", kinds = SPX, showIf = ButtonOverShows, label = "Aura time has its own look",
+            short = "Own look", desc = "Its own font, size, color and place. Off: the same as the icon's duration text.",
+            dep = { field = "auraTime" }, onSet = function(rec, v) if v then Schema.SeedOwnText(rec, "auraTime") end end },
+        auraStacksOwn = { d = false, t = "bool", kinds = { spell = true, item = true, timer = true }, showIf = ButtonOverShows,
+            label = "Aura stacks have their own look", short = "Own look",
+            desc = "Their own font, size, color and place. Off: the same as the icon's stack text.",
+            dep = { field = "auraStacks" }, onSet = function(rec, v) if v then Schema.SeedOwnText(rec, "auraStacks") end end },
         cdTextAnchor = { d = "TOP", t = "enum", kinds = CD_AURA, showIf = ButtonOverShows,
             values = { "CENTER", "TOP", "BOTTOM", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT", "LEFT", "RIGHT" },
             label = "Cooldown text anchor", short = "Anchor", dep = { { field = "durationText" }, { field = "cdTextOwn" } } },
@@ -2381,15 +2405,15 @@ Schema.icon = {
         durBandCount = { kinds = DUR, d = 1, t = "int", min = 1, max = 5, adds = "band", label = "Number of time bands",
             dep = { DURATION_ON, { field = "durationColorBands" } } },
         stackText = { d = true, t = "bool", kinds = STK, label = "Stack text", short = "Show" },
-        stackSize = { d = 14, t = "int", min = 6, max = 32, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text size", short = "Size", dep = STACK_ON },
-        stackColor = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text color", short = "Color", dep = STACK_ON },
+        stackSize = { d = 14, t = "int", min = 6, max = 32, kinds = STK_LOOK, showIf = StackSpotShows, label = "Stack text size", short = "Size", dep = STACK_ON },
+        stackColor = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, kinds = STK_LOOK, showIf = StackSpotShows, label = "Stack text color", short = "Color", dep = STACK_ON },
         stackOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text outline", short = "Outline", dep = STACK_ON },
         stackFont = { d = "", t = "text", font = true, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text font", short = "Font", dep = STACK_ON },
         stackAnchor = { d = "BOTTOMRIGHT", dk = { groupbuff = "CENTER" }, t = "enum",
             values = { "BOTTOMRIGHT", "BOTTOMLEFT", "TOPRIGHT", "TOPLEFT", "TOP", "BOTTOM", "CENTER", "LEFT", "RIGHT" },
-            kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text anchor", short = "Anchor", dep = STACK_ON },
-        stackX = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text X", short = "Offset X", dep = STACK_ON },
-        stackY = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK_LOOK, showIf = StackLookShows, label = "Stack text Y", short = "Offset Y", dep = STACK_ON },
+            kinds = STK_LOOK, showIf = StackSpotShows, label = "Stack text anchor", short = "Anchor", dep = STACK_ON },
+        stackX = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK_LOOK, showIf = StackSpotShows, label = "Stack text X", short = "Offset X", dep = STACK_ON },
+        stackY = { adv = "text", d = 0, t = "int", min = -200, max = 200, kinds = STK_LOOK, showIf = StackSpotShows, label = "Stack text Y", short = "Offset Y", dep = STACK_ON },
         -- A charge spell's count apart from its aura's stack count, which keeps
         -- the rows above (Factory.StyleChargeSpot).
         chargeTextOwn = { d = false, t = "bool", kinds = SP, showIf = ButtonOverShows,
@@ -2787,6 +2811,62 @@ do
             label = "Play a sound when it starts", sound = "Trigger: Sound", say = "Say when it starts" }
     end
 end
+-- What stays bright while a trigger's look dims the icon, each look for itself:
+-- KEEP[look][part] is its field, KEEP_OF[opacity field] its look. A field reads
+-- the shared answer (preserveDurationText and its two kin) until it is set
+-- (`like`). at: the state the look holds in, for "When texts stay bright".
+Schema.KEEP, Schema.KEEP_OF = {}, {}
+Schema.KEEP_PARTS = { "Text", "Swipe", "Labels" }
+Schema.KEEP_SHARED = { Text = "preserveDurationText", Swipe = "preserveSwipe", Labels = "labelsFullOpacity" }
+do
+    local f = Schema.icon.states.fields
+    -- the kinds that have both the look and the shared setting (an aura icon's
+    -- looks have their own)
+    local function Kinds(look, shared)
+        local t = {}
+        for _, k in ipairs(Schema.ICON_KINDS) do
+            if k ~= "aura" and (not look or look[k]) and (not shared or shared[k]) then t[k] = true end
+        end
+        return t
+    end
+    local function Add(look, alpha, at, parts, section)
+        local K = { at = at }
+        local own = Schema.icon[section or "states"].fields[alpha].kinds
+        for _, part in ipairs(parts or Schema.KEEP_PARTS) do
+            local shared = Schema.KEEP_SHARED[part]
+            local src, name = f[shared], look .. "Keep" .. part
+            K[part] = name
+            f[name] = { t = "bool", kinds = Kinds(own, src.kinds), label = src.label, desc = src.desc, noDefault = true, inherit = false,
+                like = function(rec)
+                    local R = NS.Store.Resolve
+                    local v = R(rec, "states", shared) == true
+                    if v and part == "Text" and at then
+                        local when = R(rec, "states", "preserveTextWhen")
+                        if when == "ready" or when == "cooldown" then return when == at end
+                    end
+                    return v
+                end }
+        end
+        Schema.KEEP[look], Schema.KEEP_OF[alpha] = K, look
+    end
+    Add("ready", "readyAlpha", "ready")
+    Add("cooldown", "cooldownAlpha", "cooldown")
+    Add("recharge", "rechargeAlpha", "cooldown")
+    Add("idle", "idleAlpha", "cooldown")
+    -- these can hold in either state (Factory.KeepBright asks which)
+    for _, w in ipairs({ { "unusable", "unusableAlpha" }, { "resource", "resourceAlpha" }, { "range", "rangeAlpha" },
+        { "toggle", "toggleAlpha" }, { "noWeapon", "noWeaponAlpha" }, { "out", "outAlpha", "outOfStock" } }) do
+        Add(w[1], w[2], nil, nil, w[3])
+        Schema.KEEP[w[1]].either = true
+    end
+    for k = 1, Schema.EXT_SLOTS do
+        Add("xt" .. k, "xt" .. k .. "Alpha")
+        Schema.KEEP["xt" .. k].either = true
+    end
+    -- the aura on a cooldown icon: up, and down (which never dims the texts)
+    Add("overlay", "activeAlpha", nil, nil, "auraActive")
+    Add("under", "overlayAlphaInactive", nil, { "Swipe" }, "auraActive")
+end
 do
     local src = Schema.icon.states.fields
     local function copy(v)
@@ -2987,6 +3067,85 @@ do
     for _, name in ipairs({ "activeGlowWhen", "activeGlowTimeUnit" }) do
         local fn = f[name].onSetSlot
         f[name].onSet = function(rec, v) fn(rec, v, "") end
+    end
+end
+
+-- A cooldown icon's aura time and stacks in a look of their own: `on` is the
+-- switch, `map` names the field that stands in for each shared one on the
+-- aura's button (Factory.TextReader). Shadow, rounding, decimals and the stack
+-- colours stay as they are: shared, or the aura's alone already.
+Schema.AURA_OWN_TEXT = {
+    auraTime = { on = "auraTimeOwn", word = "Aura time", map = {}, fields = {
+        "durationFont", "durationSize", "durationColor", "durationOutline", "durationAnchor", "durationX", "durationY",
+        "durationColorBands", "durationBandsPercent",
+        "durBand1Sec", "durBand1Pct", "durBand1Color", "durBand2Sec", "durBand2Pct", "durBand2Color",
+        "durBand3Sec", "durBand3Pct", "durBand3Color", "durBand4Sec", "durBand4Pct", "durBand4Color",
+        "durBand5Sec", "durBand5Pct", "durBand5Color", "durBandCount" } },
+    auraStacks = { on = "auraStacksOwn", word = "Aura stacks", map = {}, fields = {
+        "stackFont", "stackSize", "stackColor", "stackOutline", "stackAnchor", "stackX", "stackY" } },
+}
+do
+    local fields = Schema.icon.text.fields
+    for part, o in pairs(Schema.AURA_OWN_TEXT) do
+        for _, name in ipairs(o.fields) do
+            o.map[name] = name:gsub("^durBand", part .. "Band"):gsub("^duration", part):gsub("^stack", part)
+        end
+        o.own = {}
+        for i, name in ipairs(o.fields) do
+            local src, def = fields[name], {}
+            for k, v in pairs(src) do def[k] = v end
+            if type(src.d) == "table" then def.d = { src.d[1], src.d[2], src.d[3], src.d[4] } end
+            def.dk = nil
+            def.kinds, def.showIf = fields[o.on].kinds, ButtonOverShows
+            -- a bare "Font" gets the text's name in front; a band's words stand as they are
+            local word = src.short and src.label:match("^%a+ text (.+)$")
+            if word then def.label = o.word .. " " .. word end
+            local dep = { { field = part }, { field = o.on } }
+            for _, d in ipairs(src.dep.field and {} or src.dep) do
+                if not d.orShows then
+                    local c = {}
+                    for k, v in pairs(d) do c[k] = v end
+                    c.field = o.map[d.field] or d.field
+                    dep[#dep + 1] = c
+                end
+            end
+            def.dep = dep
+            fields[o.map[name]] = def
+            o.own[i] = o.map[name]
+        end
+    end
+end
+
+-- Switched on, a text's own look starts as the shared one reads, so nothing
+-- moves; one that was set before comes back as it was.
+function Schema.SeedOwnText(rec, part)
+    local S, o = NS.Store, Schema.AURA_OWN_TEXT[part]
+    if not (S and rec and o) then return end
+    if rec._adMulti then
+        for _, id in ipairs(rec._adIds or {}) do
+            local r = S.Get(id)
+            if r and Schema.Applies(Schema.icon.text.fields[o.on], Schema.icon.text, r.kind) and ButtonOverShows(r) then
+                Schema.SeedOwnText(r, part)
+            end
+        end
+        return
+    end
+    local function Same(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+        for i = 1, 4 do if (a[i] or 1) ~= (b[i] or 1) then return false end end
+        return true
+    end
+    local from = {}
+    for i, own in ipairs(o.own) do
+        if not Same(S.Resolve(rec, "text", own), Schema.icon.text.fields[own].d) then return end
+        from[i] = S.Resolve(rec, "text", o.fields[i])
+    end
+    for i, own in ipairs(o.own) do
+        local v = from[i]
+        if not Same(v, S.Resolve(rec, "text", own)) then
+            if type(v) == "table" then v = { v[1], v[2], v[3], v[4] } end
+            S.SetOverride(rec, "text", own, v)
+        end
     end
 end
 
@@ -3876,6 +4035,10 @@ local BK_DURC = { cooldown = true, aura = true, timer = true, swing = true, cast
     totembar = true }
 local BK_RES  = { resource = true }
 local BK_HP   = { health = true }
+-- the powers that rest full; the others rest empty
+Schema.REST_FULL = { [0] = true, [2] = true, [3] = true, [5] = true, [19] = true }
+-- a health threshold's gradient end until it is set: the bar's own
+function Schema.BarEnd(rec) return NS.Store.Resolve(rec, "fill", "gradientColor") end
 
 -- A resource bar's chosen power (nil: Automatic, or not a resource bar), and
 -- the gates its power-specific rows read.
@@ -5123,14 +5286,23 @@ Schema.bar = {
             label = "Color when health is", dep = { field = "hpthEnabled" } },
         hpth2Value = { d = 35, t = "int", min = 1, max = 99, label = "First threshold (%)", dep = { field = "hpthEnabled" } },
         hpth2Color = { d = { 1, 0.55, 0.1, 1 }, t = "color", alpha = true, label = "First threshold color", dep = { field = "hpthEnabled" } },
+        hpth2End = { d = { 0, 0, 0, 0.45 }, like = Schema.BarEnd, pushUnset = true, t = "color", alpha = true,
+            label = "First threshold gradient end",
+            dep = { { field = "hpthEnabled" }, { section = "fill", field = "useGradient" } } },
         hpth3Value = { d = 20, t = "int", min = 1, max = 99, label = "Second threshold (%)",
             dep = { { field = "hpthEnabled" }, { field = "hpthCount", min = 2 } } },
         hpth3Color = { d = { 1, 0.15, 0.15, 1 }, t = "color", alpha = true, label = "Second threshold color",
             dep = { { field = "hpthEnabled" }, { field = "hpthCount", min = 2 } } },
+        hpth3End = { d = { 0, 0, 0, 0.45 }, like = Schema.BarEnd, pushUnset = true, t = "color", alpha = true,
+            label = "Second threshold gradient end",
+            dep = { { field = "hpthEnabled" }, { field = "hpthCount", min = 2 }, { section = "fill", field = "useGradient" } } },
         hpth4Value = { d = 10, t = "int", min = 1, max = 99, label = "Third threshold (%)",
             dep = { { field = "hpthEnabled" }, { field = "hpthCount", min = 3 } } },
         hpth4Color = { d = { 0.65, 0, 0, 1 }, t = "color", alpha = true, label = "Third threshold color",
             dep = { { field = "hpthEnabled" }, { field = "hpthCount", min = 3 } } },
+        hpth4End = { d = { 0, 0, 0, 0.45 }, like = Schema.BarEnd, pushUnset = true, t = "color", alpha = true,
+            label = "Third threshold gradient end",
+            dep = { { field = "hpthEnabled" }, { field = "hpthCount", min = 3 }, { section = "fill", field = "useGradient" } } },
         hpthText = { d = false, t = "bool", label = "Color the health text too", dep = { field = "hpthEnabled" } },
         -- The last threshold's band pulses. Health is secret, so the pulse
         -- sits in a frame whose alpha a step curve sets (HB.PaintPulse).
@@ -5847,6 +6019,16 @@ Schema.bar = {
         hiddenAlpha = { d = 0, t = "num", min = 0, max = 1, kinds = { cooldown = true, timer = true, swing = true, cast = true, enchant = true, cdmbar = true, totembar = true }, label = "Hidden opacity" },
         -- Spell 61304 (the GCD), inverted readiness, exempt from the debounce.
         gcdMode = { d = false, t = "bool", kinds = BK_CD, label = "GCD tracker mode" },
+        -- Resource bars: faded while the power sits where it rests, full or empty
+        -- (Bars\AD_RestFade.lua).
+        restFade = { d = false, t = "bool", kinds = BK_RES, label = "Fade when at rest" },
+        restWhen = { d = "auto", t = "enum", values = { "auto", "full", "empty" }, kinds = BK_RES,
+            labels = { auto = "Automatic", full = "Full", empty = "Empty" }, label = "At rest means",
+            desc = "Automatic: full for mana, energy, focus, runes and essence, empty for the others.",
+            dep = { field = "restFade" } },
+        restAlpha = { d = 0.3, t = "num", min = 0, max = 1, kinds = BK_RES, label = "Opacity at rest",
+            dep = { field = "restFade" } },
+        restCombat = { d = false, t = "bool", kinds = BK_RES, label = "Fade in combat too", dep = { field = "restFade" } },
         -- A health bar's click area: a secure unit button over the bar that
         -- targets the unit, opens its menu and takes click-cast bindings, in
         -- combat too (Bars\AD_ClickUnit.lua). A party member's bar is a unit

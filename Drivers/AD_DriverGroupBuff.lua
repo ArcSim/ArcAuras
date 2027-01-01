@@ -589,7 +589,7 @@ local function PaintLook(layer, rec, w, h, kS, texts)
     local st, art = layer.stage, layer.art
     local hideArt = R("appearance", "forceHideIcon") == true
     local alpha = R("states", "readyAlpha") or 1
-    local textA = (alpha > 0 and R("states", "preserveDurationText") ~= false) and 1 or alpha
+    local textA = (alpha > 0 and R("states", "readyKeepText") ~= false) and 1 or alpha
     art:SetTexture(Factory.GetTexture(rec))
     if Factory.IconTexCoords then
         local pad = (R("appearance", "padding") or 0) * kS

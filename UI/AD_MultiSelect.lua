@@ -614,8 +614,9 @@ end
 -- The actions
 
 -- The Move or copy to targets: every layout (free there), and for icons alone
--- every group that takes each of them; a place the whole selection already
--- holds is left out. Values "L<id>" / "G<id>", as the band's Move to.
+-- every group that takes each of them. The place that already holds the whole
+-- selection is marked (here): Copy works there, Move has nothing to do.
+-- Values "L<id>" / "G<id>", as the band's Move or copy to.
 function M.MoveItems()
     local items = { { value = 0, text = "Pick a place..." } }
     local recs = M.Records()
@@ -627,6 +628,11 @@ function M.MoveItems()
     end
     -- a reminder lives in its group: no place takes it on its own
     if remindersOnly then return { { value = 0, text = "Reminders move with their group" } } end
+    -- names are the player's: drawn as typed (raw), never translated
+    local function Add(value, text, here)
+        items[#items + 1] = { value = value, raw = true, here = here or nil,
+            text = here and Tr("%s (here)"):format(text) or text }
+    end
     for _, lay in ipairs(Store.Layouts()) do
         local allHere = true
         for _, r in ipairs(recs) do
@@ -635,11 +641,7 @@ function M.MoveItems()
                 break
             end
         end
-        if not allHere then
-            -- names are the player's: drawn as typed (raw), never translated
-            items[#items + 1] = { value = "L" .. lay.id, raw = true,
-                text = iconsOnly and Tr("Free in %s"):format(lay.name) or lay.name }
-        end
+        Add("L" .. lay.id, iconsOnly and Tr("Free in %s"):format(lay.name) or lay.name, allHere)
         if iconsOnly then
             local groups = Store.ChildrenOf(lay)
             for _, g in ipairs(groups) do
@@ -651,13 +653,19 @@ function M.MoveItems()
                     end
                     if r.groupId ~= g.id then inside = false end
                 end
-                if takes and not inside then
-                    items[#items + 1] = { value = "G" .. g.id, text = lay.name .. " / " .. g.name, raw = true }
-                end
+                if takes then Add("G" .. g.id, lay.name .. " / " .. g.name, inside) end
             end
         end
     end
     return items
+end
+
+-- True for a place that already holds the whole selection.
+function M.IsHere(value)
+    for _, it in ipairs(M.MoveItems()) do
+        if it.value == value then return it.here == true end
+    end
+    return false
 end
 
 -- a picked place: its kind ("G" / "L"), its id and the store's target, or nil
@@ -690,6 +698,7 @@ end
 function M.Move(value)
     local kind, id, target = PickTarget(value)
     if not target then return nil end
+    if M.IsHere(value) then return 0 end
     local moved = Store.MoveMany(M.ids, target)
     if #moved > 0 then Land(kind, id) end
     return #moved
@@ -850,11 +859,19 @@ function M.Fill(pane, header, win, kit)
         if pickRev ~= M.rev then pick, pickRev = 0, M.rev end
         return pick
     end
+    local PaintMove
     local dd = AT.MakeDropdown(win, mv, nil, M.MoveItems, Pick, function(v)
         Pick()
         pick = v
+        PaintMove()
     end)
     local go = AT.MakeSmallButton(mv, "Move", 60)
+    -- a selection already in the picked place can only be copied there
+    function PaintMove()
+        local off = M.IsHere(Pick())
+        go:SetEnabled(not off)
+        go:SetAlpha(off and 0.4 or 1)
+    end
     go:SetPoint("LEFT", dd, "RIGHT", 6, 0)
     local cp = AT.MakeSmallButton(mv, "Copy", 60)
     cp:SetPoint("LEFT", go, "RIGHT", 6, 0)
@@ -877,7 +894,10 @@ function M.Fill(pane, header, win, kit)
     AT.Tooltip(go, "Move", "Moves the selection to the picked place. Positions and settings travel with each item.")
     AT.Tooltip(cp, "Copy", "Copies the selection to the picked place and leaves the originals. Each copy keeps its settings, name and position.")
     mv._colLabel, mv._colCtrl = lbl, dd
-    mv._sync = dd.Refresh
+    mv._sync = function()
+        dd.Refresh()
+        PaintMove()
+    end
     M.moveDD, M.moveBtn, M.copyBtn = dd, go, cp
 
     -- the actions on the control column: Edit together, Duplicate and Export

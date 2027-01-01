@@ -125,6 +125,8 @@ BX.TRIGGERS = {
     ["Not active"] = { when = "While it is not running", line = "While it is not running",
         on = function(r) return On(r, "behavior", "hideWhenInactive") or On(r, "behavior", "rangeDim") end,
         off = { { "behavior", "hideWhenInactive" }, { "behavior", "rangeDim" } } },
+    ["At rest"] = { when = "While the power is full or empty", line = "Fades it while full or empty",
+        on = function(r) return On(r, "behavior", "restFade") end, off = { { "behavior", "restFade" } } },
     ["Glows"] = { when = "Glows by any aura or spell", line = "Glows by any aura or spell",
         on = HasGlow, remove = function(r) BX.ClearGlows(r) end },
     ["While"] = { when = "Fades it while a condition is true", line = "Fades or shows it while a condition is true",
@@ -163,7 +165,7 @@ for name, fields in pairs({
     ["Stacks"] = { "stackcolors", "scEnabled" }, ["Points"] = { "stackcolors", "scEnabled" },
     ["Time left"] = { "thresholds", "threshEnabled" }, ["Health"] = { "healththresholds", "hpthEnabled" },
     ["An ability"] = { "abilcolors", "abilColorsOn" }, ["Ready"] = { "behavior", "hideWhenReady" },
-    ["Not active"] = { "behavior", "hideWhenInactive" },
+    ["Not active"] = { "behavior", "hideWhenInactive" }, ["At rest"] = { "behavior", "restFade" },
 }) do
     BX.TRIGGERS[name].add = { fields }
 end
@@ -1816,7 +1818,8 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
 end
 
 -- A colour step's swatch: a pick writes, a cancel puts back what was there.
-local function PickColor(get, set)
+-- undo: what a cancel does where putting the first color back is not it.
+local function PickColor(get, set, undo)
     AT.CloseDropdown()
     if not (ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow) then return end
     local c = get()
@@ -1832,7 +1835,11 @@ local function PickColor(get, set)
     end
     ColorPickerFrame:SetupColorPickerAndShow({
         r = c[1], g = c[2], b = c[3], hasOpacity = true, opacity = was[4],
-        swatchFunc = pick, opacityFunc = pick, cancelFunc = function() set(was) end,
+        swatchFunc = pick, opacityFunc = pick,
+        -- nothing picked, nothing to put back
+        cancelFunc = function()
+            if last then (undo or set)(was) end
+        end,
     })
     ready = true
 end
@@ -1847,6 +1854,7 @@ BX.PickColor = PickColor
 -- A step's two fields; i counts from 1, the saved fields from 2 (1 is the fill).
 local function ValueField(cfg, i) return cfg.prefix .. (i + 1) .. "Value" end
 local function ColorField(cfg, i) return cfg.prefix .. (i + 1) .. "Color" end
+local function EndField(cfg, i) return cfg.prefix .. (i + 1) .. "End" end
 
 -- Removing a step moves the later ones up, so the saved steps stay in a run.
 function BX.RemoveStep(r, cfg, i)
@@ -1855,7 +1863,13 @@ function BX.RemoveStep(r, cfg, i)
     for k = i, n - 1 do
         Store.SetOverride(r, cfg.section, ValueField(cfg, k), R(r, cfg.section, ValueField(cfg, k + 1)))
         Store.SetOverride(r, cfg.section, ColorField(cfg, k), R(r, cfg.section, ColorField(cfg, k + 1)))
+        if cfg.fin then
+            Store.SetOverride(r, cfg.section, EndField(cfg, k), BX.HasEnd(r, cfg, k + 1)
+                and R(r, cfg.section, EndField(cfg, k + 1)) or nil)
+        end
     end
+    -- the step that comes back later starts without an end of its own
+    if cfg.fin then Store.SetOverride(r, cfg.section, EndField(cfg, n), nil) end
     Store.SetOverride(r, cfg.section, cfg.count, n - 1)
     return true
 end
@@ -1865,6 +1879,15 @@ end
 -- copy: the same steps drawn again on another card (the search finds the first).
 -- STEP_W: a step's pieces from its minus to its red x.
 BX.STEP_W = 169
+-- ... and its gradient end's box
+BX.END_W = 46
+-- step i has an end of its own (else it keeps the bar's)
+function BX.HasEnd(r, cfg, i)
+    local f = EndField(cfg, i)
+    if r._adMulti then r = Store.Get(r._adIds[1]) or r end
+    local own, lay, kind = Store.SavedTables(r, cfg.section)
+    return ((own and own[f] ~= nil) or (lay and lay[f] ~= nil) or (kind and kind[f] ~= nil)) and true or false
+end
 function BX.StepsRows(pg, ctx, vis, cfg, copy)
     local Schema = NS.Schema
     local Kit = Options.EffectsTab.Kit
@@ -1879,8 +1902,11 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
     local function Lead(row, lbl)
         local room = AT.RowRoom(row)
         if not room then return row._ctrlX end
-        return math.min(row._ctrlX, math.max(18 + Kit.Measure(lbl), math.floor(room - BX.STEP_W - 6)))
+        local w = BX.STEP_W + (cfg.fin and BX.END_W or 0)
+        return math.min(row._ctrlX, math.max(18 + Kit.Measure(lbl), math.floor(room - w - 6)))
     end
+    -- a step's gradient end shows on a bar that draws a gradient
+    local function EndOn(r) return cfg.fin and R(r, "fill", "useGradient") ~= false end
     if cfg.base then
         local row = AT.AddRow(pg, 26, vis)
         local lbl = AT.RowLabel(row, Tr(cfg.base))
@@ -1934,6 +1960,36 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
         unit:SetWidth(22)
         local sw = AT.MakeSwatch(row)
         sw:SetPoint("LEFT", inc, "RIGHT", 32, 0)
+        local fin, keep = nil, nil
+        if cfg.fin then
+            fin = AT.MakeSwatch(row, 40, 16)
+            fin:SetPoint("LEFT", sw, "RIGHT", 6, 0)
+            keep = Font(fin, 9, COL.faint)
+            keep:SetPoint("CENTER", 0, 0)
+            keep:SetText(Tr("keep"))
+            fin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            fin:SetScript("OnClick", function(_, btn)
+                local r = ctx()
+                if not r then return end
+                local ef = EndField(cfg, i)
+                if btn == "RightButton" then
+                    Store.SetOverride(r, cfg.section, ef, nil)
+                    Relay()
+                    return
+                end
+                local own = BX.HasEnd(r, cfg, i)
+                PickColor(function() return R(r, cfg.section, own and ef or cf) end, function(v)
+                    Wake(r)
+                    Store.SetOverride(r, cfg.section, ef, v)
+                    Relay()
+                end, not own and function()
+                    Store.SetOverride(r, cfg.section, ef, nil)
+                    Relay()
+                end or nil)
+            end)
+            AT.Tooltip(fin, "Gradient end color",
+                "Click to pick the gradient's end color while it holds. Right-click to keep the bar's own.")
+        end
         local x = Kit.RedX(row, 17)
         x:SetPoint("LEFT", sw, "RIGHT", 8, 0)
         AT.Tooltip(x, "Remove this step")
@@ -1994,6 +2050,17 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
             if not box:HasFocus() then box:SetText(Shown(r)) end
             unit:SetText(cfg.unit and cfg.unit(r) or "")
             sw:SetColor(R(r, cfg.section, cf) or { 1, 1, 1, 1 })
+            if fin then
+                local on, own = EndOn(r), BX.HasEnd(r, cfg, i)
+                fin:SetShown(on)
+                fin.tex:SetShown(own)
+                keep:SetShown(not own)
+                local c = own and R(r, cfg.section, EndField(cfg, i))
+                if c then fin:SetColor(c, c[4] or 1) end
+                -- a longer word for "keep" widens its box
+                fin:SetWidth(own and 40 or math.max(40, math.ceil(keep:GetStringWidth()) + 10))
+                x:SetPoint("LEFT", on and fin or sw, "RIGHT", 8, 0)
+            end
             x:SetShown(Count(r, cfg) > 1)
         end
     end
@@ -2035,7 +2102,7 @@ BX.STEPS = {
         addWord = "+ Add step",
         unit = function(r) return On(r, "thresholds", "threshAsSeconds") and "s" or "%" end,
         step = function(r) return r.barKind == "swing" and 0.1 or 1 end },
-    health = { section = "healththresholds", on = "hpthEnabled", prefix = "hpth", count = "hpthCount", max = 3, label = "Threshold (%)",
+    health = { section = "healththresholds", on = "hpthEnabled", prefix = "hpth", count = "hpthCount", max = 3, fin = true, label = "Threshold (%)",
         base = "Normal", addWord = "+ Add threshold" },
 }
 

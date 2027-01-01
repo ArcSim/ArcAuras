@@ -1325,7 +1325,10 @@ function G.Visible(e)
             local onBtn = kind == "stk" or kind == "up"
             local fade = la
             if staged then
-                if not onBtn and lane.halpha ~= la then
+                if not onBtn and e.restHid then
+                    lane.halpha = nil
+                    lane.host:SetAlpha(Bars.Rest.Of(e, la))
+                elseif not onBtn and lane.halpha ~= la then
                     lane.halpha = la
                     lane.host:SetAlpha(la)
                 end
@@ -1335,6 +1338,9 @@ function G.Visible(e)
                 f:SetAlphaFromBoolean(gate, 0, la)
                 -- the next plain write must land
                 lane.alpha = nil
+            elseif e.restHid and not staged then
+                lane.alpha = nil
+                f:SetAlpha(Bars.Rest.Of(e, la))
             elseif lane.alpha ~= la then
                 lane.alpha = la
                 f:SetAlpha(la)
@@ -1342,7 +1348,10 @@ function G.Visible(e)
             for _, l in ipairs(staged and G.Each(lane) or {}) do
                 local ca = G.Blind(l) and 0 or 1
                 if onBtn then ca = ca * fade end
-                if rawget(l, "calpha") ~= ca then
+                if onBtn and e.restHid then
+                    l.calpha = nil
+                    l.container:SetAlpha(Bars.Rest.Of(e, ca))
+                elseif rawget(l, "calpha") ~= ca then
                     l.calpha = ca
                     l.container:SetAlpha(ca)
                 end

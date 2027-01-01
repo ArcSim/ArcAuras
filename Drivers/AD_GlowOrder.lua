@@ -109,7 +109,7 @@ function GO.Lanes(rec)
         end
     end
     local over = DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(rec) == true
-    -- a combined trigger sits under its first part's state
+    -- a combined trigger sits under its first part's state, else under the aura's
     local slots = {}
     for k = 1, (NS.Schema.AURA_GLOW_SLOTS or 1) do
         local suf = k > 1 and tostring(k) or ""
@@ -117,8 +117,10 @@ function GO.Lanes(rec)
             local when = A(rec, "activeGlowWhen" .. suf)
             local st = k > 1 and A(rec, "activeGlowState" .. suf)
             local first = type(st) == "string" and st:match("[^,]+") or nil
-            if when == "parts" or (over and (when == "missing" or (when == "always" and first))) then
-                slots[#slots + 1] = { k = k, under = first or "overlayMissing", miss = when == "missing" }
+            local conds = k > 1 and (A(rec, "activeGlowAnd" .. suf) or "") ~= ""
+            if when == "parts" or (over and (when == "missing" or (when == "always" and (first or conds)))) then
+                slots[#slots + 1] = { k = k, under = first or (when == "always" and "overlay" or "overlayMissing"),
+                    miss = when == "missing" }
             end
         end
     end

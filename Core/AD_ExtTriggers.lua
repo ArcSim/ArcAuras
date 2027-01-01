@@ -283,12 +283,12 @@ end
 function XT.Looks(f, rec)
     local order = XT.Order(rec)
     if #order == 0 then return nil end
-    local a, g, tc
+    local a, g, tc, ak
     for _, k in ipairs(order) do
         if XT.Holds(f, rec, k) == true then
             -- a While trigger's opacity is the conditions' fade
             if a == nil and XT.Kind(rec, k) ~= "while" and R(rec, k, "AlphaOn") == true then
-                a = tonumber(R(rec, k, "Alpha")) or 0
+                a, ak = tonumber(R(rec, k, "Alpha")) or 0, k
                 if a < 0 then a = 0 elseif a > 1 then a = 1 end
             end
             if g == nil and R(rec, k, "Desaturate") == true then g = true end
@@ -298,7 +298,7 @@ function XT.Looks(f, rec)
             end
         end
     end
-    return a, g, tc
+    return a, g, tc, ak
 end
 
 -- a frame back in the pool, or the icon gone: its watches go

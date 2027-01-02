@@ -177,10 +177,11 @@ local function GlowLook(rec, k)
         speed = 0.25, lines = 12, th = 2, len = 0, parts = 8, scale = 1, xo = 0, yo = 0 }
 end
 
--- slot k's place over the fill: the top trigger highest
-local function FillRung(pos)
+-- slot k's place over the fill: the top trigger highest, one more step up over
+-- a look of the bar's kind that sits between them (st.lift)
+local function FillRung(st, pos)
     local X = XT()
-    return Bars.LADDER.rule + ((X and X.SLOTS or 6) - pos)
+    return Bars.LADDER.rule + ((X and X.SLOTS or 6) - pos) + (pos <= (st.lift or 0) and 1 or 0)
 end
 
 -- A spell trigger's looks: our own frames, shown while it holds.
@@ -203,7 +204,7 @@ local function SpellFill(st, e, k, pos, look)
         hosts[k] = h
     end
     if st.strata then h:SetFrameStrata(st.strata) end
-    h:SetFrameLevel((st.base or 1) + FillRung(pos))
+    h:SetFrameLevel((st.base or 1) + FillRung(st, pos))
     PaintLayer(h.layer, look)
     h._want = true
 end
@@ -286,7 +287,7 @@ local function SlotLane(st, e, k, pos, what, kind, harmful, on)
     local glook = (what == "glow") and GlowLook(rec, k) or nil
     local gm = glook and Gm.Geom(e, glook) or nil
     local flook = (what == "fill") and FillLook(rec, k) or nil
-    local rung = (what == "fill") and (FillRung(pos) + ((kind == "miss") and 1 or 0)) or nil
+    local rung = (what == "fill") and (FillRung(st, pos) + ((kind == "miss") and 1 or 0)) or nil
     if not lane then
         local extra = { shape = shape, flook = flook, rung = rung }
         if what == "fill" then extra.wire = WireFill end
@@ -312,7 +313,7 @@ local function SlotLane(st, e, k, pos, what, kind, harmful, on)
         if what == "glow" then
             Gm.PaintMiss(lane)
         else
-            local lvl = (st.base or 1) + FillRung(pos)
+            local lvl = (st.base or 1) + FillRung(st, pos)
             if st.strata then lane.stage:SetFrameStrata(st.strata) end
             lane.stage:SetFrameLevel(lvl)
             lane.host:SetFrameLevel(lvl)
@@ -345,6 +346,8 @@ function BT.Styled(e)
     st.base = (type(lvl) == "number" and Plain(lvl)) and lvl or 1
     st.strata = e.shell:GetFrameStrata()
     st.pending = nil
+    local KT = Bars.KINDS[rec.barKind]
+    st.lift = KT and KT.FillLift and KT.FillLift(rec) or 0
     local X = XT()
     local seen = {}
     for pos, k in ipairs(order) do
@@ -404,14 +407,8 @@ function BT.Changed(id)
     if Bars.ApplyVisibility then Bars.ApplyVisibility(e) else BT.Visible(e) end
 end
 
--- A flag that hides the bar may be secret: a look of ours hides by it too.
-local function Fade(h, a, gate)
-    if gate ~= nil and h.SetAlphaFromBoolean then
-        h:SetAlphaFromBoolean(gate, 0, a)
-    else
-        h:SetAlpha(a)
-    end
-end
+-- The flags that hide the bar may be secret: a look of ours hides by them too.
+local Fade = Bars.FadeBy
 
 -- The bar's shown alpha onto every look of ours that hangs off UIParent; a
 -- spell trigger's looks only while it holds.
@@ -428,7 +425,7 @@ function BT.Visible(e)
             if not Plain(a) then a = 1 end
         end
     end
-    local gate = e.shellGate
+    local gate, show = e.shellGate, e.shellShow
     local X = XT()
     local rec = e.rec
     -- a fill color under another of the bar's own colors (a cast bar's) goes
@@ -439,10 +436,11 @@ function BT.Visible(e)
         local kd = X.Kind(rec, k)
         local on = h._want and h.layer ~= nil and (kd == "spell" or kd == "while") and X.Holds(nil, rec, k) == true
             and R(rec, k, "FillOn") == true
-        local under, flag
-        if Under then under, flag = Under(e, X.Key(k)) end
+        local under, flag, imp
+        if Under then under, flag, imp = Under(e, X.Key(k)) end
         h:SetShown(on and a > 0 and not under)
-        if gate == nil then Fade(h, a, flag) else Fade(h, a, gate) end
+        if gate ~= nil then flag = gate end
+        Fade(h, a, flag, imp, show)
     end
     for k, h in pairs(st.glow) do
         local kd = X.Kind(rec, k)
@@ -450,7 +448,7 @@ function BT.Visible(e)
             and X.Holds(nil, rec, k) == true and a > 0
         if on then
             h:Show()
-            Fade(h, a, gate)
+            Fade(h, a, gate, nil, show)
             G().Paint(h, h._look, h._gm)
             G().Wake(h)
         else
@@ -460,11 +458,12 @@ function BT.Visible(e)
     end
     for _, kind in ipairs(BT.LANE_KINDS) do
         for _, lane in pairs(st[kind]) do
-            local la, lg = lane.on and a or 0, gate
+            local la, lg, imp = lane.on and a or 0, gate, nil
             if Under and lane.flook then
-                local under, flag = Under(e, X.Key(lane.slot))
+                local under, flag, over = Under(e, X.Key(lane.slot))
                 if under then la = 0 end
                 if lg == nil then lg = flag end
+                imp = over
             end
             local f = (kind == "up") and lane.container or lane.stage
             if kind ~= "up" then
@@ -474,8 +473,8 @@ function BT.Visible(e)
                 end
                 la = (la > 0) and 1 or 0
             end
-            if lg ~= nil and la > 0 and f.SetAlphaFromBoolean then
-                f:SetAlphaFromBoolean(lg, 0, la)
+            if (lg ~= nil or imp ~= nil or show ~= nil) and la > 0 and f.SetAlphaFromBoolean then
+                Fade(f, la, lg, imp, show)
                 lane.alpha = nil
             elseif lane.alpha ~= la then
                 lane.alpha = la

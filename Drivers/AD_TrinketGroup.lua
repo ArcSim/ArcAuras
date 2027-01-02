@@ -1253,5 +1253,10 @@ end
 
 if NS.LayoutEngine and NS.LayoutEngine.RegisterGroupKind then
     NS.LayoutEngine.RegisterGroupKind("trinket", { place = TG.Place, release = TG.Release,
+        -- its slots, on screen or not (Engine.IconsBox)
+        box = function(g)
+            local w, h = TG.FrameSize(g)
+            return w, h, 0
+        end,
         bare = function(g) return TG.On() and TG.Bare(g) and not (TG.views[g.id] and TG.views[g.id].edit) end })
 end

@@ -110,6 +110,14 @@ function AR.Claims(g)
     return AR.Available() and AR.On(g) and not (E and E.IsEditMode and E.IsEditMode())
 end
 
+-- Its rows' full box while it plays, asked with the window open too, so what is
+-- pinned by its icons stays put (Engine.IconsBox); nil for another's group.
+function AR.Box(g)
+    if not (AR.Available() and AR.On(g)) then return nil end
+    local grid = AR.Grid(g, AR.Members(g))
+    return grid.boxW, grid.boxH, grid.pad
+end
+
 -- Containers are made in the load window, else only out of combat with auras
 -- plain: the game blocks creation otherwise.
 function AR.CanMake()
@@ -395,7 +403,8 @@ function AR.Shape(p, w, h, sx, sy, grow)
     p.shape = key
     local c = p.c
     local vertical = grow == "down" or grow == "up"
-    c:SetAuraGroupLayout(AR.KEY, { elementSpacing = 0, lineSpacing = 0, groupSpacing = 0,
+    -- two buttons on one piece stand one cell apart, without that unit
+    c:SetAuraGroupLayout(AR.KEY, { elementSpacing = -AR.EMPTY, lineSpacing = 0, groupSpacing = 0,
         groupLineSpacing = 0, elementWidth = vertical and w or (w + sx + AR.EMPTY),
         elementHeight = vertical and (h + sy + AR.EMPTY) or h })
     local AX = AnchorUtil and AnchorUtil.FlowLayoutAxis
@@ -588,7 +597,15 @@ function AR.CopyLine(rt, list, keepCopy, grid, dir, a, horizontal)
             q.copy = true
             keepCopy[key] = true
             q.cfg.iconW, q.cfg.iconH = e.w, e.h
-            if AR.Send(q, e.rec) then AR.pending = true end
+            local f, wait = e.flow, nil
+            if f then
+                -- only its length counts, so it keeps the order it has
+                q.flow, q.one = f.key, f.one
+                wait = AR.SendSet(q, f.ids, f.fstr, f.exempt, f.n, q.sent.order)
+            else
+                wait = AR.Send(q, e.rec)
+            end
+            if wait then AR.pending = true end
             if E and E.FollowScale then
                 E.FollowScale(q.c, gf, AR.COPY_SCALE)
             else
@@ -1166,20 +1183,82 @@ function AR.PinFlow(p, prev, gf, grid, axis, align)
     end
 end
 
--- Time left in play: the pieces, copies and glow lanes go back to the pool
--- and each flow is taken from it, sent its members' spells, sorted, shaped,
--- pinned and styled (a flow too waits for the settle edge to be made or sent).
+-- True when a group's flows share its one line: one row, or one column when
+-- Vertical. With more lines the flows stack.
+function AR.OneLine(grid, axis, flows)
+    local lines = grid.rows
+    if axis == "vertical" then lines = grid.cols end
+    return #flows > 1 and lines == 1
+end
+
+-- The side a line starts from, by the way it reads.
+AR.START = { right = "left", left = "right", down = "top", up = "bottom" }
+
+-- Flows on one line in reading order, each as long as its shown icons and the
+-- spacing after them, so an empty one takes no room. Aligned to the side the
+-- line starts from, they chain like a row's pieces; to the other, they hang
+-- back from that edge, last first; Center starts from the far end of their
+-- half-scale copies.
+function AR.LayFlows(rt, gf, grid, list, axis, align, keepCopy)
+    local vertical = axis == "vertical"
+    local read = vertical and (grid.down and "down" or "up") or (grid.right and "right" or "left")
+    local D, E, pad, k = AR.DIRS[read], AR.EMPTY, grid.pad, AR.COPY_SCALE
+    local gap = vertical and grid.sy or grid.sx
+    local a
+    if align == "center" then
+        local lean = AR.Lean(grid.k)
+        local c = AR.CopyLine(rt, list, keepCopy, grid, D.back, { f = gf, pt = vertical and "LEFT" or "TOP",
+            x = vertical and pad / k or 0, y = vertical and 0 or -pad / k }, not vertical)
+        if c then
+            a = { f = c.f, pt = c.pt, x = c.x * k + D.dx * gap / 2 - (vertical and 0 or lean),
+                y = c.y * k + D.dy * gap / 2 + (vertical and lean or 0) }
+        else
+            a = { f = gf, pt = vertical and "LEFT" or "TOP", x = vertical and pad or 0, y = vertical and 0 or -pad }
+        end
+    else
+        local pt = (align == AR.START[read]) and D.near or D.far
+        local x = pt:find("LEFT", 1, true) and pad or -pad
+        local y = pt:find("TOP", 1, true) and -pad or pad
+        if pt == D.far then
+            -- the last icon stands on the edge, its cell's spacing and unit past it
+            local f = gf
+            x, y = x + D.dx * (gap + E), y + D.dy * (gap + E)
+            for i = #list, 1, -1 do
+                local e = list[i]
+                AR.Shape(e.p, e.w, e.h, grid.sx, grid.sy, read)
+                e.p.c:ClearAllPoints()
+                e.p.c:SetPoint(D.far, f, pt, x, y)
+                f, pt, x, y = e.p.c, D.near, D.dx * E, D.dy * E
+            end
+            return
+        end
+        a = { f = gf, pt = pt, x = x, y = y }
+    end
+    for _, e in ipairs(list) do
+        a = AR.Step(e.p, nil, nil, a, read, 0, e, grid)
+    end
+end
+
+-- Time left in play: the pieces, their copies and glow lanes go back to the
+-- pool and each flow is taken from it, sent its members' spells, sorted,
+-- shaped, pinned and styled (a flow too waits for the settle edge to be made
+-- or sent).
 function AR.PlaceFlows(g, gf, rt, grid)
     local G = NS.DriverAuraGroups
     for _, set in ipairs({ rt.pieces, rt.copies, rt.lanes }) do
         for k, p in pairs(set) do
-            AR.Give(p)
-            set[k] = nil
+            -- a flow's own copy stays
+            if not p.flow then
+                AR.Give(p)
+                set[k] = nil
+            end
         end
     end
     local axis, align = AR.Pack(g)
-    local keep, prev = {}, nil
-    for _, f in ipairs(AR.FlowList(g, grid, axis)) do
+    local flows = AR.FlowList(g, grid, axis)
+    local line = AR.OneLine(grid, axis, flows) and {} or nil
+    local keep, keepCopy, prev = {}, {}, nil
+    for _, f in ipairs(flows) do
         local p = rt.flows[f.key] or AR.Take(f.unit)
         if p then
             rt.flows[f.key] = p
@@ -1191,9 +1270,20 @@ function AR.PlaceFlows(g, gf, rt, grid)
             p.slotDims[1] = { w = grid.w, h = grid.h }
             if AR.SendSet(p, f.ids, f.fstr, f.exempt, f.n, "time") then AR.pending = true end
             AR.NoteParty(p)
-            AR.ShapeFlow(p, grid, axis)
-            AR.PinFlow(p, prev, gf, grid, axis, align)
-            prev = p
+            if line then
+                line[#line + 1] = { p = p, rec = look, unit = f.unit, key = f.key, w = grid.w, h = grid.h, flow = f }
+            else
+                AR.ShapeFlow(p, grid, axis)
+                AR.PinFlow(p, prev, gf, grid, axis, align)
+                prev = p
+            end
+        end
+    end
+    if line then AR.LayFlows(rt, gf, grid, line, axis, align, keepCopy) end
+    for key, q in pairs(rt.copies) do
+        if not keepCopy[key] then
+            AR.Give(q)
+            rt.copies[key] = nil
         end
     end
     for key, p in pairs(rt.flows) do
@@ -1479,9 +1569,13 @@ function AR.PreBuild()
             if Store.NeverLoadsHere(g) then
                 -- another character's or class's group: nothing to make here
             elseif AR.On(g) and AR.TimeLeft(g) then
-                -- Time left: a flow per unit and Cast by, nothing per icon
-                for _, f in ipairs(AR.FlowList(g, AR.Grid(g, AR.PreMembers(g)), (AR.Pack(g)))) do
-                    need[f.unit] = (need[f.unit] or 0) + 1
+                -- Time left: a flow per unit and Cast by, nothing per icon, and
+                -- a copy of each when they share a centered line
+                local grid, axis, align = AR.Grid(g, AR.PreMembers(g)), AR.Pack(g)
+                local flows = AR.FlowList(g, grid, axis)
+                local each = (align == "center" and AR.OneLine(grid, axis, flows)) and 2 or 1
+                for _, f in ipairs(flows) do
+                    need[f.unit] = (need[f.unit] or 0) + each
                 end
             elseif AR.On(g) then
                 local grid = AR.Grid(g, AR.PreMembers(g))
@@ -1545,5 +1639,5 @@ Events.OnMessage("AD_VISIBILITY", "adar", function()
 end)
 
 if NS.LayoutEngine and NS.LayoutEngine.RegisterGroupClaim then
-    NS.LayoutEngine.RegisterGroupClaim({ claims = AR.Claims, place = AR.Place, release = AR.Release })
+    NS.LayoutEngine.RegisterGroupClaim({ claims = AR.Claims, place = AR.Place, release = AR.Release, box = AR.Box })
 end

@@ -21,7 +21,7 @@ BGO.WHEN_WORDS = { up = "the aura is up", missing = "the aura is missing", ready
 BGO.TRACK_WORDS = {
     aura = { own = "This bar's aura", aura = "Another aura", spell = "A spell's cooldown" },
     spell = { own = "This bar's spell", spell = "Another spell", aura = "An aura" },
-    none = { aura = "An aura", spell = "A spell's cooldown" },
+    none = { aura = "An aura", spell = "A spell's cooldown", cast = "This cast" },
 }
 -- the spell suggestions: this many buttons under a status line
 BGO.SUG_N = 5
@@ -39,14 +39,13 @@ function Options.BarGlowsOpen()
     if not (ui and ui.barTab == "Effects") then return false end
     return (ui.barSec and ui.barSec.Effects) == "Glows"
 end
--- the trigger whose own Glow is the open effect: "stacks", "time" or nil
+-- the trigger whose own Glow is the open effect: "stacks", "time", "important" or nil
 function Options.BarGlowTrig(r)
     local ui, BX = Options.ui, Options.BarEffects
     if not (r and BX and ui and ui.barTab == "Effects") then return nil end
     local sub = ui.barSec and ui.barSec.Effects
-    if sub ~= "Stacks" and sub ~= "Time left" then return nil end
-    if BX.FxOpen(r, sub) ~= "glow" then return nil end
-    return sub == "Stacks" and "stacks" or "time"
+    local what = (sub == "Stacks" and "stacks") or (sub == "Time left" and "time") or (sub == "Important cast" and "important")
+    return what and BX.FxOpen(r, sub) == "glow" and what or nil
 end
 if NS.Bars and NS.Bars.Glow then
     NS.Bars.Glow.PreviewOpen = Options.BarGlowsOpen
@@ -81,7 +80,7 @@ function BGO.ParseSpell(text)
 end
 
 -- Track: what lights glow k, an aura or a spell's cooldown (the bar's own one
--- first where it has one). Several bars at once pick only the kind of thing:
+-- first where it has one, a castbar's cast). Several bars at once pick only the kind of thing:
 -- each keeps its own aura and spell picks.
 function BGO.TrackRow(pg, ctx, win, k, cardVis)
     local AT = NS.AT
@@ -544,7 +543,9 @@ function Options.BarGlowRows(pg, ctx, win, c)
                     if Store.Resolve(r, "glows", "barGlowWhen" .. suf) == "stacks" then
                         return NS.AT.Tr("from %d stacks"):format(Store.Resolve(r, "glows", "barGlowStacks" .. suf) or 2)
                     end
-                    local w = BGO.WHEN_WORDS[Store.Resolve(r, "glows", "barGlowWhen" .. suf) or "up"]
+                    local when = Store.Resolve(r, "glows", "barGlowWhen" .. suf) or "up"
+                    if when == "casting" then return "While casting" end
+                    local w = BGO.WHEN_WORDS[when]
                     return w and ("while " .. w) or ""
                 end,
                 word = "Glow " .. k,

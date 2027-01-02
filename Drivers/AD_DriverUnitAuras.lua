@@ -60,6 +60,13 @@ function UA.Claims(g)
     return Store.ShowsAll(g)
 end
 
+-- its full box and padding, nil for another's group (Engine.IconsBox)
+function UA.Box(g)
+    if not UA.Claims(g) then return nil end
+    local p = UA.Plan(g)
+    return p.boxW, p.boxH, p.pad
+end
+
 function UA.Token(i) return "nameplate" .. i end
 
 -- The token container i follows: a plate's, a member's, or the unit.
@@ -1371,5 +1378,5 @@ Events.OnMessage("AD_VISIBILITY", "adua", function()
 end)
 
 if NS.LayoutEngine and NS.LayoutEngine.RegisterGroupClaim then
-    NS.LayoutEngine.RegisterGroupClaim({ claims = UA.Claims, place = UA.Place, release = UA.Release })
+    NS.LayoutEngine.RegisterGroupClaim({ claims = UA.Claims, place = UA.Place, release = UA.Release, box = UA.Box })
 end

@@ -598,6 +598,7 @@ SO.STACK_LABELS = { stackText = "%s", stackFont = "%s font", stackSize = "%s siz
     stackShadowX = "%s shadow X", stackShadowY = "%s shadow Y", stackAnchor = "%s anchor", stackX = "%s X",
     stackY = "%s Y", stackStrata = "%s strata" }
 SO.LABEL_LABELS = { labelFont = "%s font", labelSize = "%s size", labelColor = "%s color",
+    labelShadow = "%s shadow", labelShadowColor = "%s shadow color", labelShadowX = "%s shadow X", labelShadowY = "%s shadow Y",
     labelAnchor = "%s anchor", labelX = "%s X", labelY = "%s Y", labelStrata = "%s strata", labelShowReady = "Show %s" }
 SO.TOKENS = "{left} {drawn} {size}: the deck. {procs} {procsLeft} {max}: its procs. {chance}: the chance. {viol}: violations. {count}: a counter."
 
@@ -716,6 +717,7 @@ function Options.SpecialTextTabs(api)
     end
     local function LabelLook(suf)
         return { "labelFont" .. suf, "labelSize" .. suf, "labelColor" .. suf, "labelAnchor" .. suf,
+            "labelShadow" .. suf, "labelShadowColor" .. suf, "labelShadowX" .. suf, "labelShadowY" .. suf,
             "labelX" .. suf, "labelY" .. suf, "labelStrata" .. suf, "labelShowReady" .. suf }
     end
     local function LabelWords(suf, word)

@@ -174,9 +174,11 @@ function RP.Current(pt)
     if pt == RP.FRAGMENTS then
         if not (C_Spell and C_Spell.GetSpellCastCount) then return 0 end
         local n = C_Spell.GetSpellCastCount(SPELL.soulCleave)
-        -- a cast count is no quantity: where the game refuses it to a bar, unknown
-        if NS.SinkOK and not NS.SinkOK(n) then return nil end
-        return n
+        if not NS.SinkOK or NS.SinkOK(n) then return n end
+        -- refused to a bar: the buff's stacks while they can be read, else
+        -- unknown and the game draws it (Bars\AD_GameCount.lua)
+        n = AuraStacks(SPELL.fragments)
+        return (n ~= nil and NS.SinkOK(n)) and n or nil
     end
     if pt == RP.DEVOURER then
         return AuraStacks(InVoidMeta() and SPELL.whispers or SPELL.darkHeart)
@@ -323,7 +325,7 @@ end
 
 -- true when it wrote the text (or the text is hidden); false: no plain cap or
 -- no reading yet, so the caller writes whole shards instead
-function RP.ShardText(fs, max, withMax)
+function RP.ShardText(fs, max, withMax, change)
     if not (fs and UnitPowerPercent and C_CurveUtil and C_CurveUtil.CreateCurve) then return false end
     if not (Plain(max) and max > 0) then return false end
     local c = shardCurves[max]
@@ -336,7 +338,10 @@ function RP.ShardText(fs, max, withMax)
     local v = UnitPowerPercent("player", RP.SHARDS, true, c)
     if v == nil then return false end
     if not fs:IsShown() then return true end
-    if withMax then fs:SetFormattedText("%.1f / %d", v, max) else fs:SetFormattedText("%.1f", v) end
+    if change then
+        if withMax then fs:SetFormattedText("%.1f / %d%s", v, max, change) else fs:SetFormattedText("%.1f%s", v, change) end
+    elseif withMax then fs:SetFormattedText("%.1f / %d", v, max)
+    else fs:SetFormattedText("%.1f", v) end
     return true
 end
 
@@ -707,6 +712,15 @@ function RP.EssTicker() return essTicker end
 -- again; the essence layers take the cells' new dress
 function RP.PipsLaid(entry)
     if entry.isPreview then return end
+    -- another power now: no essence point goes on filling under its points
+    if entry.powerType ~= RP.ESSENCE then
+        for _, p in ipairs(entry.pips or {}) do
+            if p.essBar then
+                p.essBar:SetAlpha(0)
+                EssMode(entry, p, p.essBar, "E")
+            end
+        end
+    end
     if RP.OwnsPips(entry) then
         for _, p in ipairs(entry.pips or {}) do p.runeKey = nil end
         RP.FeedRunes(entry)

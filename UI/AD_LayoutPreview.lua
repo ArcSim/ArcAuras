@@ -301,7 +301,14 @@ function LP.PartsOf(records)
                 end
             end
             local src, dst = N("anchorSrcPoint") or "TOP", N("anchorDstPoint") or "BOTTOM"
-            local tx, ty = LP.PointXY(target, dst)
+            local on = target
+            -- a group measured by its icons: its edges are theirs, as the engine's IconsArea
+            if target.rec.type == "group" and N("anchorMeasure") == "icons"
+                and (N("anchorMatchWidth") == true or N("anchorMatchHeight") == true) then
+                local pad = target.shape.pad or 0
+                on = { l = target.l + pad, b = target.b + pad, w = target.w - 2 * pad, h = target.h - 2 * pad }
+            end
+            local tx, ty = LP.PointXY(on, dst)
             local sx = tx + (N("anchorOffsetX") or 0)
             local sy = ty + (N("anchorOffsetY") or 0)
             local fx, fy = LP.PointXY({ l = 0, b = 0, w = p.w, h = p.h }, src)

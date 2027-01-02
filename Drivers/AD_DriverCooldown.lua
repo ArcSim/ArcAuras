@@ -762,7 +762,8 @@ local function PushState(a)
     UsabCfg(a)
     local sig = (dim and "d" or "-") .. (m and "m" or "-") .. (f._adProcLit and "p" or "-")
         .. (f._adRecharging and "r" or "-")
-        .. (InCombatLockdown() and "c" or "-") .. (f._adUsability or "") .. "|" .. (f._adGlowLaneOnly or "")
+        .. (InCombatLockdown() and "c" or "-") .. (f._adUsability or "") .. (f._adUsabAlso or "")
+        .. "|" .. (f._adGlowLaneOnly or "")
     if f._adStateSig ~= sig then
         f._adStateSig = sig
         Factory.SetState(f, a.rec, dim, m)
@@ -1501,11 +1502,21 @@ Driver.ART_PASSES = { 1, 3 }
 
 -- The art follows the item an icon shows. After a loading screen the slot or
 -- the item's data can come a feed after the restyle, with no equipment event,
--- so a stand-in picture (the question mark, an empty ammo slot's art while
--- the slot holds ammo) is read again on each feed until the item's own comes.
+-- so a stand-in picture (the question mark, an empty slot's art while the
+-- slot holds an item) is read again on each feed until the item's own comes.
+-- A restyle during one can paint the stand-in over an item already followed.
+function Driver.StandInArt(rec, tex)
+    return tex == Factory.QUESTION_MARK
+        or (rec.kind == "trinket" and tex == Factory.TRINKET_EMPTY)
+        or (rec.kind == "ammo" and Factory.AmmoEmptyTexture ~= nil and tex == Factory.AmmoEmptyTexture())
+end
+
 function Driver.FollowArt(a, iid)
     local f = a.frame
-    if f._adLiveItem == iid and not f._adArtWait then return end
+    if f._adLiveItem == iid and not f._adArtWait
+        and not (iid ~= nil and f._adArt ~= nil and Driver.StandInArt(a.rec, f._adArt)) then
+        return
+    end
     f._adLiveItem = iid
     local tex = Factory.GetTexture(a.rec)
     if issecretvalue and issecretvalue(tex) then
@@ -1517,9 +1528,7 @@ function Driver.FollowArt(a, iid)
         f.icon:SetTexture(tex)
         f._adArt = tex
     end
-    local standIn = tex == Factory.QUESTION_MARK
-        or (a.rec.kind == "ammo" and Factory.AmmoEmptyTexture and tex == Factory.AmmoEmptyTexture())
-    f._adArtWait = (iid ~= nil and standIn) or nil
+    f._adArtWait = (iid ~= nil and Driver.StandInArt(a.rec, tex)) or nil
     -- its data arriving later fires GET_ITEM_INFO_RECEIVED: a feed then
     if f._adArtWait then Driver.itemDataWanted = true end
 end
@@ -1773,26 +1782,24 @@ FeedUsability = function(a)
             end
         end
     end
-    local u
-    if C_Spell.IsSpellUsable and (not code or a.edgeOn) then
+    -- out of range and can't use it can hold together: also = the second
+    local u, also
+    if C_Spell.IsSpellUsable then
         local m
         u, m = UsableKeys(sid)
         -- a secret in either answer leaves the icon usable
-        if not code and u ~= 3 and m ~= 3 then
-            if m == 1 then
-                code = "nomana"
-            elseif u == 2 then
-                code = "unusable"
-            end
+        if u ~= 3 and m ~= 3 then
+            local use = (m == 1 and "nomana") or (u == 2 and "unusable") or nil
+            if code then also = use else code = use end
         end
     end
     -- the usable sound's input: pressable now, nil when unknown
     local now
     if a.edgeOn and u and u ~= 3 then now = u == 1 and not f._adOnCooldown end
-    local sig = sid * 16 + (CODE_N[code] or 0) + (now == nil and 0 or (now and 4 or 8))
+    local sig = sid * 64 + (CODE_N[also] or 0) * 16 + (CODE_N[code] or 0) + (now == nil and 0 or (now and 4 or 8))
     if f._adUsabSig == sig then return end
     f._adUsabSig = sig
-    Factory.SetUsability(f, a.rec, code)
+    Factory.SetUsability(f, a.rec, code, also)
     if a.edgeOn then EdgeFrom(a, now) else a.usableLast = nil end
 end
 

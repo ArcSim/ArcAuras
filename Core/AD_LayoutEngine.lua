@@ -40,6 +40,7 @@ if NS.Anchor then
     NS.Anchor.RegisterProvider("group",  function(id) return groupFrames[id] end)
     NS.Anchor.RegisterProvider("bar",    function(id) return barFrames[id] end)
     NS.Anchor.RegisterProvider("icon",   function(id) return Factory.frames[id] end)
+    NS.Anchor.RegisterProvider("groupIcons", function(id) return Engine.IconsArea(id) end)
     -- While the options window is open, a bar pinned to the target's nameplate
     -- hides (the editor shows a stand-in), so anchoring needs the edit-mode check.
     if NS.Anchor.SetEditModeCheck then
@@ -378,11 +379,15 @@ end
 -- by measuring, so the corner its icons count from sits on a pixel. The anchor
 -- post-pass places an anchored one. ox, oy move a shrunk box off the spot.
 local function PlaceGroupRoot(group, gf, ox, oy)
-    if NS.Anchor and NS.Anchor.ResolveTarget(group) then return end
-    local c = gf:GetParent()
-    if not c then return end
-    local pos = group.pos or {}
-    SnapPlacement(gf, c, (pos.x or 0) + (ox or 0), (pos.y or 0) + (oy or 0))
+    -- its icons' box counts from the size and shift given here (SyncIconsArea)
+    gf._adRootX, gf._adRootY, gf._adRootW, gf._adRootH = ox or 0, oy or 0, gf:GetWidth(), gf:GetHeight()
+    if not (NS.Anchor and NS.Anchor.ResolveTarget(group)) then
+        local c = gf:GetParent()
+        if not c then return end
+        local pos = group.pos or {}
+        SnapPlacement(gf, c, (pos.x or 0) + (ox or 0), (pos.y or 0) + (oy or 0))
+    end
+    if gf._adIcons then Engine.SyncIconsArea(group, gf) end
 end
 Engine.PlaceGroupRoot = PlaceGroupRoot
 
@@ -828,6 +833,7 @@ end
 -- so nothing shifts a pixel on the next state edge.
 if NS.Anchor then
     NS.Anchor.onSnap = function(rec, frame)
+        if frame._adIcons and groupFrames[rec.id] == frame then Engine.SyncIconsArea(rec, frame) end
         local ctx = rec and rec.type == "group" and dynCtx[rec.id]
         if not ctx or editMode or groupFrames[rec.id] ~= frame or not frame:IsShown() then return end
         local lx, ly = CenterLean(frame, math.max(ctx.contentW, Snap(4, ctx.k)), math.max(ctx.contentH, Snap(4, ctx.k)))
@@ -2206,6 +2212,7 @@ local function PlaceGroup(group, container, flowMode)
     local contentH = Snap(needRows * slotH + (needRows - 1) * spacingY + pad * 2
         + cas.totalExtraH + cas.topOver + cas.bottomOver, k)
     container:SetSize(math.max(contentW, Snap(4, k)), math.max(contentH, Snap(4, k)))
+    container._adGridW, container._adGridH, container._adGridPad = contentW, contentH, pad
     ContainerLook(group, container)
     PlaceGroupRoot(group, container, 0, 0)
 
@@ -2981,6 +2988,70 @@ function Engine.GroupBox(gid)
     return PixRoundLeft(fl, px), PixRound(fb, px), fw, fh
 end
 
+-- A group's full box (width, height, padding), whatever shows in it now: its
+-- handler's own count (`box`, asked while editing too, when the grid draws a
+-- group the handler draws in play), else the grid's last pass.
+function Engine.IconsBox(g, gf)
+    local gk = Engine.GROUP_KINDS[g.groupKind]
+    if gk and gk.box then return gk.box(g) end
+    for _, h in ipairs(Engine.GROUP_CLAIMS) do
+        if h.box then
+            local w, hh, pad = h.box(g)
+            if w then return w, hh, pad end
+        end
+    end
+    if not gk and gf._adGridW then return gf._adGridW, gf._adGridH, gf._adGridPad end
+    return gf._adRootW or gf:GetWidth(), gf._adRootH or gf:GetHeight(), 0
+end
+
+-- The box of a group's icons, first slot's outer edge to the last one's, for
+-- what is pinned by them (Core\AD_Anchor.lua ByIcons). Worked out from the
+-- layout's numbers at the group's full size, on the spot the full-size frame
+-- has, so icons that come and go, a frame that shrinks to them and the options
+-- window leave it on the same pixels. nil while the group has no frame.
+function Engine.IconsArea(gid)
+    local gf, g = groupFrames[gid], Store.Get(gid)
+    if not (gf and g) then return nil end
+    if not gf._adIcons then
+        gf._adIcons = CreateFrame("Frame", nil, gf)
+        Engine.SyncIconsArea(g, gf)
+    end
+    return gf._adIcons
+end
+
+-- On every pass that sizes, places or snaps the group's frame.
+function Engine.SyncIconsArea(g, gf)
+    local a = gf._adIcons
+    local px = UIPx(g)
+    if not (a and px) then return end
+    local fw, fh, pad = Engine.IconsBox(g, gf)
+    local iw, ih = math.max(px, fw - 2 * pad), math.max(px, fh - 2 * pad)
+    fw, fh = math.max(fw, Snap(4, g)), math.max(fh, Snap(4, g))
+    local w, h = gf._adRootW or fw, gf._adRootH or fh
+    -- the full-size frame's corner seen from this one's: a free frame is
+    -- centred on its spot (ox, oy: how far a shrunk one was moved off it), an
+    -- anchored one holds its anchor point; both lean as their snap did
+    local fx, fy, ox, oy = 0.5, 0.5, gf._adRootX or 0, gf._adRootY or 0
+    if NS.Anchor and NS.Anchor.ResolveTarget(g) then
+        local p = Store.Resolve(g, "anchor", "anchorSrcPoint") or "TOP"
+        fx = (p:find("LEFT") and 0) or (p:find("RIGHT") and 1) or 0.5
+        fy = (p:find("BOTTOM") and 0) or (p:find("TOP") and 1) or 0.5
+        ox, oy = 0, 0
+    end
+    local x, y = 0, 0
+    -- a side the group matches to its own target keeps its icons at that corner
+    if gf._adMatchW == nil and (w ~= fw or ox ~= 0) then
+        x = PixRoundLeft((gf._adSnapDX or 0) - ox + fx * (w - fw), px)
+    end
+    if gf._adMatchH == nil and (h ~= fh or oy ~= 0) then
+        y = h - fh - PixRound((gf._adSnapDY or 0) - oy + fy * (h - fh), px)
+    end
+    a._adIconsW, a._adIconsH = iw, ih
+    a:ClearAllPoints()
+    a:SetPoint("TOPLEFT", gf, "TOPLEFT", x + pad, -(y + pad))
+    a:SetSize(iw, ih)
+end
+
 -- The short word the panel's map and the on-screen outlines name an element by.
 local GROUP_WORD = { cooldown = "Icon Group", aura = "Aura Group", reminder = "Reminders" }
 local BAR_WORD = { cooldown = "CD Bar", aura = "Aura Bar", swing = "Swing Bar", resource = "Resource",
@@ -3142,6 +3213,8 @@ local function RidesContainer(lay, container)
         if f and not f._adPlatePin then
             local _, r = f:GetPoint(1)
             if not (issecretvalue and issecretvalue(r)) then rel = r end
+            -- pinned by a group's icons: on the group
+            if rel and rel._adIconsW then rel = rel:GetParent() end
         end
         -- one anchored to the point itself hangs on the container too
         local onPoint = rel == container and NS.Anchor ~= nil and NS.Anchor.ResolveTarget(rec) == container

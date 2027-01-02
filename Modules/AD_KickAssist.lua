@@ -94,22 +94,7 @@ KA.CONTEXT_LABELS = {
 }
 
 -- Kick spell per class, spec overrides by specialization ID; missing = no kick.
--- Demonology's Felguard stops casts with Axe Toss, not Spell Lock.
-local INTERRUPTS = {
-    DEATHKNIGHT = { default = 47528 },
-    DEMONHUNTER = { default = 183752 },
-    DRUID       = { default = 106839, [102] = 78675 },
-    EVOKER      = { default = 351338 },
-    HUNTER      = { default = 147362, [255] = 187707 },
-    MAGE        = { default = 2139 },
-    MONK        = { default = 116705 },
-    PALADIN     = { default = 96231 },
-    PRIEST      = { [258] = 15487 },
-    ROGUE       = { default = 1766 },
-    SHAMAN      = { default = 57994 },
-    WARLOCK     = { default = 19647, [266] = 89766 },
-    WARRIOR     = { default = 6552 },
-}
+local INTERRUPTS = NS.Interrupts.RETAIL
 KA.INTERRUPTS = INTERRUPTS
 
 local function Copy(v)

@@ -454,6 +454,20 @@ local function SlotMatches(d, sid, want, s)
     return s ~= nil and (DT.IdMatch(d, sid, s.id) or DT.IdMatch(d, sid, s.castId) or s.name == want)
 end
 
+-- Which of an icon's listed spells a slot holds; nil for its first one.
+function DT.ListedOn(d, slot)
+    local s = DT.slot[slot]
+    if not (s and d and type(d.spellIDs) == "table") then return nil end
+    local sid = Store.RecordSpellID(d)
+    if not sid or Store.SpellMatch(sid, s.castId) or Store.SpellMatch(sid, s.id) then return nil end
+    for _, id in ipairs({ s.castId or false, s.id or false }) do
+        for _, v in ipairs(d.spellIDs) do
+            if v == id then return v end -- raw-id: the icon's own list, matched as DT.IdMatch does
+        end
+    end
+    return nil
+end
+
 -- Several of one spell out at once, in the slots they fill now, lowest first:
 -- [1] = the First's slot, [2] = the Second's... When a lower one ends, the one
 -- above it becomes the First.

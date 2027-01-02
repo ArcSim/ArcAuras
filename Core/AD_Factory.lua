@@ -578,7 +578,8 @@ local function BuildFrame(rec)
     -- the Cooldown Manager's textures have a shorter edge that stops partway
     -- across the icon and a pre-darkened swipe that shifts the cooldown color.
     f.cooldown = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
-    f.cooldown:SetAllPoints()
+    -- on the icon by name: its parent can be a window that moves (ApplySwipeGate)
+    f.cooldown:SetAllPoints(f)
     f.cooldown:SetDrawBling(true)
     f.cooldown:SetHideCountdownNumbers(false)
     -- Numbers draw only above this total duration; the default hides a 2 s
@@ -2855,6 +2856,14 @@ function Factory.LabelFont(rec, suf)
     return f
 end
 
+-- A custom text's own shadow, off until switched on.
+function Factory.LabelShadow(fs, rec, suf, k)
+    local R = function(field) return Store.Resolve(rec, "label", field .. suf) end
+    local c = R("labelShadowColor") or { 0, 0, 0, 1 }
+    fs:SetShadowColor(c[1], c[2], c[3], R("labelShadow") == true and (c[4] or 1) * (k or 1) or 0)
+    fs:SetShadowOffset(R("labelShadowX") or 1, R("labelShadowY") or -1)
+end
+
 -- One custom text's look (suf "", "2" or "3") on fs, anchored to anchorTo:
 -- the holder's, and the copies a group buff's combat layers carry. pinOwner:
 -- the holder, whose own texts may ride another frame (the copies never do).
@@ -2864,6 +2873,7 @@ local function StyleLabel(fs, rec, suf, kS, anchorTo, pinOwner)
         math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS) + 0.5)), Factory.LabelOutline(rec))
     local lc = R("label", "labelColor" .. suf) or { 1, 1, 1, 1 }
     fs:SetTextColor(lc[1], lc[2], lc[3], lc[4] or 1)
+    Factory.LabelShadow(fs, rec, suf)
     local an = R("label", "labelAnchor" .. suf) or "CENTER"
     local x, y = (R("label", "labelX" .. suf) or 0) * kS, (R("label", "labelY" .. suf) or 0) * kS
     local TA = pinOwner and NS.TextAnchor
@@ -3171,7 +3181,9 @@ function Factory.ApplyStyle(f, rec)
     local split = rec.kind == "aura" and Factory.TimeGateFrac(rec) ~= nil
     -- custom texts out of the state dim ride a host of their own at the text
     -- host's level, which SetState keeps bright (Factory.KeepBright)
-    local bright = rec.kind ~= "aura" and Factory.AnyLabelsBright(rec)
+    -- a charges state that keeps them alone at opacity 0 cuts between the two hosts
+    local apart = rec.kind ~= "aura" and Factory.ChargeKeeps(rec, "labels")
+    local bright = apart or (rec.kind ~= "aura" and Factory.AnyLabelsBright(rec))
     if bright and not f._adLabelHost then
         f._adLabelHost = CreateFrame("Frame", nil, f)
         f._adLabelHost:SetAllPoints()
@@ -3179,7 +3191,9 @@ function Factory.ApplyStyle(f, rec)
     end
     if f._adLabelHost then
         local tl = f.textHost:GetFrameLevel()
-        if type(tl) == "number" and not (issecretvalue and issecretvalue(tl)) then f._adLabelHost:SetFrameLevel(tl) end
+        if type(tl) == "number" and not (issecretvalue and issecretvalue(tl)) then
+            f._adLabelHost:SetFrameLevel(tl + (apart and Factory.CHARGE_LABELS or 0))
+        end
     end
     local labelParent = bright and f._adLabelHost or f.textHost
     for i, suf in ipairs(sufs) do
@@ -3199,6 +3213,8 @@ function Factory.ApplyStyle(f, rec)
         st.activeOnly = rec.kind == "aura" and R("label", "labelActiveOnly" .. suf) == true
         st.missingOnly = rec.kind == "aura" and R("label", "labelMissingOnly" .. suf) == true
         st.split = split
+        -- the holder hides with the missing look: the live button has this one
+        st.live = not split and Factory.LabelAlways(rec, suf) and Factory.LabelOnButton(rec, suf)
         local ltext = R("label", "labelText" .. suf)
         if fs and ltext and ltext ~= "" then
             StyleLabel(fs, rec, suf, kS, f, f)
@@ -3256,6 +3272,7 @@ function Factory.ApplyStyle(f, rec)
     if rec.kind == "special" and NS.SpecialIcon then NS.SpecialIcon.Restyle(f, rec) end
     -- so are a Custom Icon's in deck mode
     if rec.kind == "timer" and NS.DriverCustom and NS.DriverCustom.Restyle then NS.DriverCustom.Restyle(f, rec) end
+    Factory.ApplySwipeGate(f, rec)
 end
 
 -- Show only when little time is left (DriverAura): the share of the aura's
@@ -3268,19 +3285,31 @@ end
 
 -- Where an aura icon's custom text `suf` shows: on the live button, with the
 -- missing look, or else on the holder in both states. Under the time gate a
--- text shown in both states takes the first two, so its live half waits too.
+-- text shown in both states takes the first two, so its live half waits too;
+-- so does one whose holder is out of sight while the aura is missing.
 function Factory.LabelOnButton(rec, suf)
     if not (rec and rec.kind == "aura") then return false end
     if Store.Resolve(rec, "label", "labelActiveOnly" .. suf) == true then return true end
-    return Factory.TimeGateFrac(rec) ~= nil
-        and Store.Resolve(rec, "label", "labelMissingOnly" .. suf) ~= true
+    if Store.Resolve(rec, "label", "labelMissingOnly" .. suf) == true then return false end
+    return Factory.TimeGateFrac(rec) ~= nil or Factory.HolderHides(rec, suf)
+end
+
+-- The holder wears the missing look whatever the aura does, so its texts go
+-- with a missing look that is off or at 0. One pinned to another frame keeps to the holder.
+function Factory.HolderHides(rec, suf)
+    local TA = NS.TextAnchor
+    if TA and TA.Pinned(Store.Resolve(rec, "label", "labelPinTo" .. suf)) then return false end
+    return Store.Resolve(rec, "auraMissing", "showWhileMissing") == false
+        or (Store.Resolve(rec, "auraMissing", "missingAlpha") or 1) <= 0
 end
 
 function Factory.LabelWithMissing(rec, suf)
     if not (rec and rec.kind == "aura") then return false end
     if Store.Resolve(rec, "label", "labelMissingOnly" .. suf) == true then return true end
-    return Factory.TimeGateFrac(rec) ~= nil
-        and Store.Resolve(rec, "label", "labelActiveOnly" .. suf) ~= true
+    if Store.Resolve(rec, "label", "labelActiveOnly" .. suf) == true then return false end
+    if Factory.TimeGateFrac(rec) ~= nil then return true end
+    -- an own Missing look can bring a hidden one back: the text comes with it
+    return Factory.HolderHides(rec, suf) and NS.OwnLooks ~= nil and NS.OwnLooks.ShowsMissing(rec)
 end
 
 -- Shown in both states. A Dynamic row has no holder to carry it, so its
@@ -3327,6 +3356,7 @@ function Factory.ApplyMissingLabels(f, rec, kS)
                 math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS) + 0.5)), Factory.LabelOutline(rec))
             local lc = R("label", "labelColor" .. suf) or { 1, 1, 1, 1 }
             fs:SetTextColor(lc[1], lc[2], lc[3], lc[4] or 1)
+            Factory.LabelShadow(fs, rec, suf)
             local an = R("label", "labelAnchor" .. suf) or "CENTER"
             fs:ClearAllPoints()
             fs:SetPoint(an, f, an, (R("label", "labelX" .. suf) or 0) * kS,
@@ -3410,7 +3440,7 @@ local function StackOwnLevel(b)
     if b._adSwipe then b._adSwipe:SetFrameLevel(base + S.swipe) end
     if b._adEdgeHost then b._adEdgeHost:SetFrameLevel(base + S.edge) end
     if b.TextOverlay then b.TextOverlay:SetFrameLevel(base + S.text) end
-    if b._adCdText then b._adCdText:SetFrameLevel(base + S.text) end
+    if b._adCdText then b._adCdText:SetFrameLevel(base + (S.count or S.text)) end
     if b._adTimeGate then b._adTimeGate:SetFrameLevel(base + S.gate) end
 end
 
@@ -3493,8 +3523,13 @@ function Factory.StageCooldownLook(f, stage, whole)
     Move(f._adRangeShadow)
     Move(f._adBorderHost)
     Move(f._adSkinTop)
-    Move(f.cooldown)
-    Move(f._adGcdCd)
+    if f._adSwipeBars then
+        -- both swipes ride their window (ApplySwipeGate)
+        Move(f._adSwipeClip)
+    else
+        Move(f.cooldown)
+        Move(f._adGcdCd)
+    end
     Move(f._adWarnGate)
     -- the glow face, every lane on it; drawn in the stage they blend (GlowBlend)
     local face = f._adGlowFace
@@ -3636,9 +3671,39 @@ end
 -- show the whole time the aura is up, and a copy of the art, border and
 -- shadow over the gate at that opacity, cut to the gate's fill.
 Factory.BUTTON_STACK_LOW = { edge = 2, gate = 3, copy = 4, swipe = 5, text = GLOW_LEVEL + 2 }
+-- A stacks state that keeps the texts at opacity 0 cuts right under them: both
+-- stacks with the texts a rung up, clear of the glows.
+Factory.BUTTON_STACK_KEEP = { swipe = 1, edge = 2, text = GLOW_LEVEL + 3, gate = GLOW_LEVEL + 4 }
+Factory.BUTTON_STACK_LOW_KEEP = { edge = 2, gate = 3, copy = 4, swipe = 5, text = GLOW_LEVEL + 3 }
+
+-- A stacks state that hides the swipe and countdown: its cut goes over both and
+-- under everything else, so the countdown leaves the texts for a rung under the
+-- cut, and the glows, texts and gates move up by the room that takes.
+Factory.SWIPE_ROOM = 8
+Factory.BUTTON_STACK_ROOM = { swipe = 1, edge = 2, count = 6, text = GLOW_LEVEL + 3 + Factory.SWIPE_ROOM,
+    gate = GLOW_LEVEL + 4 + Factory.SWIPE_ROOM }
+Factory.BUTTON_STACK_LOW_ROOM = { edge = 2, gate = 3, copy = 4, swipe = 5, count = 6,
+    text = GLOW_LEVEL + 3 + Factory.SWIPE_ROOM }
+Factory.SWIPE_CUT = { cut = 7, copy = 8 }
 
 function Factory.ButtonStack(b)
-    return (b and b._adLowStack) and Factory.BUTTON_STACK_LOW or Factory.BUTTON_STACK
+    if b and b._adSwipeRoom then
+        return b._adLowStack and Factory.BUTTON_STACK_LOW_ROOM or Factory.BUTTON_STACK_ROOM
+    end
+    if b and b._adLowStack then
+        return b._adKeepTexts and Factory.BUTTON_STACK_LOW_KEEP or Factory.BUTTON_STACK_LOW
+    end
+    return (b and b._adKeepTexts) and Factory.BUTTON_STACK_KEEP or Factory.BUTTON_STACK
+end
+
+-- Where a stacks state's cut sits over the button: under what its look keeps
+-- (a copy's swipe and texts, `keep` at opacity 0), else over everything.
+function Factory.CountCutRung(b, g)
+    if g.copy or g.keep == "rest" then return Factory.BUTTON_STACK_LOW.gate end
+    local S = (b._adSwipeRoom and Factory.BUTTON_STACK_ROOM)
+        or (b._adKeepTexts and Factory.BUTTON_STACK_KEEP) or Factory.BUTTON_STACK
+    if g.keep == "texts" and b._adKeepTexts then return S.text - 1 end
+    return S.gate + 1
 end
 
 -- The button's stack from its own plain level, every piece it has.
@@ -3649,7 +3714,7 @@ local function LayStack(b)
     if b._adSwipe then b._adSwipe:SetFrameLevel(base + S.swipe) end
     if b._adEdgeHost then b._adEdgeHost:SetFrameLevel(base + S.edge) end
     if b.TextOverlay then b.TextOverlay:SetFrameLevel(base + S.text) end
-    if b._adCdText then b._adCdText:SetFrameLevel(base + S.text) end
+    if b._adCdText then b._adCdText:SetFrameLevel(base + (S.count or S.text)) end
     if b._adTimeGate then b._adTimeGate:SetFrameLevel(base + S.gate) end
     if b._adBeforeCopy then b._adBeforeCopy:SetFrameLevel(base + Factory.BUTTON_STACK_LOW.copy) end
 end
@@ -3918,6 +3983,13 @@ function Factory.StackGlow(n)
     return STACK_GLOWS[n]
 end
 Factory.CHARGES_GLOW = { sec = "states", pre = "charges", key = "Charges" }
+Factory.CHARGE_GLOWS = { Factory.CHARGES_GLOW }
+function Factory.ChargeGlow(n)
+    n = n or 1
+    local all = Factory.CHARGE_GLOWS
+    if not all[n] then all[n] = { sec = "states", pre = "charges" .. n, key = "Charges" .. n } end
+    return all[n]
+end
 local function CountGlow(fr, rec, g, w, h, alphaMul, src, fill, G)
     local on = g ~= nil and g.glow == true and rec ~= nil
     if not on and not fr["_adGlowHost" .. src.key] then return end
@@ -3946,17 +4018,89 @@ function Factory.CountReach(rec, kS, w)
     for k = 1, (NS.Schema and NS.Schema.AURA_GLOW_SLOTS) or 1 do
         reach = math.max(reach, Factory.GlowReach(rec, "auraActive", "active", w, kS, (k > 1) and tostring(k) or ""))
     end
-    for n = 1, (NS.Schema and NS.Schema.STACK_SLOTS) or 1 do
+    for _, n in ipairs(Store.SlotsSaved(rec, "auraActive", "stacks", "Glow", NS.Schema and NS.Schema.STACK_SLOTS)) do
         reach = math.max(reach, Factory.GlowReach(rec, "auraActive", Factory.StackGlow(n).pre, w, kS))
     end
     return reach
+end
+
+-- The counts at which a stacks state hides the swipe and countdown, as runs
+-- { low, high, look } that share one look left standing: the last copy look that
+-- holds there, false where the art is kept away, else the aura's Active look.
+function Factory.SwipeCutRuns(gs, active)
+    local DA, top, runs = NS.DriverAura, gs[1].max, {}
+    for c = 1, top + 1 do
+        local hides, copy, rest
+        for _, g in ipairs(gs) do
+            if DA.CountMeets(g, c) then
+                if g.swipe and g.keep ~= "texts" then hides = true end
+                if g.copy then copy = g.look elseif g.keep == "rest" then rest = true end
+            end
+        end
+        if hides then
+            local look = copy or (not rest and active)
+            local last = runs[#runs]
+            if last and last[2] == c - 1 and last[3] == look then last[2] = c
+            else runs[#runs + 1] = { c, c, look } end
+        end
+    end
+    return runs
+end
+
+-- Each run's cut over the swipe and countdown (Factory.BUTTON_STACK_ROOM), and
+-- the look left standing redrawn over it.
+function Factory.SwipeCuts(b, cg, gs, w, h, reach, rec, padPx, base)
+    local pool, n = b._adSwipeS, 0
+    if b._adSwipeRoom then
+        local R = function(k) return Store.Resolve(rec, "auraActive", k) end
+        local active = { alpha = Factory.AuraActiveAlpha(rec), grey = R("activeDesaturate") == true,
+            tint = R("activeTintEnabled") == true and (R("activeTintColor") or { 1, 1, 1, 1 }) or nil }
+        local top, fill = gs[1].max, cg:GetStatusBarTexture()
+        pool = pool or {}
+        b._adSwipeS = pool
+        for _, r in ipairs(Factory.SwipeCutRuns(gs, active)) do
+            n = n + 1
+            local S = pool[n]
+            if not S then
+                local cut = CreateFrame("Frame", nil, b)
+                cut:SetAllPoints(b)
+                S = { cut = cut, low = CountPiece(cut) }
+                pool[n] = S
+            end
+            local g = { kind = (r[2] > top) and "least" or "between", a = r[1], b = r[2], max = top, inside = true,
+                zero = gs[1].zero }
+            local G = Factory.CountGeom(g, w, h, reach)
+            S.low:ClearAllPoints()
+            S.low:SetPoint("TOPLEFT", fill, "TOPRIGHT", G.low.x, 0)
+            S.low:SetSize(G.low.w, G.gh)
+            if base then S.cut:SetFrameLevel(base + Factory.SWIPE_CUT.cut) end
+            S.cut:Show()
+            if r[3] then
+                if not S.copy then
+                    S.copy = CreateFrame("Frame", nil, b)
+                    S.copy:SetAllPoints(b)
+                    S.copy:EnableMouse(false)
+                end
+                if base then S.copy:SetFrameLevel(base + Factory.SWIPE_CUT.copy) end
+                PaintCountCopy(S.copy, rec, r[3], b, Factory.AuraLiveTexture(rec), w, h, padPx or 0,
+                    Factory.CountMask(S.copy, fill, G), true)
+            elseif S.copy then
+                S.copy:Hide()
+            end
+        end
+    end
+    for i = n + 1, #(pool or {}) do
+        pool[i].cut:Hide()
+        if pool[i].copy then pool[i].copy:Hide() end
+    end
 end
 
 -- The stacks state on the aura's button: the engine fills the bar by the
 -- stacks. g = DriverAura.CountGate(rec), nil = off; w, h = the button; reach =
 -- how far its texts and glows go; erase = the icon's own buffered stage, which
 -- any cut needs (opts.erase); alphaMul = Active alpha for its glow. Opacity 0
--- cuts the whole look; a copy look cuts the art and border on the low stack's
+-- cuts the whole look, or all under what it keeps (Factory.CountCutRung); a
+-- copy look cuts the art and border on the low stack's
 -- gate rung and draws its copy on the copy rung, the swipe and texts over it.
 -- True while on.
 local function ApplyCountGate(b, gs, w, h, reach, rec, padPx, erase, alphaMul)
@@ -3990,6 +4134,7 @@ local function ApplyCountGate(b, gs, w, h, reach, rec, padPx, erase, alphaMul)
         for _, g in ipairs(gs) do
             local n = g.slot or 1
             live[n] = true
+            b._adCountUsed = math.max(b._adCountUsed or 0, n)
             slots = slots or {}
             b._adCountS = slots
             local S = slots[n]
@@ -4001,13 +4146,15 @@ local function ApplyCountGate(b, gs, w, h, reach, rec, padPx, erase, alphaMul)
                 slots[n] = S
                 if n == 1 then b._adCountCut, b._adCountLow, b._adCountHigh = cut, S.low, S.high end
             end
-            g.zero = #gs > 1 or nil
+            g.zero = #gs > 1 or b._adSwipeRoom or nil
             local G = Factory.CountGeom(g, w, h, reach)
             Factory.PlaceCountGate(cg, S.low, S.high, b, G)
-            -- a cut: everything (or the art and border under a copy), in a buffer only
+            -- a cut: everything (or the art and border under a copy), in a buffer only;
+            -- a state that hides the swipe cuts with the runs below
             local cut = erase ~= false and (g.whole or g.copy or g.inside ~= true) == true
+                and not (g.swipe and g.keep ~= "texts")
             if base then
-                S.cut:SetFrameLevel(base + (g.copy and Factory.BUTTON_STACK_LOW.gate or (Factory.ButtonStack(b).gate + 1)))
+                S.cut:SetFrameLevel(base + Factory.CountCutRung(b, g))
             end
             S.cut:SetShown(cut)
             local c = S.copy
@@ -4026,11 +4173,16 @@ local function ApplyCountGate(b, gs, w, h, reach, rec, padPx, erase, alphaMul)
             end
             CountGlow(b, rec, g.glow and g or nil, w, h, alphaMul, Factory.StackGlow(n), fill, G)
         end
+        Factory.SwipeCuts(b, cg, gs, w, h, reach, rec, padPx, base)
     elseif cg then
         cg:Hide()
+        for _, S in ipairs(b._adSwipeS or {}) do
+            S.cut:Hide()
+            if S.copy then S.copy:Hide() end
+        end
     end
-    -- every state that is off now
-    for n = 1, (NS.Schema and NS.Schema.STACK_SLOTS) or 1 do
+    -- every state this button has drawn that is off now
+    for n = 1, b._adCountUsed or 0 do
         if not live[n] then
             local S = slots and slots[n]
             if S then
@@ -4044,114 +4196,165 @@ local function ApplyCountGate(b, gs, w, h, reach, rec, padPx, erase, alphaMul)
 end
 Factory.ApplyCountGate = ApplyCountGate
 
--- The charges state over a spell icon's stage (st, ours: DriverAura.SyncGate):
+-- The charges states over a spell icon's stage (st, ours: DriverAura.SyncGate):
 -- our own bar fed the charge count (Factory.FeedChargeGate) and the same
--- geometry. g = DriverAura.ChargeGate(rec), nil = off; w, h = the icon; reach
--- = how far its texts and glows go; L = the holder's level; f = the holder;
--- cutOK = the stage is buffered, which any cut needs. Opacity 0 cuts the whole
--- look (CHARGE_CUT over it); a copy look cuts the art and border under the
--- copy (CHARGE_LOW: the swipe goes up a rung meanwhile, Factory.ApplyStyle).
--- Returns the bar while on.
+-- geometry. gs = DriverAura.ChargeGates(rec) or one state, nil = off; w, h =
+-- the icon; reach = how far its texts and glows go; L = the holder's level; f =
+-- the holder; cutOK = the stage is buffered, which any cut needs. Each state has
+-- its own cut, copy and glow. Opacity 0 cuts the whole look (CHARGE_CUT over
+-- it), or all under what it keeps (Factory.ChargeCutLevel); a copy look cuts the
+-- art and border under the copy (CHARGE_LOW: the swipe goes up a rung
+-- meanwhile, Factory.ApplyStyle). Returns the bar while on.
 Factory.CHARGE_CUT = 120
 Factory.CHARGE_LOW = { cut = 2, copy = 3, swipe = 4 }
-function Factory.ApplyChargeGate(st, g, w, h, reach, L, rec, f, cutOK)
-    local cb = st._adChargeBar
-    if not g then
-        if cb then
-            cb:Hide()
-            st._adChargeCut:Hide()
-        end
-        if st._adCountCopy then st._adCountCopy:Hide() end
-        if st._adCountFace then CountGlow(st._adCountFace, rec, nil, w, h, 1, Factory.CHARGES_GLOW) end
-        return nil
+-- the custom texts' host over the other texts while a state keeps them alone
+Factory.CHARGE_LABELS = 2
+
+function Factory.ChargeCutLevel(f, rec, g, L)
+    if g.copy or g.keep == "rest" then return L + Factory.CHARGE_LOW.cut end
+    -- the countdown's home is one under the texts (Factory.ApplyStyle)
+    if g.keep == "texts" then return L + Factory.TEXT_LEVEL - 2 + Factory.Rise(rec) end
+    if g.keep == "labels" and f and f._adLabelHost then
+        -- counted again: an aura staged since the style pass sits higher
+        local tl = L + Factory.TEXT_LEVEL + Factory.TextRise(rec)
+        f._adLabelHost:SetFrameLevel(tl + Factory.CHARGE_LABELS)
+        return tl + 1
     end
-    if not cb then
-        cb = CreateFrame("StatusBar", nil, st)
-        cb:SetStatusBarTexture(WHITE)
-        cb:SetStatusBarColor(1, 1, 1, 0)
-        cb:EnableMouse(false)
-        local cut = CreateFrame("Frame", nil, st)
-        cut:SetAllPoints(st)
-        st._adChargeBar, st._adChargeCut = cb, cut
-        st._adChargeLow, st._adChargeHigh = CountPiece(cut), CountPiece(cut)
-    end
-    -- the range from the plain cap, sent again only for a new top
-    if st._adChargeTop ~= g.max then
-        st._adChargeTop = g.max
-        cb:SetMinMaxValues(0, g.max + 1)
-    end
-    local G = Factory.CountGeom(g, w, h, reach)
-    Factory.PlaceCountGate(cb, st._adChargeLow, st._adChargeHigh, st, G)
-    local fill = cb:GetStatusBarTexture()
-    local cut = cutOK == true and (g.whole or g.copy) == true
-    if type(L) == "number" then
-        cb:SetFrameLevel(L + 1)
-        st._adChargeCut:SetFrameLevel(L + (g.whole and Factory.CHARGE_CUT or Factory.CHARGE_LOW.cut))
-    end
-    cb:Show()
-    st._adChargeCut:SetShown(cut)
-    local c = st._adCountCopy
-    if cut and g.copy and rec and f then
-        if not c then
-            c = CreateFrame("Frame", nil, st._adDim or st)
-            c:SetAllPoints(st)
-            c:EnableMouse(false)
-            st._adCountCopy = c
-        end
-        if type(L) == "number" then c:SetFrameLevel(L + Factory.CHARGE_LOW.copy) end
-        -- the art the icon shows now, and every change of it after
-        if not f._adCopyHooked and hooksecurefunc then
-            f._adCopyHooked = true
-            hooksecurefunc(f.icon, "SetTexture", function(_, t)
-                local cc = f._adCountCopyOf
-                if cc and cc._adArt then cc._adArt:SetTexture(t) end
-            end)
-        end
-        f._adCountCopyOf = c
-        local kS = (h and h > 0) and (h / 36) or 1
-        PaintCountCopy(c, rec, g.look, f, f._adArt or Factory.GetTexture(rec), w, h,
-            (Store.Resolve(rec, "appearance", "padding") or 0) * kS, Factory.CountMask(c, fill, G))
-    elseif c then
-        c:Hide()
-    end
-    if g.glow or st._adCountFace then
-        local face = st._adCountFace
-        if not face then
-            face = CreateFrame("Frame", nil, st._adDim or st)
-            face:SetAllPoints(st)
-            face:EnableMouse(false)
-            -- drawn in the stage (GlowBlend)
-            face._adFlat = true
-            st._adCountFace = face
-        end
-        -- the level its glow counts from: the holder's, as the icon's lanes do
-        face._adLevel = L
-        CountGlow(face, rec, g.glow and g or nil, w, h, 1, Factory.CHARGES_GLOW, fill, G)
-        if f then
-            f._adChargeFace = face
-            Factory.ChargeGlowHush(f)
-        end
-    end
-    return cb
-end
--- the charges glow under a trigger that hides the glows below it
-function Factory.ChargeGlowHush(f)
-    local face = f._adChargeFace
-    if not face then return end
-    local hush = Factory.Hushed(f, "charges")
-    if hush or face._adHushed then face:SetAlpha(hush and 0 or 1) end
-    face._adHushed = hush or nil
+    return L + Factory.CHARGE_CUT
 end
 
--- A charges state with a copy look in play (the options window shows the plain look).
+function Factory.ApplyChargeGate(st, gs, w, h, reach, L, rec, f, cutOK)
+    if gs and gs.kind then gs = { gs } end
+    local cb, slots = st._adChargeBar, st._adChargeS
+    local live, copies, faces = {}, {}, {}
+    local on = gs ~= nil and #gs > 0
+    if on then
+        if not cb then
+            cb = CreateFrame("StatusBar", nil, st)
+            cb:SetStatusBarTexture(WHITE)
+            cb:SetStatusBarColor(1, 1, 1, 0)
+            cb:EnableMouse(false)
+            st._adChargeBar = cb
+        end
+        -- the range from the plain cap, sent again only for a new top
+        local top = gs[1].max
+        if st._adChargeTop ~= top then
+            st._adChargeTop = top
+            cb:SetMinMaxValues(0, top + 1)
+        end
+        if type(L) == "number" then cb:SetFrameLevel(L + 1) end
+        cb:Show()
+        local fill = cb:GetStatusBarTexture()
+        for _, g in ipairs(gs) do
+            local n = g.slot or 1
+            live[n] = true
+            slots = slots or {}
+            st._adChargeS = slots
+            local S = slots[n]
+            if not S then
+                local cf = CreateFrame("Frame", nil, st)
+                cf:SetAllPoints(st)
+                S = { cut = cf, low = CountPiece(cf), high = CountPiece(cf) }
+                slots[n] = S
+                if n == 1 then st._adChargeCut, st._adChargeLow, st._adChargeHigh = cf, S.low, S.high end
+            end
+            g.zero = #gs > 1 or nil
+            local G = Factory.CountGeom(g, w, h, reach)
+            Factory.PlaceCountGate(cb, S.low, S.high, st, G)
+            local cut = cutOK == true and (g.whole or g.copy) == true
+            if type(L) == "number" then S.cut:SetFrameLevel(Factory.ChargeCutLevel(f, rec, g, L)) end
+            S.cut:SetShown(cut)
+            local c = S.copy
+            if cut and g.copy and rec and f then
+                if not c then
+                    c = CreateFrame("Frame", nil, st._adDim or st)
+                    c:SetAllPoints(st)
+                    c:EnableMouse(false)
+                    S.copy = c
+                    if n == 1 then st._adCountCopy = c end
+                end
+                if type(L) == "number" then c:SetFrameLevel(L + Factory.CHARGE_LOW.copy) end
+                -- the art the icon shows now, and every change of it after
+                if not f._adCopyHooked and hooksecurefunc then
+                    f._adCopyHooked = true
+                    hooksecurefunc(f.icon, "SetTexture", function(_, t)
+                        for _, cc in pairs(f._adCountCopies or {}) do
+                            if cc._adArt then cc._adArt:SetTexture(t) end
+                        end
+                    end)
+                end
+                copies[n] = c
+                local kS = (h and h > 0) and (h / 36) or 1
+                PaintCountCopy(c, rec, g.look, f, f._adArt or Factory.GetTexture(rec), w, h,
+                    (Store.Resolve(rec, "appearance", "padding") or 0) * kS, Factory.CountMask(c, fill, G))
+            elseif c then
+                c:Hide()
+            end
+            local face = S.face
+            if g.glow or face then
+                if not face then
+                    face = CreateFrame("Frame", nil, st._adDim or st)
+                    face:SetAllPoints(st)
+                    face:EnableMouse(false)
+                    -- drawn in the stage (GlowBlend)
+                    face._adFlat = true
+                    S.face = face
+                    if n == 1 then st._adCountFace = face end
+                end
+                -- the level its glow counts from: the holder's, as the icon's lanes do
+                face._adLevel = L
+                CountGlow(face, rec, g.glow and g or nil, w, h, 1, Factory.ChargeGlow(n), fill, G)
+                faces[Factory.ChargeGlow(n).pre] = face
+            end
+        end
+        if f then
+            f._adCountCopies, f._adChargeFaces = copies, faces
+            Factory.ChargeGlowHush(f)
+        end
+    elseif cb then
+        cb:Hide()
+    end
+    -- every state that is off now
+    for n, S in pairs(slots or {}) do
+        if not live[n] then
+            S.cut:Hide()
+            if S.copy then S.copy:Hide() end
+            if S.face then CountGlow(S.face, rec, nil, w, h, 1, Factory.ChargeGlow(n)) end
+        end
+    end
+    return on and cb or nil
+end
+-- the charges glows under a trigger that hides the glows below it
+function Factory.ChargeGlowHush(f)
+    for pre, face in pairs(f._adChargeFaces or {}) do
+        local hush = Factory.Hushed(f, pre)
+        if hush or face._adHushed then face:SetAlpha(hush and 0 or 1) end
+        face._adHushed = hush or nil
+    end
+end
+
+-- A charges state that keeps `what` at opacity 0 (Driver.COUNT_KEEPS).
+function Factory.ChargeKeeps(rec, what)
+    local DA = NS.DriverAura
+    for _, g in ipairs(DA and DA.ChargeGates and DA.ChargeGates(rec) or {}) do
+        if g.keep == what then return true end
+    end
+    return false
+end
+
+-- A charges state whose cut goes under the swipe, a copy look's or one that
+-- keeps all but the art (the options window shows the plain look).
 function Factory.ChargeCopyOn(rec)
     local DA = NS.DriverAura
-    local g = DA and DA.ChargeGate and DA.ChargeGate(rec)
     local E = NS.LayoutEngine
     -- an aura trigger's opacity lays a copy of the art there too
     local XA = NS.ExtAuraTrig
     if XA and XA.CopyOn and XA.CopyOn(rec) then return true end
-    return g ~= nil and g.copy == true and not (E ~= nil and E.IsEditMode ~= nil and E.IsEditMode() == true)
+    if E ~= nil and E.IsEditMode ~= nil and E.IsEditMode() == true then return false end
+    for _, g in ipairs(DA and DA.ChargeGates and DA.ChargeGates(rec) or {}) do
+        if g.copy or g.keep == "rest" then return true end
+    end
+    return false
 end
 
 -- The charge count a bar may take: the game's, or where the game refuses that
@@ -4165,14 +4368,13 @@ end
 -- The count as the game gives it: SetValue takes a secret, nothing compares it.
 -- ch = the spell's charge info, or nil to read it off the icon's spell.
 function Factory.FeedChargeGate(f, ch)
-    local bar = f and f._adChargeBar
-    if not bar then return end
+    if not (f and (f._adChargeBar or f._adSwipeBars)) then return end
     if ch == nil then
         -- a totem icon's count: its totems out, from our own slot table
         local tr = Store.Get(f._adRecId)
         if tr and tr.kind == "totem" then
             local DT = NS.DriverTotem
-            bar:SetValue(DT and DT.Count(tr) or 0)
+            Factory.FillCountBars(f, DT and DT.Count(tr) or 0)
             return
         end
         local sid = f._adEffSid
@@ -4183,7 +4385,130 @@ function Factory.FeedChargeGate(f, ch)
         ch = sid and C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
     end
     local v = ch and Factory.BarCharges(f, ch.currentCharges)
-    if v ~= nil then bar:SetValue(v) end
+    if v ~= nil then Factory.FillCountBars(f, v) end
+end
+
+function Factory.FillCountBars(f, v)
+    if f._adChargeBar then f._adChargeBar:SetValue(v) end
+    if f._adSwipeBars then
+        for _, b in ipairs(f._adSwipeBars) do b:SetValue(v) end
+    end
+end
+
+-- The options window is open: a count's looks stand down for the plain one.
+function Factory.Editing()
+    local E = NS.LayoutEngine
+    return E ~= nil and E.IsEditMode ~= nil and E.IsEditMode() == true
+end
+
+-- Pixels past the icon its swipe and countdown can reach, the countdown at its
+-- own spot over an aura with them.
+function Factory.SwipeReach(rec, kS)
+    local R = function(k) return Store.Resolve(rec, "text", k) end
+    local own = 0
+    if CdNum.On(rec) then
+        own = math.max(math.abs(R("cdTextX") or 0), math.abs(R("cdTextY") or 0)) * kS
+            + 5 * (R("cdTextSize") or 12) * 0.7 * Factory.TextK(rec, kS)
+    end
+    return math.ceil(math.max(own, Factory.TextReach(rec, kS)))
+end
+
+-- A charges state that hides the swipe, its edge and the countdown at its
+-- counts (Driver.SwipeRuns): both swipes, and with them the number, ride a
+-- window that shows only what lies inside it. Bars fed the count, each full or
+-- empty to either side of one count, hang on each other's fill edge and move
+-- that window off the icon and back; the swipes themselves stay pinned to the
+-- icon. Nothing reads the count and no other piece changes its place or level.
+function Factory.ApplySwipeGate(f, rec)
+    local DA = NS.DriverAura
+    local runs, top
+    if DA and DA.SwipeRuns and not f._adPreview and not Factory.Editing() then runs, top = DA.SwipeRuns(rec) end
+    if not runs and not f._adSwipeBars then return end
+    local clip, tclip = f._adSwipeClip, f._adSwipeTextClip
+    local home = f._adStage or f
+    local function Move(r, to)
+        if not r or r:GetParent() == to then return end
+        local lvl = r:GetFrameLevel()
+        r:SetParent(to)
+        if type(lvl) == "number" and not (issecretvalue and issecretvalue(lvl)) then r:SetFrameLevel(lvl) end
+    end
+    local function Ride(to, texts)
+        local moved = f.cooldown:GetParent() ~= to
+        Move(f.cooldown, to)
+        Move(f._adGcdCd, to)
+        for _, fs in ipairs({ f._adPctText or false, f._adCdNumText or false }) do
+            if fs and fs:GetParent() ~= texts then fs:SetParent(texts) end
+        end
+        -- a countdown on a layer of its own keeps it through the move
+        if moved and NS.TextAnchor and NS.TextAnchor.Restrata then NS.TextAnchor.Restrata(f) end
+    end
+    if not runs then
+        f._adSwipeBars = nil
+        Ride(home, f.textHost)
+        for _, b in ipairs(clip._adBars) do b:Hide() end
+        clip:Hide()
+        tclip:Hide()
+        return
+    end
+    if not clip then
+        clip = CreateFrame("Frame", nil, home)
+        clip:SetClipsChildren(true)
+        clip:EnableMouse(false)
+        clip._adBars = {}
+        f._adSwipeClip = clip
+        tclip = CreateFrame("Frame", nil, f.textHost)
+        tclip:SetClipsChildren(true)
+        tclip:EnableMouse(false)
+        tclip:SetAllPoints(clip)
+        f._adSwipeTextClip = tclip
+    end
+    Move(clip, home)
+    local w, h = f:GetSize()
+    w, h = (w and w > 0) and w or 36, (h and h > 0) and h or 36
+    local m = math.max(w, h, Factory.SwipeReach(rec, h / 36))
+    -- wider than the look and its reach by 2 a side; one step clears it
+    local step, gh = w + 2 * m + 4, h + 2 * m
+    local bars, n = {}, 0
+    local on, at, x, y = f, "TOPLEFT", -m - 2, m
+    if runs[1][1] == 0 then x = x + step end
+    -- full from `hi` up, empty from hi - 1 down; back: its edge runs left
+    local function Step(hi, back)
+        n = n + 1
+        local b = clip._adBars[n]
+        if not b then
+            b = CreateFrame("StatusBar", nil, f)
+            b:SetStatusBarTexture(WHITE)
+            b:SetStatusBarColor(1, 1, 1, 0)
+            b:EnableMouse(false)
+            clip._adBars[n] = b
+        end
+        bars[n] = b
+        b:SetReverseFill(back)
+        if b._adStep ~= hi then
+            b._adStep = hi
+            b:SetMinMaxValues(hi - 1, hi)
+        end
+        b:ClearAllPoints()
+        b:SetSize(step, gh)
+        b:SetPoint(back and "TOPRIGHT" or "TOPLEFT", on, at, x, y)
+        b:Show()
+        on, at, x, y = b:GetStatusBarTexture(), back and "TOPLEFT" or "TOPRIGHT", 0, 0
+    end
+    for _, r in ipairs(runs) do
+        if r[1] > 0 then Step(r[1], false) end
+        if r[2] <= top then Step(r[2] + 1, true) end
+    end
+    for i = n + 1, #clip._adBars do clip._adBars[i]:Hide() end
+    clip:ClearAllPoints()
+    clip:SetPoint("TOPLEFT", on, at, x, y)
+    clip:SetSize(step, gh)
+    clip:Show()
+    local tl = f.textHost:GetFrameLevel()
+    if type(tl) == "number" and not (issecretvalue and issecretvalue(tl)) then tclip:SetFrameLevel(tl) end
+    tclip:Show()
+    f._adSwipeBars = bars
+    Ride(clip, tclip)
+    Factory.FeedChargeGate(f)
 end
 
 -- Pixels past the icon its countdown and count can reach, the aura's own with them.
@@ -4201,7 +4526,7 @@ end
 
 -- Pixels past a spell icon its texts and glows can reach: the charges window covers them.
 local SPELL_GLOW_LANES = { "ready", "cooldown", "proc", "usable", "warn", "toggle", "assist", "range", "recharge",
-    "idle", "charges" }
+    "idle" }
 function Factory.SpellLookReach(rec, kS, w)
     kS = kS or 1
     local R = function(s, k) return Store.Resolve(rec, s, k) end
@@ -4209,6 +4534,9 @@ function Factory.SpellLookReach(rec, kS, w)
     reach = math.max(reach, Factory.TextReach(rec, kS))
     for _, pre in ipairs(SPELL_GLOW_LANES) do
         reach = math.max(reach, Factory.GlowReach(rec, "states", pre, w or 36 * kS, kS))
+    end
+    for _, n in ipairs(Store.SlotsSaved(rec, "states", "charges", "Glow", NS.Schema and NS.Schema.CHARGE_SLOTS)) do
+        reach = math.max(reach, Factory.GlowReach(rec, "states", Factory.ChargeGlow(n).pre, w or 36 * kS, kS))
     end
     return math.ceil(reach)
 end
@@ -4249,15 +4577,23 @@ function Factory.StyleAuraButton(b, rec, px, opts)
     -- the stacks state (DriverAura.CountGate); "Hide icon art" leaves it nothing to draw
     local DA = NS.DriverAura
     local cnt = (not forceHide and DA and DA.CountGates) and DA.CountGates(rec) or nil
-    local cntCopy = false
-    for _, g in ipairs(cnt or {}) do if g.copy then cntCopy = true end end
+    local cntCopy, cntTexts, cntSwipe = false, false, false
+    for _, g in ipairs(cnt or {}) do
+        if g.copy or g.keep == "rest" then cntCopy = true end
+        if g.keep == "texts" then cntTexts = true end
+        if g.swipe then cntSwipe = true end
+    end
+    -- the options window shows the plain look, on its plain levels
+    cntSwipe = cntSwipe and opts.erase == true and not Factory.Editing()
     -- a Before that above 0, or the stacks state's copy, lays the low stack (the
     -- gate under the swipe and texts)
     local before = Factory.TimeGateBefore(rec)
     local low = (timed ~= nil and before > 0 and not forceHide)
         or (cntCopy and opts.erase == true)
-    if (b._adLowStack or false) ~= low then
-        b._adLowStack = low
+    cntTexts = cntTexts and opts.erase == true
+    if (b._adLowStack or false) ~= low or (b._adKeepTexts or false) ~= cntTexts
+        or (b._adSwipeRoom or false) ~= cntSwipe then
+        b._adLowStack, b._adKeepTexts, b._adSwipeRoom = low, cntTexts, cntSwipe or nil
         LayStack(b)
     end
     StackOwnLevel(b)
@@ -4477,10 +4813,11 @@ function Factory.StyleAuraButton(b, rec, px, opts)
                 fs:SetDrawLayer("OVERLAY", 7)
                 b._adLabelFS[i] = fs
             end
-            fs:SetFont(IconFont(R("label", "labelFont")),
+            fs:SetFont(IconFont(Factory.LabelFont(rec, suf)),
                 math.max(6, math.floor((R("label", "labelSize" .. suf) or 12) * Factory.TextK(rec, kS) + 0.5)), Factory.LabelOutline(rec))
             local lc = R("label", "labelColor" .. suf) or { 1, 1, 1, 1 }
             fs:SetTextColor(lc[1], lc[2], lc[3], (lc[4] or 1) * labelA)
+            Factory.LabelShadow(fs, rec, suf, labelA)
             local an = R("label", "labelAnchor" .. suf) or "CENTER"
             fs:ClearAllPoints()
             fs:SetPoint(an, b, an, (R("label", "labelX" .. suf) or 0) * kS,
@@ -5990,6 +6327,7 @@ function Factory.SetAuraButtonGlow(b, rec, on, w, h, alphaMul, slot, levelTo, ca
     local parts = math.max(1, math.floor(R(sec, pre .. "GlowParticles") or 4))
     local scale = R(sec, pre .. "GlowScale") or 1
     local lvl = R(sec, pre .. "GlowLevel") or GLOW_LEVEL
+    if b._adSwipeRoom then lvl = lvl + Factory.SWIPE_ROOM end
     local strata = Store.GlowStrata(rec, sec, pre .. "GlowStrata")
     -- a Missing glow keeps the missing look's strata, under the button
     if levelTo then strata = "inherit" end
@@ -6414,14 +6752,15 @@ end
 -- state's glows, the border's grey.
 -- A cooldown icon's state now, as its Effects tab names them: its bucket
 -- (ready, recharge, cooldown) and its usability while it can be cast
--- (unusable, nomana, range) or nil; nothing before the driver fed it.
+-- (unusable, nomana, range) or nil, and the one that holds besides range;
+-- nothing before the driver fed it.
 function Factory.StateNow(f)
     if not f or f._adOnCooldown == nil then return nil, nil end
     local recharging = f._adRecharging == true
     local onCooldown = f._adOnCooldown == true
     local bucket = (recharging and "recharge") or (onCooldown and "cooldown") or "ready"
     local castable = not onCooldown or recharging
-    return bucket, castable and f._adUsability or nil
+    return bucket, castable and f._adUsability or nil, castable and f._adUsabAlso or nil
 end
 
 local function StateTail(f, rec, onCooldown)
@@ -6508,12 +6847,13 @@ local function PaintPhase(f, rec)
     -- an aura icon's missing texts and glows stand down while its totem shows
     if f._adMissClip then f._adMissClip:SetAlpha(0) end
     if f._adMissGlow then f._adMissGlow:SetAlpha(0) end
-    -- the Active icon, else an aura icon's live art, else the spell it follows
-    -- when set to the aura's icon (the driver's pick), else its own
+    -- the Active icon, else an aura icon's live art (the driver's pick of its
+    -- several spells), else the spell it follows when set to the aura's icon
+    -- (the driver's pick too), else its own
     local tex = OverrideFor(rec, "auraActive", "activeIcon")
     if not tex then
         if aura then
-            tex = Factory.AuraLiveTexture(rec)
+            tex = Factory.AuraActiveTexture(rec) or f._adPhaseArt or Factory.AuraLiveTexture(rec)
         elseif R("auraActive", "overlayArt") ~= "spell" then
             tex = f._adPhaseArt
         end
@@ -6751,7 +7091,7 @@ function Factory.AuraAsideFor(f, rec, onCooldown)
     local above = DA and DA.OrderMarks and DA.OrderMarks(rec)
     local aside = false
     if above and next(above) then
-        local u = f._adUsability
+        local u, also = f._adUsability, f._adUsabAlso
         local rech = f._adRecharging == true
         local castable = not onCooldown or rech
         if rech and Store.Resolve(rec, "states", "usabilityReadyOnly") == true then castable = false end
@@ -6759,7 +7099,8 @@ function Factory.AuraAsideFor(f, rec, onCooldown)
         local holds = {
             ready = not onCooldown and not rech, recharge = rech, idle = idle,
             cooldown = onCooldown and not rech and not idle,
-            unusable = castable and u == "unusable", nomana = castable and u == "nomana", range = u == "range",
+            unusable = castable and (u == "unusable" or also == "unusable"),
+            nomana = castable and (u == "nomana" or also == "nomana"), range = u == "range",
             toggle = f._adToggled == true, proc = f._adProcLit == true, usable = not onCooldown and u == nil,
         }
         for k in pairs(above) do
@@ -6774,6 +7115,14 @@ function Factory.AuraAsideFor(f, rec, onCooldown)
         if DA and DA.SyncHolder then DA.SyncHolder(f) end
     end
     return aside
+end
+
+-- a usability state's grey: an own look's answer, else the state's switch
+Factory.USAB_GREY = { nomana = "resourceDesaturate", unusable = "unusableDesaturate", range = "rangeDesaturate" }
+function Factory.UsabGrey(rec, code, look)
+    local field = code and Factory.USAB_GREY[code]
+    if look and look.grey ~= nil then return look.grey == true end
+    return field ~= nil and Store.Resolve(rec, "states", field) == true
 end
 
 function Factory.SetState(f, rec, onCooldown, desatState)
@@ -6799,8 +7148,11 @@ function Factory.SetState(f, rec, onCooldown, desatState)
                     -- preview's active phase; live, its copy rides the button.
                     -- A label kept to its absence has its copy under the button.
                     -- Under the time gate both copies carry every label.
+                    -- So does an Always one when the missing look hides, but the
+                    -- options window keeps it in sight.
+                    local E = st.live and NS.LayoutEngine
                     st.fs:SetShown(not st.missingOnly and not (st.activeOnly and onCooldown)
-                        and not st.split)
+                        and not st.split and not (st.live and not (E and E.IsEditMode and E.IsEditMode())))
                 else
                     -- the kind's second state: on cooldown, or ammo's none left
                     local second = onCooldown
@@ -6873,12 +7225,15 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     -- the own looks in play: the state's bucket, its usability, toggled on,
     -- out of stock and no weapon (nil: the state's own look)
     local bucket, LB, LU, LT, LO, LN
+    -- Can't use it or Not enough resource while out of range too, and its own look
+    local also, LA = f._adUsabAlso, nil
     if OL then
         bucket = (recharging and "recharge") or (idle and "idle") or (onCooldown and "cooldown") or "ready"
         local bkey = OL.StateKey(rec.kind, bucket)
         LB = OL.Active(rec, bkey, f)
         local u = f._adUsability
         if u == "unusable" or u == "nomana" or u == "range" then LU = OL.Active(rec, u, f) end
+        if also then LA = OL.Active(rec, also, f) end
         if f._adToggled then LT = OL.Active(rec, "toggle", f) end
         if f._adItemEmpty and (rec.kind == "item" or rec.kind == "ammo" or rec.kind == "trinket") then
             LO = OL.Active(rec, "out")
@@ -6886,6 +7241,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         if f._adNoWeapon and rec.kind == "enchant" then LN = OL.Active(rec, "noweapon") end
         OL.PutGlows(f, rec, bkey, LB)
         if u == "range" or u == "unusable" or u == "nomana" then OL.PutGlows(f, rec, u, LU) end
+        if also then OL.PutGlows(f, rec, also, LA) end
         OL.PutGlows(f, rec, "toggle", LT)
         if LO then OL.PutGlows(f, rec, "out", LO) end
         if LN then OL.PutGlows(f, rec, "noweapon", LN) end
@@ -6918,18 +7274,22 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         end
         -- Usability dim: an unusable, no-resource or out-of-range castable
         -- spell takes the lower of the two alphas (out of range at full by
-        -- default), or can't use and no resource set it outright.
+        -- default), or can't use and no resource set it outright. Out of
+        -- range as well, its own dim comes on top.
         local ucode = usabOK and f._adUsability or nil
         local replace = R("states", "usabilityAlphaReplaces") == true
-        if ucode == "unusable" then
-            local ua = (LU and LU.alpha) or R("states", "unusableAlpha") or 1
+        local use, LC = ucode, LU
+        if ucode and also then use, LC = also, LA end
+        if use == "unusable" then
+            local ua = (LC and LC.alpha) or R("states", "unusableAlpha") or 1
             if replace or ua < f._adStateAlpha then look = "unusable" end
             f._adStateAlpha = replace and ua or math.min(f._adStateAlpha, ua)
-        elseif ucode == "nomana" then
-            local ra = (LU and LU.alpha) or R("states", "resourceAlpha") or 1
+        elseif use == "nomana" then
+            local ra = (LC and LC.alpha) or R("states", "resourceAlpha") or 1
             if replace or ra < f._adStateAlpha then look = "resource" end
             f._adStateAlpha = replace and ra or math.min(f._adStateAlpha, ra)
-        elseif ucode == "range" then
+        end
+        if ucode == "range" then
             local oa = (LU and LU.alpha) or R("states", "rangeAlpha") or 1
             if oa < f._adStateAlpha then look = "range" end
             f._adStateAlpha = math.min(f._adStateAlpha, oa)
@@ -6956,7 +7316,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     end
     -- usableOverride: full opacity while ready and usable (range is usable,
     -- unless out of range has a dim of its own).
-    if not onCooldown and R("states", "usableOverride") == true
+    if not onCooldown and not also and R("states", "usableOverride") == true
         and (f._adUsability == nil or (f._adUsability == "range"
             and ((LU and LU.alpha) or R("states", "rangeAlpha") or 1) >= 1)) then
         f._adStateAlpha = 1
@@ -6969,6 +7329,7 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     if order then
         local u = f._adUsability
         local ucode = usabOK and u or nil
+        local ualso = usabOK and also or nil
         local lookG = LB and LB.grey
         local function BaseGrey()
             local gr = f._adDesatState and (lookG == nil or bucket ~= "cooldown")
@@ -6989,26 +7350,26 @@ function Factory.SetState(f, rec, onCooldown, desatState)
         elseif idle then baseA = R("states", "idleAlpha") or 1
         elseif onCooldown then baseA = R("states", "cooldownAlpha") or 1
         else baseA = R("states", "readyAlpha") or 1 end
-        local lookU = LU and LU.grey
-        local function UGrey(field)
-            if lookU ~= nil then return lookU end
-            return R("states", field) == true
+        -- one usability state's entry: it holds, its opacity, its grey
+        local function Use(k, alphaK, greyK)
+            local own = LU
+            if ualso == k then own = LA end
+            local g = own and own.grey
+            if g == nil then g = R("states", greyK) == true end
+            return { holds = ucode == k or ualso == k, alpha = (own and own.alpha) or R("states", alphaK) or 1, grey = g }
         end
         local lookT = LT and LT.grey
         -- the state the icon is in (bucket is set only with own looks)
         local bkey = (recharging and "recharge") or (idle and "idle") or (onCooldown and "cooldown") or "ready"
         ord = {
             [bkey] = { holds = true, alpha = baseA, grey = BaseGrey() },
-            unusable = { holds = ucode == "unusable", alpha = (LU and LU.alpha) or R("states", "unusableAlpha") or 1,
-                grey = UGrey("unusableDesaturate") },
-            nomana = { holds = ucode == "nomana", alpha = (LU and LU.alpha) or R("states", "resourceAlpha") or 1,
-                grey = UGrey("resourceDesaturate") },
-            range = { holds = ucode == "range", alpha = (LU and LU.alpha) or R("states", "rangeAlpha") or 1,
-                grey = UGrey("rangeDesaturate") },
+            unusable = Use("unusable", "unusableAlpha", "unusableDesaturate"),
+            nomana = Use("nomana", "resourceAlpha", "resourceDesaturate"),
+            range = Use("range", "rangeAlpha", "rangeDesaturate"),
             toggle = { holds = f._adToggled == true, alpha = toggleA or nil,
                 grey = (lookT ~= nil and lookT) or (lookT == nil and R("states", "toggleDesaturate") == true) },
             proc = { holds = procLift or procColor, alpha = procLift and 1 or nil },
-            usable = { holds = not onCooldown and R("states", "usableOverride") == true
+            usable = { holds = not onCooldown and not also and R("states", "usableOverride") == true
                 and (u == nil or (u == "range" and ((LU and LU.alpha) or R("states", "rangeAlpha") or 1) >= 1)), alpha = 1 },
         }
         if procColor then
@@ -7088,16 +7449,8 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     -- a proc in full color takes the state's grey off, never the ones below
     if procColor then f.icon:SetDesaturated(false) end
     -- No-resource, unusable or out of range can grey a castable icon apart from the cooldown desat.
-    if usabOK and desatOK then
-        local ucode = f._adUsability
-        local lookU = LU and LU.grey
-        if lookU ~= nil then
-            if lookU then f.icon:SetDesaturated(true) end
-        elseif (ucode == "nomana" and R("states", "resourceDesaturate") == true)
-            or (ucode == "unusable" and R("states", "unusableDesaturate") == true)
-            or (ucode == "range" and R("states", "rangeDesaturate") == true) then
-            f.icon:SetDesaturated(true)
-        end
+    if usabOK and desatOK and (Factory.UsabGrey(rec, f._adUsability, LU) or Factory.UsabGrey(rec, also, LA)) then
+        f.icon:SetDesaturated(true)
     end
     local lookT = LT and LT.grey
     if desatOK and f._adToggled and (lookT == true or (lookT == nil and R("states", "toggleDesaturate") == true)) then
@@ -7123,17 +7476,23 @@ function Factory.SetState(f, rec, onCooldown, desatState)
     local code = usabOK and f._adUsability or nil
     if code == nil and onCooldown and R("states", "usabilityOnCooldown") == true then code = f._adUsability end
     -- an own look's tint switch and colour stand in for its state's (nil: the state's own)
-    local tintU, tintT = LU and LU.tint, LT and LT.tint
+    local LC, tintT = LU, LT and LT.tint
+    local tintU = LC and LC.tint
+    -- out of range with no color: the other state's shows
+    if code == "range" and also and not (tintU == true or (tintU == nil and R("states", "rangeTint") ~= false)) then
+        code, LC = also, LA
+        tintU = LC and LC.tint
+    end
     if code == "range" and (tintU == true or (tintU == nil and R("states", "rangeTint") ~= false)) then
-        tc = (tintU and LU.tintColor) or R("states", "rangeTintColor") or { 0.85, 0.2, 0.2, 1 }
+        tc = (tintU and LC.tintColor) or R("states", "rangeTintColor") or { 0.85, 0.2, 0.2, 1 }
     elseif code == "nomana" and f._adToggled and R("states", "queueShort") == true
         and NS.DriverToggle ~= nil and NS.DriverToggle.Kind(rec) == "queue" then
         -- queued without the cost: this swing lands plain
         tc = R("states", "queueShortColor") or { 1, 0.1, 0.1, 1 }
     elseif code == "nomana" and (tintU == true or (tintU == nil and R("states", "resourceTintEnabled") ~= false)) then
-        tc = (tintU and LU.tintColor) or R("states", "resourceTintColor") or { 0.35, 0.45, 1, 1 }
+        tc = (tintU and LC.tintColor) or R("states", "resourceTintColor") or { 0.35, 0.45, 1, 1 }
     elseif code == "unusable" and (tintU == true or (tintU == nil and R("states", "unusableTintEnabled") ~= false)) then
-        tc = (tintU and LU.tintColor) or R("states", "unusableTintColor") or { 0.45, 0.45, 0.45, 1 }
+        tc = (tintU and LC.tintColor) or R("states", "unusableTintColor") or { 0.45, 0.45, 0.45, 1 }
     elseif castable and f._adToggled
         and (tintT == true or (tintT == nil and R("states", "toggleTintEnabled") == true)) then
         tc = (tintT and LT.tintColor) or R("states", "toggleTintColor") or { 1, 0.35, 0.35, 1 }
@@ -7232,10 +7591,11 @@ function Factory.SetState(f, rec, onCooldown, desatState)
 end
 
 -- usability code from the driver: "range" | "nomana" | "unusable" | nil
--- (usable), or "nouse": an item with nothing to use, no look of its own
-function Factory.SetUsability(f, rec, code)
-    if f._adUsability == code then return end
-    f._adUsability = code
+-- (usable), or "nouse": an item with nothing to use, no look of its own.
+-- also: "nomana" or "unusable" holding while the code is "range"
+function Factory.SetUsability(f, rec, code, also)
+    if f._adUsability == code and f._adUsabAlso == also then return end
+    f._adUsability, f._adUsabAlso = code, also
     Factory.SetState(f, rec, f._adOnCooldown, f._adDesatState)
 end
 
@@ -7852,7 +8212,7 @@ function Factory.SetChargeText(f, rec, sid, isCharge)
             end
             BandsShow(f, count, ch.currentCharges)
             -- the charges state's bar, every charge update
-            if f._adChargeBar then Factory.FeedChargeGate(f, ch) end
+            if f._adChargeBar or f._adSwipeBars then Factory.FeedChargeGate(f, ch) end
         end
         -- nil charge info is transient (mid-GCD): keep the last text.
     end
@@ -8505,7 +8865,10 @@ function Factory.ShowTooltip(f, rec)
         -- typed spell, whose art it wears.
         local sid
         if kind == "spell" then sid = f._adEffSid or Store.RecordSpellID(d)
-        elseif kind == "aura" then sid = Store.TrackedAuraIDs(d)[1]
+        elseif kind == "aura" then
+            local PH = f._adPhaseUp and NS.DriverPhase
+            local e = PH and PH.entries[rec.id]
+            sid = (e and e.listed) or Store.TrackedAuraIDs(d)[1]
         else sid = d.spellID end -- raw-id: a custom icon's art pick
         if sid and C_Spell.DoesSpellExist and C_Spell.DoesSpellExist(sid) then
             GameTooltip:SetSpellByID(sid)
@@ -8691,7 +9054,7 @@ SlashCmdList.ADSTATE = function(msg)
                 plain(f.textHost:GetAlpha()), plain(f.textHost:GetFrameLevel())))
             print(("  state a=%s onCd=%s desat=%s usability=%s proc=%s | ready=%s cd=%s unusable=%s res=%s keepBright=%s procOverride=%s usableOverride=%s"):format(
                 plain(f._adStateAlpha), plain(f._adOnCooldown), plain(f._adDesatState),
-                plain(f._adUsability), plain(f._adProcOn),
+                plain(f._adUsability) .. (f._adUsabAlso and ("+" .. f._adUsabAlso) or ""), plain(f._adProcOn),
                 R("states", "readyAlpha"), R("states", "cooldownAlpha"), R("states", "unusableAlpha"), R("states", "resourceAlpha"),
                 R("appearance", "keepBright"), R("states", "procOverride"), R("states", "usableOverride")))
             local DC = NS.DriverCooldown

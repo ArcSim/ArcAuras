@@ -55,8 +55,17 @@ CB.SENT_SETTLE_MAX = 0.25
 CB.SENT_QUEUED = 1
 -- a cast drawn from its press ends this long past its time if nothing ends it
 CB.SENT_GRACE = 1
--- the edit-mode sample's cast length: 1.2 s left at 60%
+-- the edit-mode sample's cast: 3 s long, 1.2 s left, read the way a cast's
+-- duration object is
 CB.SAMPLE_LEN = 3
+CB.STILL = {
+    GetRemainingDuration = function() return 1.2 end,
+    GetRemainingPercent = function() return 0.4 end,
+    GetElapsedDuration = function() return 1.8 end,
+    GetTotalDuration = function() return 3 end,
+    EvaluateRemainingDuration = function(_, curve) return curve:Evaluate(1.2) end,
+    EvaluateRemainingPercent = function(_, curve) return curve:Evaluate(0.4) end,
+}
 CB.QUEUE_COLOR = { 0.35, 0.85, 1, 1 }
 -- An empowered cast's stage colors in stage order; a stage past the last
 -- wears the last.
@@ -92,6 +101,12 @@ end
 
 function CB.Vertical(rec)
     return (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
+end
+
+-- Whether what shows now empties the fill: channels do and casts fill it, or
+-- the other way round (Fill direction). An empowered cast runs like a cast.
+function CB.Drains(e)
+    return (e.castChannel == true) ~= (R(e.rec, "fill", "castFill") == "drain")
 end
 
 -- Whether the unit casts, channels or empowers now: a duration object or a
@@ -312,22 +327,28 @@ function CB.FxRanks(rec)
     if XT and XT.Takes(rec) then
         for _, k in ipairs(XT.Order(rec)) do names[#names + 1] = XT.Key(k) end
     end
+    if R(rec, "fill", "castKickOn") == true then names[#names + 1] = F.kick end
+    if R(rec, "fill", "castImpOn") == true then names[#names + 1] = F.important end
     if R(rec, "fill", "castStageColors") == true then names[#names + 1] = F.stages end
+    if CB.TimeFill(rec) then names[#names + 1] = F.time end
     if R(rec, "fill", "castChannelOn") == true then names[#names + 1] = F.channel end
     local out = {}
     for i, n in ipairs(NS.Store.CastFxSeq(rec, names)) do out[n] = i end
     return out
 end
 
--- Is this color under another that holds on this cast: true when it is, and
--- the can't-interrupt flag, maybe secret, when that color sits over it.
+-- Is this color under another that holds on this cast: true when it is, then
+-- the can't-interrupt and the important flag, maybe secret, each when its
+-- color sits over this one.
 function CB.Under(e, name)
     local o = e.castOver
     local at = o and o.rank[name]
     if not at then return false end
-    if (o.channel and o.channel < at) or (o.stages and o.stages < at) then return true end
-    if o.lock and o.lock < at then return false, e.castNotInt end
-    return false
+    if (o.channel and o.channel < at) or (o.kick and o.kick < at) or (o.stages and o.stages < at) then return true end
+    local lock, imp
+    if o.lock and o.lock < at then lock = e.castNotInt end
+    if o.important and o.important < at then imp = e.castImp end
+    return false, lock, imp
 end
 
 -- What the fill itself wears on this cast, for the looks drawn over it; the
@@ -338,8 +359,9 @@ function CB.SetOver(e, o, now)
     if now and had and Bars.Triggers then Bars.Triggers.Visible(e) end
 end
 
--- The not-interruptible flag can be secret, so its colour is picked C-side
--- by SetVertexColorFromBoolean.
+-- The not-interruptible and important flags can be secret, so their colours
+-- are picked C-side: the upper one by SetVertexColorFromBoolean, one under it
+-- by the color it hands over when the upper does not hold.
 function CB.Paint(e)
     local rec, shell = e.rec, e.shell
     local stages = R(rec, "fill", "castStageColors") == true
@@ -351,35 +373,69 @@ function CB.Paint(e)
         CB.SetOver(e, stages and { rank = CB.FxRanks(rec) } or nil)
         return
     end
-    local ni, tex, F = e.castNotInt, shell.fillTex, NS.Store.CAST_FX
+    local tex, F = shell.fillTex, NS.Store.CAST_FX
+    local flags = tex and tex.SetVertexColorFromBoolean and CreateColor
     local channel = e.castChannel and R(rec, "fill", "castChannelOn") == true
-    local lock = ni ~= nil and R(rec, "fill", "castLockOn") == true
-        and tex and tex.SetVertexColorFromBoolean and CreateColor
-    local over
-    if channel or lock or stages then
-        over = { rank = CB.FxRanks(rec) }
-        if channel and lock and over.rank[F.channel] < over.rank[F.lock] then lock = nil end
-        over.channel = channel and over.rank[F.channel] or nil
-        over.lock = lock and over.rank[F.lock] or nil
+    local kick = e.castKick == true and R(rec, "fill", "castKickOn") == true
+    local lock = flags and e.castNotInt ~= nil and R(rec, "fill", "castLockOn") == true
+        and R(rec, "fill", "castLockFill") ~= false
+    local imp = flags and e.castImp ~= nil and R(rec, "fill", "castImpOn") == true
+        and R(rec, "fill", "castImpFill") ~= false
+    local over, plain
+    if channel or kick or lock or imp or stages then
+        local rank = CB.FxRanks(rec)
+        over = { rank = rank }
+        -- the upper plain color hides whatever is under it
+        plain = (channel and kick and (rank[F.kick] < rank[F.channel] and F.kick or F.channel))
+            or (kick and F.kick) or (channel and F.channel) or nil
+        if plain and lock and rank[plain] < rank[F.lock] then lock = nil end
+        if plain and imp and rank[plain] < rank[F.important] then imp = nil end
+        over.channel = channel and rank[F.channel] or nil
+        over.kick = kick and rank[F.kick] or nil
+        over.lock = lock and rank[F.lock] or nil
+        over.important = imp and rank[F.important] or nil
     end
     CB.SetOver(e, over)
     local r, g, b, a = K.BarColorOf(rec)
-    if channel then
-        local c = R(rec, "fill", "castChannelColor") or { 0.36, 0.85, 0.46, 1 }
+    if plain then
+        local c = plain == F.kick and (R(rec, "fill", "castKickColor") or { 0.55, 0.55, 0.55, 1 })
+            or R(rec, "fill", "castChannelColor") or { 0.36, 0.85, 0.46, 1 }
         r, g, b, a = c[1], c[2], c[3], c[4] or 1
     end
-    if lock then
-        local lc = R(rec, "fill", "castLockColor") or { 0.62, 0.64, 0.68, 1 }
-        tex:SetVertexColorFromBoolean(ni, CreateColor(lc[1], lc[2], lc[3], lc[4] or 1),
-            CreateColor(r, g, b, a))
-    else
+    if not (lock or imp) then
         shell.fill:SetStatusBarColor(r, g, b, a)
+        return
     end
+    local lc = lock and (R(rec, "fill", "castLockColor") or { 0.62, 0.64, 0.68, 1 })
+    local ic = imp and (R(rec, "fill", "castImpColor") or { 1, 0.3, 0.3, 1 })
+    local c1 = lc and CreateColor(lc[1], lc[2], lc[3], lc[4] or 1)
+    local c2 = ic and CreateColor(ic[1], ic[2], ic[3], ic[4] or 1)
+    local rest = CreateColor(r, g, b, a)
+    local pick = C_CurveUtil and C_CurveUtil.EvaluateColorFromBoolean
+    if not c2 then
+        tex:SetVertexColorFromBoolean(e.castNotInt, c1, rest)
+    elseif not c1 then
+        tex:SetVertexColorFromBoolean(e.castImp, c2, rest)
+    elseif over.lock < over.important then
+        tex:SetVertexColorFromBoolean(e.castNotInt, c1, pick and pick(e.castImp, c2, rest) or rest)
+    else
+        tex:SetVertexColorFromBoolean(e.castImp, c2, pick and pick(e.castNotInt, c1, rest) or rest)
+    end
+end
+
+-- What a cast wears changed while it runs (your interrupt went on cooldown or
+-- came back): the fill, the stage colors and the bar's triggers follow.
+function CB.Repaint(e)
+    if not e.castOn then return end
+    CB.Paint(e)
+    CB.StageSegs(e, e.castStageFracs)
+    CB.TimeSync(e)
+    if Bars.Triggers then Bars.Triggers.Visible(e) end
 end
 
 -- The shield and lockHide read the same, possibly secret, flag.
 function CB.LockLook(e)
-    local rec, shell, ni, sh = e.rec, e.shell, e.castNotInt, e.castShield
+    local rec, ni, sh = e.rec, e.castNotInt, e.castShield
     if sh then
         if e.castOn and ni ~= nil and R(rec, "icon", "iconShield") == true then
             CB.PlaceShield(e)
@@ -389,14 +445,20 @@ function CB.LockLook(e)
             sh:Hide()
         end
     end
-    -- Skipped in edit mode so a bar being placed stays visible. Through the
-    -- kit, which keeps the flag for what hangs off UIParent for this bar.
-    local gate
-    if e.castOn and ni ~= nil and R(rec, "cast", "lockHide") == true
-        and not (K.IsEditMode() and not e.isPreview) and shell.SetAlphaFromBoolean then
-        gate = ni
+    CB.Unseen(e)
+end
+
+-- Hides a cast the player asked not to see, by flags that may be secret: from
+-- its start through its hold and fade. Skipped in edit mode so a bar being
+-- placed stays visible. Through the kit, which keeps the flags for what hangs
+-- off UIParent for this bar.
+function CB.Unseen(e)
+    local rec, gate, show = e.rec, nil, nil
+    if (e.castOn or e.castHold) and not (K.IsEditMode() and not e.isPreview) then
+        if e.castNotInt ~= nil and R(rec, "cast", "lockHide") == true then gate = e.castNotInt end
+        if e.castImp ~= nil and R(rec, "cast", "importantOnly") == true then show = e.castImp end
     end
-    K.ShellAlpha(e, gate)
+    K.ShellAlpha(e, gate, show)
 end
 
 -- LayoutTicks honours e.ticksOff when it lays the marks out again. An
@@ -435,14 +497,16 @@ function CB.TickEvery(spellID)
     return (name and byName[name]) or CB.TICK_SLOW[spellID] or 1
 end
 
--- Takes a plain spell ID and length in seconds. A channel's fill drains, so
--- tick k lands where the fill's edge is at 1 - k * every / len.
-function CB.ChannelTicks(spellID, len)
+-- Takes a plain spell ID and length in seconds. Tick k lands where the fill's
+-- edge is as it goes off: 1 - k * every / len, or that far in on a channel that
+-- fills.
+function CB.ChannelTicks(spellID, len, fills)
     if not (spellID and len and len > 0 and len <= CB.TICK_MAX_LEN) then return nil end
     local every = CB.TickEvery(spellID)
     local out, k = {}, 1
     while k * every < len - 0.05 and #out < 30 do
-        out[#out + 1] = 1 - k * every / len
+        local at = k * every / len
+        out[#out + 1] = fills and at or 1 - at
         k = k + 1
     end
     return #out > 0 and out or nil
@@ -459,6 +523,15 @@ function CB.StageMarksOn(e)
     return e.castStageFracs ~= nil and R(e.rec, "ticks", "castStageMarks") == true
 end
 
+-- The stage marks as places from the fill's start. A cast that drains meets its
+-- first stage at the far end: turned around, and then their count too.
+function CB.StagePlaces(e, fracs)
+    if not CB.Drains(e) then return fracs end
+    local out, n = {}, #fracs
+    for i = 1, n do out[i] = 1 - fracs[n + 1 - i] end
+    return out, n
+end
+
 -- The castbar's marks: an empowered cast's stage dividers whatever the Ticks
 -- block says, as Blizzard's bar always shows its pips, each in its stage's
 -- color if asked; else the block's own.
@@ -469,10 +542,10 @@ function CB.TickFractions(e)
         if own ~= nil then return own or nil end
         return Bars.TickFractions(e.rec, CB.TickUnit(e))
     end
-    local fr = e.castStageFracs
+    local fr, turned = CB.StagePlaces(e, e.castStageFracs)
     if R(e.rec, "ticks", "castStageMarkColors") ~= true then return fr end
     local cols = {}
-    for i = 1, #fr do cols[i] = CB.StageColor(e.rec, i) end
+    for i = 1, #fr do cols[i] = CB.StageColor(e.rec, turned and turned + 1 - i or i) end
     return fr, nil, cols
 end
 
@@ -581,37 +654,21 @@ function CB.PlaceSeg(t, fill, a, b, len, vertical, rev, rot)
     if rot then t:SetTexCoord(t0, 1, t1, 1, t0, 0, t1, 0) else t:SetTexCoord(0, 1, t0, t1) end
 end
 
--- Each stage of an empowered cast in its own color: the bar's texture over
--- the stage's stretch, cut to the fill's reach by a mask on the fill texture,
--- so the engine moves it with no Lua per frame, a target's secret timer too.
--- fracs = the stage marks (nil hides them); each edge on a whole pixel where
--- the dividers stand.
-function CB.StageSegs(e, fracs)
-    local rec, shell = e.rec, e.shell
-    e.castSegFracs = fracs
-    local host = e.castSegHost
+-- A frame over the fill for colors laid on it, kept as e[key], cut to the
+-- fill's reach by a mask on the fill texture, so the engine moves the cut with
+-- no Lua per frame, a target's secret timer too.
+function CB.FillHost(e, key, rung)
+    local host, shell = e[key], e.shell
     local fill = shell.fill
-    local len = 0
-    local o, stages = e.castOver, NS.Store.CAST_FX.stages
-    if o then o.stages = nil end
-    -- under the channel's color they stay away, under can't be interrupted they go by its flag
-    local under, gate = CB.Under(e, stages)
-    if fracs and not under and R(rec, "fill", "castStageColors") == true and not Bars.RectHidden(fill) then
-        len = (CB.Vertical(rec) and fill:GetHeight() or fill:GetWidth()) or 0
-    end
-    if len <= 1 then
-        if host then host:Hide() end
-        return
-    end
     if not host then
         host = CreateFrame("Frame", nil, shell)
         host:EnableMouse(false)
         host.mask = host:CreateMaskTexture()
         host.mask:SetTexture(CB.STAGE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
         host.tex = {}
-        e.castSegHost = host
+        e[key] = host
     end
-    host:SetFrameLevel(fill:GetFrameLevel() + Bars.LADDER.stages)
+    host:SetFrameLevel(fill:GetFrameLevel() + rung)
     host:ClearAllPoints()
     host:SetAllPoints(fill)
     -- a texture swap hands the fill a new texture object
@@ -622,24 +679,55 @@ function CB.StageSegs(e, fracs)
         host.mask:SetPoint("TOPLEFT", ft, "TOPLEFT", 0, 0)
         host.mask:SetPoint("BOTTOMRIGHT", ft, "BOTTOMRIGHT", 0, 0)
     end
+    return host
+end
+
+-- the i'th texture of such a frame
+function CB.HostTex(host, i)
+    local t = host.tex[i]
+    if not t then
+        t = host:CreateTexture(nil, "ARTWORK")
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+        t:AddMaskTexture(host.mask)
+        host.tex[i] = t
+    end
+    return t
+end
+
+-- Each stage of an empowered cast in its own color: the bar's texture over
+-- the stage's stretch. fracs = the stage marks (nil hides them); each edge on a
+-- whole pixel where the dividers stand.
+function CB.StageSegs(e, fracs)
+    local rec, shell = e.rec, e.shell
+    e.castSegFracs = fracs
+    local host = e.castSegHost
+    local fill = shell.fill
+    local len = 0
+    local o, stages = e.castOver, NS.Store.CAST_FX.stages
+    if o then o.stages = nil end
+    -- under a plain color they stay away, under can't be interrupted or important they go by its flag
+    local under, gate, imp = CB.Under(e, stages)
+    if fracs and not under and R(rec, "fill", "castStageColors") == true and not Bars.RectHidden(fill) then
+        len = (CB.Vertical(rec) and fill:GetHeight() or fill:GetWidth()) or 0
+    end
+    if len <= 1 then
+        if host then host:Hide() end
+        return
+    end
+    host = CB.FillHost(e, "castSegHost", Bars.LADDER.stages)
     local vertical = CB.Vertical(rec)
     local rev = R(rec, "fill", "reverseFill") == true
     local rot = vertical and R(rec, "fill", "rotateTexture") == true
     local path = K.ResolveBarTexture(R(rec, "fill", "texture"))
     local px = K.Px(shell)
-    local n, a = #fracs + 1, 0
+    local at, turned = CB.StagePlaces(e, fracs)
+    local n, a = #at + 1, 0
     for i = 1, n do
-        local t = host.tex[i]
-        if not t then
-            t = host:CreateTexture(nil, "ARTWORK")
-            if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
-            if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
-            t:AddMaskTexture(host.mask)
-            host.tex[i] = t
-        end
-        local b = (i < n) and math.floor(len * fracs[i] / px + 0.5) * px or nil
+        local t = CB.HostTex(host, i)
+        local b = (i < n) and math.floor(len * at[i] / px + 0.5) * px or nil
         t:SetTexture(path)
-        local c = CB.StageColor(rec, i)
+        local c = CB.StageColor(rec, turned and n + 1 - i or i)
         t:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
         CB.PlaceSeg(t, fill, a, b, len, vertical, rev, rot)
         t:Show()
@@ -647,16 +735,121 @@ function CB.StageSegs(e, fracs)
     end
     for i = n + 1, #host.tex do host.tex[i]:Hide() end
     if o then o.stages = o.rank[stages] end
-    if gate ~= nil and host.SetAlphaFromBoolean then
-        host:SetAlphaFromBoolean(gate, 0, 1)
-    else
-        host:SetAlpha(1)
-    end
+    Bars.FadeBy(host, 1, gate, imp)
     host:Show()
 end
 
+-- Time left: the bar's steps under so many seconds, or so much of the cast,
+-- left. That time may be secret, so each color is the game's own answer from a
+-- curve (NS.Caps): a layer over the fill, see-through past the steps, and the
+-- time text, in its own color there.
+
+function CB.TimeFill(rec)
+    return R(rec, "thresholds", "threshEnabled") == true and Bars.TimeFillOn(rec)
+end
+
+-- Each step's color up to its value, then the next one's, past the last `rest`.
+-- bands = lowest first; the smallest step the time fits wins. key: "color", or
+-- the time text's "text"; blend: one fades into the next (Bars.BlendPoints).
+function CB.StepCurve(bands, sec, rest, key, blend)
+    local curve, was = C_CurveUtil.CreateColorCurve(), nil
+    if blend then
+        local at = {}
+        for i, b in ipairs(bands) do at[i] = { value = sec and b.value or b.value / 100, [key] = b[key] } end
+        Bars.BlendPoints(curve, at, key, rest, not sec and 1 or nil)
+        return curve
+    end
+    local function Put(x, c) curve:AddPoint(x, CreateColor(c[1], c[2], c[3], c[4] or 1)) end
+    Put(0, bands[1][key])
+    for i, b in ipairs(bands) do
+        local x = sec and b.value or b.value / 100
+        if x ~= was then
+            if was then Put(was + CB.STEP_EPS, b[key]) end
+            Put(x, b[key])
+            was = x
+        end
+    end
+    Put(was + CB.STEP_EPS, rest)
+    Put(was + 1e6, rest)
+    return curve
+end
+CB.STEP_EPS = 0.0001
+
+-- Made by the style pass, so a cast only asks the curves.
+function CB.TimePlan(rec)
+    local b = K.BuildPlainBands(rec)
+    if not (b and C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
+    local top = b.bands[#b.bands].color
+    return { sec = b.asSeconds,
+        fill = b.fill and CB.StepCurve(b.bands, b.asSeconds, { top[1], top[2], top[3], 0 }, "color", b.blend) or nil,
+        text = b.text and CB.StepCurve(b.bands, b.asSeconds, b.textBase, "text", b.blend) or nil,
+        rung = b.fill and Bars.LADDER.rule + (NS.ExtTriggers and NS.ExtTriggers.SLOTS or 6) - CB.FillLift(rec) }
+end
+
+-- How many of the bar's spell and aura triggers sit over Time left: each draws
+-- a step higher, which leaves the layer its own place under them.
+function CB.FillLift(rec)
+    if not CB.TimeFill(rec) then return 0 end
+    local rank, n = CB.FxRanks(rec), 0
+    local time = rank[NS.Store.CAST_FX.time]
+    for name, at in pairs(rank) do
+        if at < time and name:find("^xt%d+$") then n = n + 1 end
+    end
+    return n
+end
+
+function CB.TimerOf(e)
+    local fill = e.shell.fill
+    return (fill.GetTimerDuration and fill:GetTimerDuration()) or e.castDur
+end
+
+local function StepColor(T, curve, d)
+    if T.sec then return NS.Caps.Left(d, curve) end
+    return NS.Caps.LeftShare(d, curve)
+end
+function CB.TimePaint(e, d)
+    local T, host = e.castSteps, e.castTimeF
+    if not (T and d) then return end
+    if T.fill and host and host:IsShown() then
+        local c = StepColor(T, T.fill, d)
+        if c then host.tex[1]:SetVertexColor(c:GetRGBA()) else host.tex[1]:SetVertexColor(0, 0, 0, 0) end
+    end
+    local fs = T.text and e.shell.texts.dur
+    if fs and fs:IsShown() then
+        local c = StepColor(T, T.text, d)
+        if c then fs:SetTextColor(c:GetRGBA()) end
+    end
+end
+
+-- Lays the layer out for what shows and paints it; the ticker repaints it while
+-- the cast runs. sample = the still bar's time (CB.STILL).
+function CB.TimeSync(e, sample)
+    local rec, T, host = e.rec, e.castSteps, e.castTimeF
+    if not T then
+        if host then host:Hide() end
+        return
+    end
+    local suf = e.castLook
+    local under, lock, imp = CB.Under(e, NS.Store.CAST_FX.time)
+    if T.fill and not under and (sample or e.castOn or CB.Fading(e))
+        -- a spell's own color stays
+        and not (suf and R(rec, "cast", "castSpellColorOn" .. suf) == true) then
+        host = CB.FillHost(e, "castTimeF", T.rung)
+        local t = CB.HostTex(host, 1)
+        t:SetAllPoints(host)
+        t:SetTexture(e.texApplied or K.ResolveBarTexture(R(rec, "fill", "texture")))
+        if CB.Vertical(rec) and R(rec, "fill", "rotateTexture") == true then t:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0)
+        else t:SetTexCoord(0, 1, 0, 1) end
+        Bars.FadeBy(host, 1, lock, imp)
+        host:Show()
+    elseif host then
+        host:Hide()
+    end
+    CB.TimePaint(e, sample or ((e.castOn or CB.Fading(e)) and CB.TimerOf(e)) or nil)
+end
+
 -- Player casts only, never channels. frac = the share of the cast the
--- connection delay covers.
+-- connection delay covers, at the edge the cast ends on.
 function CB.Latency(e, frac)
     local lt, rec, shell = e.castLat, e.rec, e.shell
     if not lt then return end
@@ -670,7 +863,7 @@ function CB.Latency(e, frac)
     if len <= 1 then lt:Hide() return end
     local px = K.Px(shell)
     local size = math.max(px, math.floor(len * math.min(1, frac) / px + 0.5) * px)
-    local rev = R(rec, "fill", "reverseFill") == true
+    local rev = (R(rec, "fill", "reverseFill") == true) ~= CB.Drains(e)
     lt:ClearAllPoints()
     if vertical then
         local edge = rev and "BOTTOM" or "TOP"
@@ -686,15 +879,16 @@ function CB.Latency(e, frac)
     lt:Show()
 end
 
--- The player's own cast times read plain; nil when they do not.
-function CB.LiveLatency()
+-- The player's own cast times read plain; nil when they do not. The delay is
+-- the one typed, else the connection's.
+function CB.LiveLatency(rec)
     if not (UnitCastingInfo and GetNetStats) then return nil end
     local _, _, _, sMs, eMs = UnitCastingInfo("player")
     sMs, eMs = CB.Plain(sMs), CB.Plain(eMs)
-    local _, _, _, world = GetNetStats()
-    world = CB.Plain(world)
-    if not (sMs and eMs and world) or eMs <= sMs then return nil end
-    return world / (eMs - sMs)
+    local ms = R(rec, "cast", "latencyMs") or 0
+    if ms <= 0 then ms = CB.Plain((select(4, GetNetStats()))) end
+    if not (sMs and eMs and ms) or eMs <= sMs then return nil end
+    return ms / (eMs - sMs)
 end
 
 -- The game's spell queue window in seconds (the SpellQueueWindow setting, a
@@ -729,7 +923,8 @@ function CB.QueueTick(e, len)
     -- pixel goes right of it (below on a standing bar), either direction
     local rev = R(rec, "fill", "reverseFill") == true
     local lead = (vertical == rev) and math.floor(n / 2) or (n - math.floor(n / 2))
-    local pos = (math.floor(size * (1 - win / len) / px + 0.5) - lead) * px
+    local at = CB.Drains(e) and win / len or 1 - win / len
+    local pos = (math.floor(size * at / px + 0.5) - lead) * px
     local c = R(rec, "cast", "queueTickColor") or CB.QUEUE_COLOR
     qt:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
     qt:ClearAllPoints()
@@ -756,9 +951,32 @@ end
 function CB.TimeFmt(rec)
     return (R(rec, "text", "durDecimalsEnabled") == true) and "%.1f" or "%.0f"
 end
+CB.OF_TOTAL = { ["%.1f"] = "%.1f / %.1f", ["%.0f"] = "%.0f / %.0f" }
 
--- Runs 20 times a second while a cast shows. The remaining time only reaches
--- SetFormattedText, since it may be secret. If the unit stops casting and no
+-- The time text, as Time shows asks. The times may be secret: they only reach
+-- SetFormattedText. A cast drawn from its press may outlast its time, so its
+-- own plain times are held to it.
+function CB.TimeText(e, d)
+    local fs = e.shell.texts.dur
+    if not (fs and fs:IsShown() and d) then return end
+    local how, fmt = R(e.rec, "text", "castTime") or "left", CB.TimeFmt(e.rec)
+    if how == "left" then
+        local rem = d.GetRemainingDuration and d:GetRemainingDuration()
+        if rem then fs:SetFormattedText(fmt, rem) end
+        return
+    end
+    local spent, total
+    if e.castSent then
+        total = e.castLen
+        spent = math.min(total, total - (e.castSentEnd - GetTime()))
+    else
+        spent, total = d:GetElapsedDuration(), d:GetTotalDuration()
+    end
+    if how == "spent" then fs:SetFormattedText(fmt, spent)
+    else fs:SetFormattedText(CB.OF_TOTAL[fmt], spent, total) end
+end
+
+-- Runs 20 times a second while a cast shows. If the unit stops casting and no
 -- ending event has matched within 0.15 s, the cast ends as finished. A cast
 -- drawn from its press is not one the game reports: it ends on its own
 -- events, else SENT_GRACE past its time.
@@ -794,12 +1012,9 @@ function CB.StartTicker(e)
                 end
             end
         end
-        local fs = e.shell.texts.dur
-        if not (fs and fs:IsShown()) then return end
-        local fill = e.shell.fill
-        local d = (fill.GetTimerDuration and fill:GetTimerDuration()) or e.castDur
-        local rem = d and d.GetRemainingDuration and d:GetRemainingDuration()
-        if rem then fs:SetFormattedText(CB.TimeFmt(e.rec), rem) end
+        local d = CB.TimerOf(e)
+        CB.TimePaint(e, d)
+        CB.TimeText(e, d)
     end)
 end
 
@@ -809,10 +1024,30 @@ end
 
 function CB.StopFade(e)
     if e.castFade and e.castFade:IsPlaying() then e.castFade:Stop() end
+    if e.castFadeLeft then
+        e.castFadeLeft = nil
+        CB.StopTicker(e)
+    end
+end
+
+function CB.Fading(e)
+    return e.castFadeLeft ~= nil or (e.castFade ~= nil and e.castFade:IsPlaying())
+end
+
+-- The game's fade sets the alpha whatever hides the bar, so a cast that may be
+-- hidden fades frame by frame, its flags in every step.
+function CB.FadeStep(tick, elapsed)
+    local e = tick.e
+    local left = (e.castFadeLeft or 0) - elapsed
+    if left <= 0 then return CB.Rest(e) end
+    e.castFadeLeft = left
+    Bars.FadeBy(e.shell, left / e.castFadeLen, e.shellGate, nil, e.shellShow)
 end
 
 -- info = { dur, channel, name, tex, notInt, barID, latency, spellID, len, sent,
--- empower, stages, built }, from CB.Begin, CB.FromSent or the editor preview.
+-- empower, stages, built, rawID, important, kick }, from CB.Begin, CB.FromSent
+-- or the editor preview (the last two). rawID = the cast's spell as the game
+-- hands it, secret for a target in combat (Bars\AD_CastUnit.lua).
 -- spellID and len are plain: spellID set for a player channel, len for any
 -- cast or channel of yours. sent = the press a cast was drawn from (CB.sent),
 -- copied. stages = an empowered cast's stage marks; built = the duration came
@@ -829,8 +1064,10 @@ function CB.Show(e, info)
     local s = info.sent
     e.castSent, e.castLen = s ~= nil, info.len
     if s then e.castSentGUID, e.castSentSpell, e.castSentEnd = s.guid, s.sid, s.start + s.len end
-    -- The fill runs from the cast's own timer; a channel drains.
-    K.FeedStatusBarTimer(shell.fill, info.dur, false, e.castChannel)
+    local CU = NS.CastUnit
+    if CU then CU.Read(e, info) end
+    -- The fill runs from the cast's own timer.
+    K.FeedStatusBarTimer(shell.fill, info.dur, false, CB.Drains(e))
     if not CB.CustomName(rec) then K.SetRunText(shell, "name", info.name) end
     -- castArt is what Styled puts back after a restyle; tex may be secret
     e.castArt = info.tex
@@ -843,14 +1080,16 @@ function CB.Show(e, info)
     CB.SpellTex(e)
     CB.Paint(e)
     CB.LockLook(e)
-    e.castTickFracs = e.castChannel and CB.ChannelTicks(info.spellID, info.len) or nil
+    e.castTickFracs = e.castChannel and CB.ChannelTicks(info.spellID, info.len, not CB.Drains(e)) or nil
     if CB.PerTick(e) or hadStages or e.castStageFracs or hadLook or e.castLook then K.LayoutTicks(e) end
     CB.TicksFor(e)
     CB.Latency(e, info.latency)
     CB.QueueTick(e, info.len)
     CB.StageSegs(e, e.castStageFracs)
+    CB.TimeSync(e)
     CB.SparkShown(e, true)
     CB.StartTicker(e)
+    if CU then CU.Show(e) end
     e.stateHidden = false
     K.ApplyVisibility(e)
 end
@@ -875,15 +1114,15 @@ function CB.Begin(e, kind, dur, built)
         e.castOn = false
         return CB.Rest(e)
     end
-    local name, tex, ni, bid, sid, len, stages
+    local name, tex, ni, bid, sid, len, stages, raw
     if kind == "empower" then
         local n, _, t, _, _, _, x, id, _, st, b = UnitChannelInfo(unit)
-        name, tex, ni, bid = n, t, x, b
+        name, tex, ni, bid, raw = n, t, x, b, id
         stages = CB.StageFracs(unit, CB.Plain(st))
         if unit == "player" then sid = CB.Plain(id) end
     elseif channel then
         local n, _, t, sMs, eMs, _, x, id, _, _, b = UnitChannelInfo(unit)
-        name, tex, ni, bid = n, t, x, b
+        name, tex, ni, bid, raw = n, t, x, b, id
         -- the player's own channel reads plain; any other unit's may be secret
         if unit == "player" then
             sid, sMs, eMs = CB.Plain(id), CB.Plain(sMs), CB.Plain(eMs)
@@ -891,7 +1130,7 @@ function CB.Begin(e, kind, dur, built)
         end
     else
         local n, _, t, sMs, eMs, _, _, x, id, b = UnitCastingInfo(unit)
-        name, tex, ni, bid = n, t, x, b
+        name, tex, ni, bid, raw = n, t, x, b, id
         if unit == "player" then
             sid = CB.Plain(id)
             sMs, eMs = CB.Plain(sMs), CB.Plain(eMs)
@@ -899,8 +1138,8 @@ function CB.Begin(e, kind, dur, built)
         end
     end
     CB.Show(e, { dur = dur, channel = channel, name = name, tex = tex, notInt = ni,
-        barID = CB.Plain(bid), spellID = sid, len = len, empower = kind == "empower", stages = stages,
-        built = built, latency = (kind == "cast" and unit == "player") and CB.LiveLatency() or nil })
+        barID = CB.Plain(bid), spellID = sid, len = len, empower = kind == "empower", stages = stages, rawID = raw,
+        built = built, latency = (kind == "cast" and unit == "player") and CB.LiveLatency(rec) or nil })
 end
 
 -- how = "done", "failed" or "interrupted". An end event whose cast bar id is
@@ -928,8 +1167,8 @@ function CB.Finish(e, how)
     if e.castLat then e.castLat:Hide() end
     if e.castQueue then e.castQueue:Hide() end
     if e.castShield then e.castShield:Hide() end
-    K.ShellAlpha(e, nil)
     K.SetRunText(e.shell, "dur", "")
+    if NS.CastUnit then NS.CastUnit.Ended(e) end
     -- a finished cast never holds: the hold is for casts cut short
     if how ~= "done" and R(e.rec, "cast", "holdOn") == true then
         CB.HoldLook(e, how)
@@ -967,17 +1206,23 @@ function CB.HoldColor(e)
         c = R(e.rec, "cast", "holdFailColor") or { 1, 0.55, 0.1, 1 }
     end
     e.shell.fill:SetStatusBarColor(c[1], c[2], c[3], c[4] or 1)
+    if NS.CastUnit then NS.CastUnit.Border(e) end
     CB.SetOver(e, nil, true)
+    CB.TimeSync(e)
 end
 
 function CB.FadeOrRest(e)
     local f = R(e.rec, "cast", "fadeOut") or 0
-    if f > 0 and e.castFade and not K.IsEditMode() then
+    if f <= 0 or not e.castFade or K.IsEditMode() then
+        CB.Rest(e)
+    elseif e.shellGate ~= nil or e.shellShow ~= nil then
+        e.castFadeLeft, e.castFadeLen = f, f
+        e.castTick.e = e
+        e.castTick:SetScript("OnUpdate", CB.FadeStep)
+    else
         e.castFade.alpha:SetDuration(f)
         e.castFade.gen = e.castGen
         e.castFade:Play()
-    else
-        CB.Rest(e)
     end
 end
 
@@ -992,6 +1237,7 @@ function CB.Rest(e)
     e.castChannel, e.castTex, e.castGoneAt, e.castHow = false, nil, nil, nil
     e.castTickFracs, e.castSent, e.castLen = nil, nil, nil
     e.castEmpower, e.castStageFracs, e.castBuilt = nil, nil, nil
+    if NS.CastUnit then NS.CastUnit.Rest(e) end
     CB.SetOver(e, nil)
     CB.StopFade(e)
     CB.StopTicker(e)
@@ -1002,6 +1248,7 @@ function CB.Rest(e)
     K.ShellAlpha(e, nil)
     K.SetRunText(shell, "dur", "")
     CB.StageSegs(e, nil)
+    CB.TimeSync(e)
     if K.IsEditMode() and not e.isPreview then
         CB.Sample(e)
         e.stateHidden = false
@@ -1056,9 +1303,9 @@ function CB.Sample(e)
     local rec, shell = e.rec, e.shell
     e.castIdle = nil
     CB.IdleIcon(e)
+    e.castChannel, e.castNotInt, e.castImp, e.castKick = false, nil, nil, nil
     shell.fill:SetMinMaxValues(0, 1)
-    shell.fill:SetValue(0.6)
-    e.castChannel, e.castNotInt = false, nil
+    shell.fill:SetValue(CB.Drains(e) and 0.4 or 0.6)
     CB.Paint(e)
     if not CB.CustomName(rec) then
         K.SetRunText(shell, "name", CB.SAMPLE_NAMES[e.castUnit or CB.Unit(e)] or "Casts")
@@ -1066,8 +1313,7 @@ function CB.Sample(e)
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(CB.SAMPLE_SPELL)
     e.castArt = tex
     if e.iconF and e.iconF.tex and tex then e.iconF.tex:SetTexture(tex) end
-    local fs = shell.texts.dur
-    if fs and fs:IsShown() then fs:SetFormattedText(CB.TimeFmt(rec), 1.2) end
+    CB.TimeText(e, CB.STILL)
     CB.SparkShown(e, true)
     -- so "One per tick" marks and the spell queue tick can be styled while editing
     e.castTickFracs = CB.SAMPLE_TICKS
@@ -1077,6 +1323,8 @@ function CB.Sample(e)
     -- colors and dividers can be styled
     e.castStageFracs = CB.SampleStages(rec)
     CB.StageSegs(e, e.castStageFracs)
+    CB.TimeSync(e, CB.STILL)
+    if NS.CastUnit then NS.CastUnit.Sample(e) end
 end
 
 function CB.SampleStages(rec)
@@ -1342,6 +1590,7 @@ function CB.Listen()
     else NS.Events.Off("PLAYER_TARGET_CHANGED", CB.KEY) end
     if want.focus then K.SafeOn("PLAYER_FOCUS_CHANGED", CB.KEY, CB.SwapFocus)
     else NS.Events.Off("PLAYER_FOCUS_CHANGED", CB.KEY) end
+    if NS.CastUnit then NS.CastUnit.Listen() end
 end
 
 -- Kind registry hooks
@@ -1350,11 +1599,11 @@ function CB.Ensure(e)
     CB.Style(e)
     CB.Listen()
     CB.SyncBlizzard()
-    if not e.castHold then CB.Sync(e) end
+    CB.Refresh(e)
 end
 
 function CB.Refresh(e)
-    if not e.castHold then CB.Sync(e) end
+    if e.castHold then CB.Unseen(e) else CB.Sync(e) end
 end
 
 -- A new size moves the queue tick of the cast or sample on show; a fresh bar
@@ -1364,14 +1613,18 @@ function CB.Relayout(e)
     if e.castOn then CB.LockLook(e) end
     if e.castLen then CB.QueueTick(e, e.castLen) end
     if e.castSegFracs then CB.StageSegs(e, e.castSegFracs) end
+    if NS.CastUnit then NS.CastUnit.Relayout(e) end
 end
 
 function CB.Release(e)
     e.castOn, e.castHold, e.castSent, e.castLen = false, nil, nil, nil
     e.castEmpower, e.castStageFracs, e.castBuilt = nil, nil, nil
     CB.StageSegs(e, nil)
+    if NS.CastUnit then NS.CastUnit.Rest(e) end
     CB.StopTicker(e)
     CB.StopFade(e)
+    CB.TimeSync(e)
+    K.ShellAlpha(e, nil)
     CB.Listen()
     CB.SyncBlizzard()
 end
@@ -1380,15 +1633,32 @@ end
 -- put back the art this castbar last showed and the colour of what is on screen,
 -- and the stage colours in the bar's new texture.
 function CB.Styled(e)
+    CB.NameWidth(e)
+    e.castSteps = CB.TimePlan(e.rec)
     if e.iconF and e.iconF.tex then e.iconF.tex:SetTexture(e.castArt) end
     if e.castLook then CB.SpellTex(e) end
     CB.IdleIcon(e)
     if e.castHold then
         CB.HoldColor(e)
-    elseif e.castOn or (e.castFade and e.castFade:IsPlaying()) then
+    elseif e.castOn or CB.Fading(e) then
         CB.Paint(e)
     end
     CB.StageSegs(e, (not e.castHold) and e.castStageFracs or nil)
+    CB.TimeSync(e)
+    if NS.CastUnit then NS.CastUnit.Styled(e) end
+end
+
+-- The name's own width: the game cuts a longer one, a secret one too, and a cut
+-- text lines up with the end it hangs by. 0 = no limit.
+function CB.NameWidth(e)
+    local fs, w = e.shell.texts.name, R(e.rec, "text", "nameWidth") or 0
+    if not fs or (w <= 0 and not fs.adCut) then return end
+    local an = R(e.rec, "text", "nameAnchor") or "CENTER"
+    an = Bars.OUTER_POINTS[an] and Bars.OUTER_POINTS[an][1] or an
+    fs.adCut = w > 0
+    local px = K.Px(e.shell)
+    fs:SetWidth(w > 0 and math.max(1, math.floor(w / px + 0.5)) * px or 0)
+    fs:SetJustifyH(w > 0 and (an:match("LEFT") or an:match("RIGHT")) or "CENTER")
 end
 
 -- One /adbars diag line; plain values only (casting now is a nil test). The
@@ -1437,11 +1707,12 @@ end
 
 -- The loop, 8.6 s: a 2.5 s cast that finishes and goes; a 2.6 s cast
 -- interrupted halfway, then its hold; a 3 s channel that can't be
--- interrupted; rest.
+-- interrupted; rest. kick = seconds left on your interrupt as it starts; the
+-- second cast is an important one.
 CB.PV_PHASES = {
-    { at = 0,   kind = "cast", len = 2.5, spell = 1 },
+    { at = 0,   kind = "cast", len = 2.5, spell = 1, kick = 1.5 },
     { at = 2.5, kind = "rest" },
-    { at = 3.1, kind = "cast", len = 2.6, spell = 2 },
+    { at = 3.1, kind = "cast", len = 2.6, spell = 2, important = true },
     { at = 4.4, kind = "hold", how = "interrupted" },
     { at = 5.0, kind = "chan", len = 3.0, spell = 3, lock = true },
     { at = 8.0, kind = "rest" },
@@ -1458,6 +1729,7 @@ function CB.PreviewApply(e, loop, t, fresh)
             K.ShellAlpha(e, nil)
             if e.castShield then e.castShield:Hide() end
             e.castOn = false
+            if NS.CastUnit then NS.CastUnit.Rest(e) end
             local had = e.castStageFracs ~= nil
             CB.Sample(e)
             if CB.PerTick(e) or had or e.castStageFracs then K.LayoutTicks(e) end
@@ -1470,26 +1742,33 @@ function CB.PreviewApply(e, loop, t, fresh)
     for i, p in ipairs(CB.PV_PHASES) do
         if x >= p.at then idx = i end
     end
-    if not fresh and e.pvCastPhase == idx then return end
-    e.pvCastPhase = idx
     local p = CB.PV_PHASES[idx]
-    local rec = e.rec
+    local rec, CU = e.rec, NS.CastUnit
+    if not fresh and e.pvCastPhase == idx then
+        if CU and e.castKick and p.kick and x - p.at >= p.kick then CU.PreviewReady(e) end
+        return
+    end
+    e.pvCastPhase = idx
     if p.kind == "cast" or p.kind == "chan" then
         local channel = p.kind == "chan"
         if channel and R(rec, "cast", "hideChannels") == true then
             e.castOn = false
+            if CU then CU.Rest(e) end
             e.shell.fill:SetMinMaxValues(0, 1)
             e.shell.fill:SetValue(0)
+            CB.TimeSync(e)
             return
         end
         local name, tex = CB.PreviewSpell(p.spell)
         local started = GetTime() - (x - p.at)
         local yours = e.castUnit == "player"
         local mine = channel and yours
+        local ms = R(rec, "cast", "latencyMs") or 0
         CB.Show(e, { dur = CB.FakeDuration(started, p.len), channel = channel, name = name, tex = tex,
-            notInt = p.lock and true or false,
+            notInt = p.lock and true or false, important = p.important == true,
+            kick = p.kick and { left = p.kick - (x - p.at), at = x - p.at, len = p.len } or nil,
             spellID = mine and CB.PV_SPELLS[p.spell] or nil, len = yours and p.len or nil,
-            latency = (not channel and yours) and CB.PV_LATENCY or nil })
+            latency = (not channel and yours) and (ms > 0 and ms / 1000 / p.len or CB.PV_LATENCY) or nil })
     elseif p.kind == "hold" then
         -- The previous cast ended: hold its colour, or rest.
         e.castOn, e.castBarID, e.castLen = false, nil, nil
@@ -1498,14 +1777,18 @@ function CB.PreviewApply(e, loop, t, fresh)
         if e.castLat then e.castLat:Hide() end
         if e.castQueue then e.castQueue:Hide() end
         if e.castShield then e.castShield:Hide() end
-        K.ShellAlpha(e, nil)
         K.SetRunText(e.shell, "dur", "")
+        -- the cast it ends, whatever phase was on screen last
+        local was = CB.PV_PHASES[idx - 1]
+        e.castNotInt = was.lock == true
+        if CU then CU.Read(e, { important = was.important }) CU.Ended(e) end
         if R(rec, "cast", "holdOn") == true then
             CB.HoldLook(e, p.how)
         else
             e.shell.fill:SetMinMaxValues(0, 1)
             e.shell.fill:SetValue(0)
         end
+        CB.Unseen(e)
     else
         e.castOn, e.castHold, e.castTickFracs, e.castLen = false, nil, nil, nil
         CB.StopTicker(e)
@@ -1515,7 +1798,9 @@ function CB.PreviewApply(e, loop, t, fresh)
         K.ShellAlpha(e, nil)
         e.shell.fill:SetMinMaxValues(0, 1)
         e.shell.fill:SetValue(0)
+        CB.TimeSync(e)
         K.SetRunText(e.shell, "dur", "")
+        if CU then CU.Rest(e) end
         if CB.PerTick(e) then K.LayoutTicks(e) end
         -- the idle box as play shows it, when it wears the bar's background
         if R(rec, "icon", "iconIdleBg") == true then CB.IdleArt(e) end
@@ -1534,6 +1819,7 @@ Bars.RegisterKind("cast", {
     Diag = CB.Diag,
     ownsName = true,
     FillUnder = CB.Under,
+    FillLift = CB.FillLift,
     PreviewModes = CB.PreviewModes,
     PreviewBuild = CB.PreviewBuild,
     PreviewApply = CB.PreviewApply,

@@ -1,6 +1,7 @@
 -- AD_AuraBarRows: the Aura Bar Group in play. With Close gaps on, each member aura bar is drawn
 -- on the buttons of aura groups in containers of its own (one per colour layer), chained like a
 -- Dynamic aura group's pieces, so a bar whose aura is down takes no room, in combat too.
+-- A segmented bar keeps one container: its segments share the one button (ABR.Cells).
 -- With the options open, or Close gaps off, the group lays its bars out as a Bar Group does.
 local ADDON, NS = ...
 local CreateFrame = NS.Perf and NS.Perf.Frames("AuraBarRows") or function(...) return CreateFrame(...) end   -- /arcperf counts each file's frames
@@ -8,6 +9,7 @@ local Store = NS.Store
 
 local ABR = {}
 NS.AuraBarRows = ABR
+local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local function AR() return NS.DriverAuraRows end
 local function Engine() return NS.LayoutEngine end
@@ -217,6 +219,82 @@ function ABR.Geo(entry, b)
     g.layers = {}
     b._adGeo = g
     return g
+end
+
+-- Segments on a packed bar. One container per segment would wake once per segment on every aura
+-- change, so they share the bar's own: a hidden bar follows the stacks, and each segment is
+-- uncovered by a mask hung on its end. A stack moves that end by more than the bar's width, so
+-- segment i's mark passes the whole bar when stack i comes, with an eighth of it clear both ways.
+ABR.STEP = 1.25
+
+-- the hidden bar; px = the bar's proxy (its size), n = its segments
+function ABR.Drive(bar, geo, px, n)
+    bar:SetPoint("TOPLEFT", geo, "TOPLEFT", 0, 0)
+    bar:SetSize(px.w * ABR.STEP * n, px.h)
+    bar:SetStatusBarColor(1, 1, 1, 0)
+end
+
+-- One record per segment, styled and laid like the layers of a bar that does not pack. Made in
+-- the button's init window, before its bar (s.bar) is handed to the game.
+function ABR.Cells(s, px, plan, base)
+    local Bars, geo, b, out = NS.Bars, s.geo, s.button, {}
+    local w = px.w
+    local reach = w * ABR.STEP * (#plan + 1)
+    for i, L in ipairs(plan) do
+        local f = Bars.CreateFrame(L.ring and "Frame" or "StatusBar", nil, b)
+        f:SetFrameLevel(base + Bars.AuraRung(plan, i))
+        local m = f:CreateMaskTexture()
+        m:SetTexture(WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
+        m:SetSize(reach, math.max(reach, px.h * 4))
+        m:SetPoint("RIGHT", s.tex, "RIGHT", w * (1 + (ABR.STEP - 1) / 2 - ABR.STEP * i), 0)
+        local c = { i = i, button = b, geo = geo }
+        local t
+        if L.ring then
+            -- an arc spans the ring (RG.StyleLayer), its bar stays the hidden one
+            t = f:CreateTexture(nil, "ARTWORK")
+            t:SetAllPoints(geo.fill)
+            c.bar, c.tex, c.texApplied, c.arc, c.arcMask = s.bar, s.tex, WHITE, t, m
+        else
+            f:SetMinMaxValues(0, 1)
+            f:SetStatusBarTexture(WHITE)
+            f:SetValue(1)
+            t = f:GetStatusBarTexture()
+            if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+            if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+            c.bar, c.tex, c.mask, c.cell = f, t, m, true
+        end
+        t:AddMaskTexture(m)
+        out[i] = c
+    end
+    return out
+end
+
+-- segment i's cell on a chain button's mirror, where the cells' layout put it on the shell
+function ABR.CellAt(e, geo, i)
+    local p = e.pips[i]
+    geo.cells = geo.cells or {}
+    local c = geo.cells[i]
+    if not c then
+        c = CreateFrame("Frame", nil, geo)
+        geo.cells[i] = c
+    end
+    c:ClearAllPoints()
+    c:SetSize(p.w, p.h)
+    c:SetPoint(p.pt, geo.fill, p.pt, p.ox, p.oy)
+    return c
+end
+
+-- each straight segment inside its own cell's border (the arcs of a ring span it)
+function ABR.LayCells(e, slots)
+    local th = e.cellDress and e.cellDress.th or 0
+    for _, s in ipairs(slots) do
+        if s.cell and e.pips and e.pips[s.i] and e.pips[s.i].pt then
+            local c = ABR.CellAt(e, s.geo, s.i)
+            s.bar:ClearAllPoints()
+            s.bar:SetPoint("TOPLEFT", c, "TOPLEFT", th, -th)
+            s.bar:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -th, th)
+        end
+    end
 end
 
 -- A composition stands: its group lays the chain again.

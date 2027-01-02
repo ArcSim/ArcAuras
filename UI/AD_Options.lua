@@ -1956,6 +1956,9 @@ function Options.MediaItems(kind, empty)
     return items
 end
 
+-- a block for a target's or focus's castbar; the Defaults page lists it for every castbar
+function Options.OtherCastWhen(r) return r._adDefaults ~= nil or Schema.OtherCast(r) end
+
 -- Look registry: each item-editor block registers its tab, title, section and
 -- rows as it is built; BuildLayoutLooks mirrors them into the layout editor
 -- and the Defaults page (UI\AD_DefaultsOptions.lua) into its kind pages.
@@ -3891,7 +3894,7 @@ local function MakeThumb(parent, size, groupSize)
         local c = Store.Resolve(rec, "texlook", "color") or { 1, 1, 1, 1 }
         self.single:SetVertexColor(c[1] or 1, c[2] or 1, c[3] or 1)
         self.single:SetBlendMode(Store.Resolve(rec, "texlook", "blend") == "ADD" and "ADD" or "BLEND")
-        self.single:SetDesaturated(Store.Resolve(rec, "texlook", "desat") == true)
+        TP.SetGrey(self.single, TP.Grey(rec))
     end
 
     -- A text is a miniature of itself: "Aa" in its own colour, over its
@@ -6917,7 +6920,7 @@ end
 -- family draws the ones its anchor section declares and does not hide.
 Options.ANCHOR_ROW_FIELDS = {
     "anchorSrcPoint", "anchorDstPoint", "anchorOffsetX", "anchorOffsetY",
-    "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust",
+    "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust", "anchorMeasure",
 }
 
 -- The anchor list (Core\AD_Anchor.lua slots): one row per anchor, tried top
@@ -10450,10 +10453,13 @@ local function BuildIconEditor(parent)
     for n = 1, Schema.STACK_SLOTS or 1 do
         local pre = Schema.StackPre(n)
         AddPart(stateDef, "auraActive", { pre .. "Rule", pre .. "A", pre .. "B", pre .. "Alpha", pre .. "Desaturate",
-            pre .. "TintEnabled", pre .. "TintColor", pre .. "ShowArt" })
+            pre .. "TintEnabled", pre .. "TintColor", pre .. "Keep", pre .. "HideSwipe", pre .. "ShowArt" })
     end
-    AddPart(stateDef, "states", { "chargesRule", "chargesA", "chargesB", "chargesAlpha", "chargesDesaturate",
-        "chargesTintEnabled", "chargesTintColor" })
+    for n = 1, Schema.CHARGE_SLOTS or 1 do
+        local pre = Schema.ChargePre(n)
+        AddPart(stateDef, "states", { pre .. "Rule", pre .. "A", pre .. "B", pre .. "Alpha", pre .. "Desaturate",
+            pre .. "TintEnabled", pre .. "TintColor", pre .. "Keep", pre .. "HideSwipe" })
+    end
     -- When Active starts joins the aura's Active state in the looks (as Show
     -- while missing joins Missing): the layout's per-state page and the Defaults page
     Options.BuildYield()
@@ -10461,7 +10467,8 @@ local function BuildIconEditor(parent)
         "activeTimePct", "activeTimeSec", "activeTimeLen", "activeTimeBefore" }, "By State",
         { state = true, kindOnly = "aura" })
     Options.LookBlock("icon", CT, "Stacks at a count", "auraActive", { "stacksRule", "stacksA", "stacksB", "stacksAlpha",
-        "stacksDesaturate", "stacksTintEnabled", "stacksTintColor" }, "By State", { kindOnly = "aura" })
+        "stacksDesaturate", "stacksTintEnabled", "stacksTintColor", "stacksKeep", "stacksHideSwipe" }, "By State",
+        { kindOnly = "aura" })
     -- Charges at a count stays off the Defaults page: a spell's By State page
     -- is at its height (900), and a page of its own would add a sub-tab row to it
     if EF then
@@ -10469,6 +10476,13 @@ local function BuildIconEditor(parent)
             local field = Schema.StackPre(n) .. "ShowArt"
             EF.LookRow(Schema.StackPre(n), "auraActive", { field }, function(r)
                 if Store.Resolve(r, "auraActive", field) == true then return "Show the icon" end
+            end)
+        end
+        -- a count with no swipe and no number: one row on its Look
+        for _, C in ipairs(EF.COUNTS or {}) do
+            local field = C.key .. "HideSwipe"
+            EF.LookRow(C.key, C.section, { field }, function(r)
+                if Store.Resolve(r, C.section, field) == true then return AT.Tr("No swipe") end
             end)
         end
         -- the Warning trigger's own rules: what it warns of, and when
@@ -10591,8 +10605,10 @@ local function BuildIconEditor(parent)
                 "the aura is at that many stacks", { kindOnly = { aura = true, spell = true, item = true, trinket = true,
                     timer = true }, noLook = true })
         end
-        Card("At a charge count", "states", "chargesGlow", nil, "Glow at that count",
-            "the spell has that many charges", { kindOnly = { spell = true }, noLook = true })
+        for n = 1, Schema.CHARGE_SLOTS or 1 do
+            Card("At a charge count", "states", Schema.ChargePre(n) .. "Glow", nil, "Glow at that count",
+                "the spell has that many charges", { kindOnly = { spell = true }, noLook = true })
+        end
         -- a charge spell's cooldown is every charge spent: No charges
         Card("While on cooldown", "states", "cooldownGlow", nil, "Glow while on cooldown", W.cooldown,
             { kindOnly = { spell = true, item = true, trinket = true }, applies = function(r)
@@ -11110,14 +11126,17 @@ local function BuildIconEditor(parent)
     end
     LabelPins(Block("Text", "Custom Text & Keybind", "Custom text 1", "label", {
         "labelText", "labelFont", "labelOutline", "labelSize", "labelColor", "labelAnchor",
+        "labelShadow", "labelShadowColor", "labelShadowX", "labelShadowY",
         "labelX", "labelY", "labelStrata", "labelShowReady", "labelShowCooldown", "labelActiveOnly", "labelMissingOnly",
     }), "", "Custom text")
     LabelPins(Block("Text", "Custom Text & Keybind", "Custom text 2", "label", {
         "labelText2", "labelFont2", "labelSize2", "labelColor2", "labelAnchor2",
+        "labelShadow2", "labelShadowColor2", "labelShadowX2", "labelShadowY2",
         "labelX2", "labelY2", "labelStrata2", "labelShowReady2", "labelShowCooldown2", "labelActiveOnly2", "labelMissingOnly2",
     }), "2", "Custom text 2")
     LabelPins(Block("Text", "Custom Text & Keybind", "Custom text 3", "label", {
         "labelText3", "labelFont3", "labelSize3", "labelColor3", "labelAnchor3",
+        "labelShadow3", "labelShadowColor3", "labelShadowX3", "labelShadowY3",
         "labelX3", "labelY3", "labelStrata3", "labelShowReady3", "labelShowCooldown3", "labelActiveOnly3", "labelMissingOnly3",
     }), "3", "Custom text 3")
     local kbDef = Block("Text", "Custom Text & Keybind", "Keybind", "keybind", {
@@ -13516,6 +13535,8 @@ local function BuildBarPane()
         return r.barKind == "resource" and Store.Resolve(r, "resource", "style") == "pips"
     end
     local function NotPips(r) return not IsPips(r) end
+    -- a row of cells sizes the bar; round a ring the points share the bar's own size
+    Options.CellRow = function(r) return IsPips(r) and Schema.NotRing(r) end
     -- a text element is words in a box, never a bar: its size lives with its text
     local function IsText(r) return r.barKind == "text" end
     -- a texture is a picture: its size has a sub-tab of its own, after Picture
@@ -13596,10 +13617,10 @@ local function BuildBarPane()
     -- a straight bar or a ring (it decides the frame, so it leads); per bar,
     -- never a default
     BarBlock("Shape", "fill", "Appearance", { "shape", "ringThick", "ringStart", "ringDir" }, nil, SF, true)
-    -- bar style only: the bar's own size
+    -- the bar's own size, unless a row of cells sizes it
     local sizeVis = BarBlock("Bar Size", "size", "Appearance", {
         "width", "height", "scale", "evenParts", "opacity",
-    }, function(r) return NotPips(r) and not IsText(r) and not IsTexture(r) and r.barKind ~= "wheel" end, SF)
+    }, function(r) return not Options.CellRow(r) and not IsText(r) and not IsTexture(r) and r.barKind ~= "wheel" end, SF)
     -- An anchored bar can take its size from its target: the Anchor block's
     -- match rows again, where the size is set. Not a BarSub: these are anchor
     -- fields, outside the size section's copy and reset.
@@ -13613,7 +13634,7 @@ local function BuildBarPane()
         end
         AT.Section(pg, "Match the anchor target", { visibleFn = Anchored })
         SectionRows(pg, "bar", "anchor", SelBar, Anchored, {
-            "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust",
+            "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust", "anchorMeasure",
         })
     end
     -- Orientation, then, on a vertical bar only, the quarter turn that stands
@@ -13658,7 +13679,7 @@ local function BuildBarPane()
     -- opacity remain meaningful
     BarBlock("Scale", "size", "Appearance", {
         "scale", "opacity",
-    }, IsPips, SF)
+    }, Options.CellRow, SF)
     -- Statusbar textures for the fill, pip and background dropdowns: the
     -- built-ins plus every LibSharedMedia texture when LSM is loaded.
     local function BarTextureItems()
@@ -13790,7 +13811,7 @@ local function BuildBarPane()
     end
     local dirVis = BarBlock("Direction", "fill", "Appearance", {
         "orientation", "reverseFill",
-    }, IsPips, FC)
+    }, Options.CellRow, FC)
     Options.BuildYield()
     TexRow("Pip texture", FillTextureGet, FillTextureSet, BarTextureItems, dirVis, "fill", "texture")
     DEF_OF[dirVis].extra = { "texture" }
@@ -13798,7 +13819,7 @@ local function BuildBarPane()
     -- resource bar's fill rows are its Color and Texture blocks below
     local FILL_FIELDS = {
         "colorMode", "color", "gradLowColor", "gradMidColor", "gradHighColor",
-        "rotateTexture", "fillMode", "idleEmpty",
+        "rotateTexture", "fillMode", "castFill", "idleEmpty",
         "smoothing", "fillInset",
     }
     local fillVis = BarBlock("Fill", "fill", "Appearance", FILL_FIELDS,
@@ -13816,7 +13837,19 @@ local function BuildBarPane()
     Options.BuildYield()
     Options.LookBlock("bar", "Appearance", "Fill", "fill", { "texture" }, FC)
     BarBlock("Channeling", "fill", "Effects", { "castChannelOn", "castChannelColor" }, nil, "Channeling")
-    BarBlock("Can't be interrupted", "fill", "Effects", { "castLockOn", "castLockColor" }, nil, "Can't be interrupted")
+    BarBlock("Can't be interrupted", "fill", "Effects", { "castLockOn", "castLockColor", "castLockBorder", "castLockBorderColor" },
+        nil, "Can't be interrupted", nil, { noTitle = true, rows = function(vis)
+        if Options.BarEffects then Options.BarEffects.CastRows(pg, SelBar, vis, SectionRows, "Can't be interrupted",
+            { fill = { "castLockColor" }, border = { "castLockBorderColor" } }) end
+    end })
+    -- a target's or focus's castbar alone (Bars\AD_CastUnit.lua)
+    BarBlock("Your interrupt is on cooldown", "fill", "Effects", { "castKickOn", "castKickColor" }, Options.OtherCastWhen,
+        "Your interrupt is on cooldown")
+    BarBlock("Important cast", "fill", "Effects", { "castImpOn", "castImpColor", "castImpGlow", "castImpGlowType", "castImpGlowColor" },
+        Options.OtherCastWhen, "Important cast", nil, { noTitle = true, rows = function(vis)
+        if Options.BarEffects then Options.BarEffects.CastRows(pg, SelBar, vis, SectionRows, "Important cast",
+            { fill = { "castImpColor" }, glow = { "castImpGlowType", "castImpGlowColor" } }) end
+    end })
     -- A castbar's empowered stages in their own colours; the count's buttons
     -- sit under the colour rows they reveal.
     BarBlock("Empowered stages", "fill", "Effects", {
@@ -13870,7 +13903,9 @@ local function BuildBarPane()
     local texVis = BarBlock("Texture", "fill", "Appearance", {
         "rotateTexture", "smoothing", "fillInset",
     }, ResBarStyle, FC, true, { before = function(vis)
-        TexRow("Bar texture", FillTextureGet, FillTextureSet, BarTextureItems, vis, "fill", "texture")
+        -- a ring's fill is its ring picture
+        TexRow("Bar texture", FillTextureGet, FillTextureSet, BarTextureItems,
+            function() return vis() and Schema.NotRing(SelBar()) end, "fill", "texture")
     end })
     DEF_OF[texVis].extra = { "texture" }
     Options.BuildYield()
@@ -13929,7 +13964,7 @@ local function BuildBarPane()
     BarBlock("Thresholds", "thresholds", "Effects", {
         "threshEnabled", "threshAsSeconds", "threshCdSeconds", "threshRef",
         "thresh2Value", "thresh2Color", "thresh3Value", "thresh3Color",
-        "thresh4Value", "thresh4Color", "threshCount", "threshText",
+        "thresh4Value", "thresh4Color", "threshCount", "threshText", "thresh2Text", "thresh3Text", "thresh4Text", "threshBlend",
         "threshGlow", "threshGlowAt", "threshGlowType", "threshGlowColor",
     }, nil, "Time left", nil, { noTitle = true, rows = function(vis)
         if Options.BarEffects then Options.BarEffects.TimeRows(pg, SelBar, vis, SectionRows) end
@@ -14017,6 +14052,9 @@ local function BuildBarPane()
     -- they are castbar-only, so the group hides on other bars.
     BarSub(icoVis, "Can't Be Interrupted", "icon", {
         "iconShield", "iconShieldSize",
+    })
+    BarSub(icoVis, "Raid marker", "icon", {
+        "markerShow", "markerSize", "markerSide", "markerOffsetX", "markerOffsetY",
     })
     -- the castbar's icon box between casts (Castbar > Between Casts sets how
     -- much of the idle bar shows)
@@ -14116,7 +14154,7 @@ local function BuildBarPane()
     end)
     -- Color each tick: the custom list's colours, one row per number typed
     BarSub(tickVis, "Marks", "ticks", {
-        "tickChannelOnly", "castStageMarks", "castStageMarkColors",
+        "tickChannelOnly", "castKickMark", "castKickMarkColor", "castStageMarks", "castStageMarkColors",
         "tickColor", "tickColorEach", "tickColor2", "tickColor3", "tickColor4",
         "tickColor5", "tickColor6", "tickThickness", "tickThicknessAnchor", "tickHeight", "tickHeightAnchor",
     })
@@ -14142,7 +14180,7 @@ local function BuildBarPane()
         end
         AT.Section(pg, "Match the anchor target", { visibleFn = Anchored })
         SectionRows(pg, "bar", "anchor", SelBar, Anchored, {
-            "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust",
+            "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust", "anchorMeasure",
         })
     end
     BarSub(txVis, "Background", "textel", { "bgShow", "bgColor" })
@@ -14153,7 +14191,7 @@ local function BuildBarPane()
     -- Shape (the whole picture only), Motion, Size.
     -- (whole picture, fill or ring, and what a fill follows: Tracking, How it shows)
     local tpVis = BarBlock("Picture", "texlook", "Appearance", {
-        "image", "color", "blend", "desat",
+        "image", "color", "blend", "desat", "desatAmount",
     }, nil, "Picture")
     BarSub(tpVis, "Fill", "texlook", { "fillDir", "ringStart", "ringDir", "fillMode" })
     BarSub(tpVis, "Dim Copy", "texlook", { "bgShow", "bgInactive", "bgAlpha", "bgTint", "bgColor", "bgDesat", "bgDesatAmount" })
@@ -14165,6 +14203,8 @@ local function BuildBarPane()
         return m == "show" or m == "fill"
     end
     BarBlock("Flip", "texlook", "Appearance", { "flipH", "flipV" }, Flippable, "Shape")
+    BarBlock("Edges that stay full", "texlook", "Appearance", { "fillInsetL", "fillInsetR", "fillInsetT", "fillInsetB" },
+        Flippable, "Shape")
     local tpShapeVis = BarBlock("Turn and Zoom", "texlook", "Appearance", { "rotation", "zoom" },
         WholePicture, "Shape")
     BarSub(tpShapeVis, "Crop", "texlook", { "cropL", "cropR", "cropT", "cropB" })
@@ -14186,7 +14226,7 @@ local function BuildBarPane()
         end
         AT.Section(pg, "Match the anchor target", { visibleFn = Anchored })
         SectionRows(pg, "bar", "anchor", SelBar, Anchored, {
-            "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust",
+            "anchorMatchWidth", "anchorMatchWidthAdjust", "anchorMatchHeight", "anchorMatchHeightAdjust", "anchorMeasure",
         })
     end
     SubPush("Appearance", "Size")
@@ -14256,7 +14296,7 @@ local function BuildBarPane()
     -- one push bar per text run (each scoped to its own rows through
     -- Options.blockFields - the runs share the one `text` section)
     local durVis = BarBlock("Duration", "text", "Text", {
-        "durShow", "durRounding", "durSize", "durOutline", "durShadow", "durColor", "durAnchor", "durOnCharge",
+        "durShow", "castTime", "durRounding", "durSize", "durOutline", "durShadow", "durColor", "durAnchor", "durOnCharge",
         "durOffsetX", "durOffsetY", "durStrata",
     })
     -- A run may ride another frame (TextPinRows), a countdown widget's too. Not
@@ -14290,7 +14330,7 @@ local function BuildBarPane()
     end
     local stkVis = BarBlock("Stack", "text", "Text", {
         "stkShow", "stkShowMax", "stkSize", "stkOutline", "stkShadow", "stkColor",
-        "stkAnchor", "stkOffsetX", "stkOffsetY", "stkStrata", "stkHideAtZero",
+        "stkUnusable", "stkUnusableColor", "stkAnchor", "stkOffsetX", "stkOffsetY", "stkStrata", "stkHideAtZero",
     }, StackTextExists)
     BarPins(stkVis, "stk", "stkShow", "Stack text", function(r) return r.barKind ~= "aura" end)
     PushBar(pg, SelBar, "text", stkVis)
@@ -14307,6 +14347,7 @@ local function BuildBarPane()
             "resAnchor", "resOffsetX", "resOffsetY", "resStrata",
         })
         BarPins(resTextVis, "res", "resShow", "Resource text")
+        BarSub(resTextVis, "While casting", "text", { "resChange", "resCostColor", "resGainColor" })
         BarSub(resTextVis, "Resource text 2", "text",
             { "res2Format", "res2Size", "res2Color", "res2Anchor", "res2OffsetX", "res2OffsetY" })
         BarSub(resTextVis, "Resource text 3", "text",
@@ -14346,7 +14387,7 @@ local function BuildBarPane()
     do
         local nameVis = BarBlock("Name", "text", "Text", { "nameShow", "nameSource" })
         SectionRows(pg, "bar", "text", SelBar, nameVis, { "nameText" })
-        local rest = { "nameSize", "nameOutline", "nameShadow", "nameColor", "nameAnchor",
+        local rest = { "nameSize", "nameWidth", "nameOutline", "nameShadow", "nameColor", "nameAnchor",
             "nameOffsetX", "nameOffsetY", "nameStrata" }
         SectionRows(pg, "bar", "text", SelBar, nameVis, rest)
         Options.LookBlock("bar", "Text", "Name", "text", rest, "Name")
@@ -14356,9 +14397,17 @@ local function BuildBarPane()
         end
         BarPins(nameVis, "name", "nameShow", "Name text")
         PushBar(pg, SelBar, "text", nameVis)
+        -- a target's or focus's castbar: who casts, and who it casts at
+        for _, t in ipairs({ { "Caster name", "caster" }, { "Caster's target", "castAt" } }) do
+            local p = t[2]
+            local vis = BarBlock(t[1], "text", "Text", { p .. "Show", p .. "Size", p .. "Outline", p .. "Shadow", p .. "Color",
+                p .. "Anchor", p .. "OffsetX", p .. "OffsetY", p .. "Strata" }, Options.OtherCastWhen)
+            BarPins(vis, p, p .. "Show", t[1])
+            PushBar(pg, SelBar, "text", vis)
+        end
     end
     PushBar(pg, SelBar, "text", BarBlock("Ready", "text", "Text", {
-        "readyShow", "readyText", "readyColor",
+        "readyShow", "readyText", "readyColor", "readyAnchor", "readyOffsetX", "readyOffsetY",
     }))
 
 
@@ -14456,9 +14505,13 @@ local function BuildBarPane()
         "stackBands", "sb1From", "sb1Image", "sb1Color", "sb2From", "sb2Image", "sb2Color",
         "sb3From", "sb3Image", "sb3Color", "sb4From", "sb4Image", "sb4Color",
     }, function(r) return Schema.TexStackBands(r) end, "Stack Pictures")
-    BarBlock("A look under a time left", "texstate", "Effects", {
+    BarBlock("Time left", "texstate", "Effects", {
         "timeOn", "timeUnit", "timePct", "timeSec", "timeLen", "timeColor",
-    }, function(r) return Schema.TexTimeLook(r) end, "Time Left")
+        "timeTextOn", "timeText2Value", "timeText2Color", "timeText3Value", "timeText3Color",
+        "timeText4Value", "timeText4Color", "timeText5Value", "timeText5Color", "timeTextCount",
+    }, function(r) return Schema.TexTimeText(r) end, "Time Left", nil, { noTitle = true, rows = function(vis)
+        if Options.BarEffects then Options.BarEffects.TexTimeRows(pg, SelBar, vis, SectionRows) end
+    end })
     -- a power or health picture: shown at or above a value, or below it
     BarBlock("Show by value", "texstate", "Effects", { "valShow", "valUnit", "valPct", "valPts" },
         function(r) return Schema.TexValue(r) end, "By Value")
@@ -14519,7 +14572,7 @@ local function BuildBarPane()
         "holdOn", "holdTime", "holdFailColor", "holdIntColor", "fadeOut",
     }, nil, "Cast ended")
     local whichVis = BarBlock("Which Casts", "cast", "Effects", {
-        "hideChannels", "lockHide",
+        "hideChannels", "lockHide", "importantOnly",
     }, nil, "Which casts")
     Options.BuildYield()
     AT.RowDesc(pg, "The shield is in Appearance > Icon, the color in Appearance > Fill & Colors.", 20, whichVis)
@@ -14531,7 +14584,7 @@ local function BuildBarPane()
     AT.RowDesc(pg, "0 hides the bar between casts.", 20, idleVis)
     -- your own casts only: a player castbar
     BarBlock("Your Casts", "cast", "Castbar", {
-        "latencyOn", "latencyColor", "queueTickOn", "queueTickColor", "queueTickWidth", "hideBlizzard",
+        "latencyOn", "latencyMs", "latencyColor", "queueTickOn", "queueTickColor", "queueTickWidth", "hideBlizzard",
     }, function(r) return (r.driver and r.driver.unit or "player") == "player" end, ALL)
     SubPush("Castbar", ALL)
     if Options.CastSpellRows then
@@ -18688,13 +18741,16 @@ function Options.ExportSelected()
         IE.expMeta:SetText(AT.Tr("%s, %s characters"):format(what, IE.Thousands(#s))
             .. (left > 0 and (AT.Tr(", ") .. AT.Tr("%d not loaded left out"):format(left)) or ""))
         IE.expBox:SetText(s)
-        IE.expBox:SetFocus()
-        IE.expBox:HighlightText()
     else
         IE.expText, IE.expSig, IE.expErr = nil, nil, n or "Export failed."
         IE.expBox:SetText("")
     end
     IE.PaintExport()
+    if s then
+        -- a hidden box takes no focus: PaintExport shows it first
+        IE.expBox:SetFocus()
+        IE.expBox:HighlightText()
+    end
 end
 
 -- the rail Exp button, the editors' Export buttons and a selection's Export
@@ -19379,6 +19435,16 @@ Options.Search.SHAPES = {
         if r then Store.SetOverride(r, "fill", "swingOffhand", true) end
     end },
     { "swingRanged", function(L, G, add) add(Store.NewBar(L.id, "swing", { swingType = 2 }, "ranged")) end },
+    -- a target's castbar: its texts, marker, interrupt and important rows, each switched on
+    { "castOther", function(L, G, add)
+        local r = add(Store.NewBar(L.id, "cast", { unit = "target" }, "target"))
+        if not r then return end
+        for _, f in ipairs({ "castKickOn", "castImpOn", "castLockOn", "castLockBorder" }) do Store.SetOverride(r, "fill", f, true) end
+        Store.SetOverride(r, "ticks", "ticksShow", true)
+        Store.SetOverride(r, "ticks", "castKickMark", true)
+        Store.SetOverride(r, "text", "casterShow", true)
+        Store.SetOverride(r, "text", "castAtShow", true)
+    end },
     { "castStages", function(L, G, add)
         local r = add(Store.NewBar(L.id, "cast", { unit = "player" }, "stages"))
         if r then Store.SetOverride(r, "fill", "castStageColors", true) end

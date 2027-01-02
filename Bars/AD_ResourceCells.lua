@@ -80,6 +80,7 @@ end
 
 -- the orientation a recharging layer fills in
 function RC.ApplyDir(entry, bar)
+    if entry.ring then return end   -- an arc runs the ring's way
     local rec = entry.rec
     local d = RC.DIRS[K.R(rec, "resource", "rechargeDir") or "bar"]
     if d then
@@ -202,6 +203,14 @@ end
 -- rotation), re-run after every layout. maskKey names the layer's own mask.
 function RC.StyleLayer(entry, p, layer, maskKey, recharge)
     local rec = entry.rec
+    if p.arc then
+        p[maskKey .. "Path"] = nil
+        -- no cut on an arc: a mask it wore as a cell lets everything through
+        if p[maskKey] then Bars.Ring.Open(p[maskKey], entry.shell.fill) end
+        Bars.Ring.Live(layer, rec, p.arc[1], p.arc[2])
+        return
+    end
+    if Bars.Ring then Bars.Ring.Flat(layer) end
     if recharge then
         RC.ApplyDir(entry, layer)
     else
@@ -254,6 +263,9 @@ end
 
 -- after LayoutPips: the recharge layer, its text and the second lap on every cell
 function RC.PipsLaid(entry)
+    -- nothing of the bar style stays under the points
+    RC.LayoutFold(entry)
+    RC.DropSlots(entry)
     local n = entry.pipCount or 0
     local rech = RC.Recharges(entry)
     local folded = RC.Folded(entry)
@@ -263,7 +275,8 @@ function RC.PipsLaid(entry)
             p.rbar = p.litBar
             if rech and entry.powerType == RC.RUNES then RC.ApplyDir(entry, p.litBar) end
             if rech then
-                RC.EnsureText(entry, p, p.f, p.f, RC.TextLevel(entry))
+                local on = p.arc and Bars.Ring.ArcBox(entry, p, p.f, p.arc[1], p.arc[2]) or p.f
+                RC.EnsureText(entry, p, p.f, on, RC.TextLevel(entry))
             else
                 DropText(p)
             end
@@ -336,6 +349,11 @@ local function HideSlot(s)
     DropText(s)
 end
 
+function RC.DropSlots(entry)
+    for _, s in ipairs(entry.rslots or {}) do HideSlot(s) end
+    entry.rsOn, entry.chgOn, entry.rsCount = false, false, 0
+end
+
 -- the fold's second lap on a bar: one bar over the fill, range (half, 2 x half)
 function RC.LayoutFold(entry)
     local fb = entry.foldBar
@@ -353,12 +371,18 @@ function RC.LayoutFold(entry)
     fb:SetFrameLevel(shell.fill:GetFrameLevel() + 1)
     fb:ClearAllPoints()
     fb:SetAllPoints(shell.fill)
-    fb:SetOrientation((K.R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
-    fb:SetReverseFill(K.R(rec, "fill", "reverseFill") == true)
-    local path = K.ResolveBarTexture(K.R(rec, "fill", "texture"))
-    if entry.foldPath ~= path then
-        entry.foldPath = path
-        fb:SetStatusBarTexture(path)
+    if entry.ring then
+        entry.foldPath = nil
+        Bars.Ring.Live(fb, rec, 0, 1)
+    else
+        if Bars.Ring then Bars.Ring.Flat(fb) end
+        fb:SetOrientation((K.R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+        fb:SetReverseFill(K.R(rec, "fill", "reverseFill") == true)
+        local path = K.ResolveBarTexture(K.R(rec, "fill", "texture"))
+        if entry.foldPath ~= path then
+            entry.foldPath = path
+            fb:SetStatusBarTexture(path)
+        end
     end
     local half = RC.Half(Bars.PlainMax(entry) or 2)
     fb:SetMinMaxValues(half, half * 2)
@@ -373,11 +397,7 @@ function RC.BarLaid(entry)
     RC.LayoutFold(entry)
     local rech = RC.Recharges(entry)
     local chg = RC.ChargedOn(entry)
-    if not (rech or chg) then
-        for _, s in ipairs(entry.rslots or {}) do HideSlot(s) end
-        entry.rsOn, entry.chgOn, entry.rsCount = false, false, 0
-        return
-    end
+    if not (rech or chg) then return RC.DropSlots(entry) end
     local shell, rec = entry.shell, entry.rec
     if Bars.RectHidden(shell.fill) then return end   -- pinned to a nameplate
     local W, H = shell.fill:GetWidth() or 0, shell.fill:GetHeight() or 0
@@ -402,10 +422,18 @@ function RC.BarLaid(entry)
     local en, gap = Bars.EvenParts(entry)
     local lenPx = math.floor(L / px + 0.5)
     local partW = (en == n and Bars.EvenAt(lenPx, n, gap, 1)) or nil
+    local ring = entry.ring == true and Bars.Ring or nil
     for i = 1, n do
         local s = RC.EnsureSlot(entry, i)
+        if Bars.Ring and not ring then
+            if Bars.Ring.Flat(s.bar) then s.barPath = nil end
+            if Bars.Ring.Flat(s.chg) then s.chgPath = nil end
+            if Bars.Ring.Flat(s.chgDim) then s.chgDim:SetTexture(K.WHITE) end
+        end
         local a, len
-        if partW then
+        if ring then
+            a, len = (i - 1) / n, 1 / n
+        elseif partW then
             a, len = (i - 1) * (partW + gap) * px, partW * px
         else
             -- edges round up: the count fill under the slots ends at i / n,
@@ -415,29 +443,45 @@ function RC.BarLaid(entry)
             len = math.max(px, b - a)
         end
         if rech then
-            PlaceAlong(s.bar, host, vertical, rev, a, len, cross)
             s.bar:SetFrameLevel(host:GetFrameLevel() + 1)
-            if s.barPath ~= path then
-                s.barPath = path
-                s.bar:SetStatusBarTexture(path)
+            if ring then
+                s.bar:ClearAllPoints()
+                s.bar:SetAllPoints(host)
+                ring.Live(s.bar, rec, a, a + len)
+            else
+                PlaceAlong(s.bar, host, vertical, rev, a, len, cross)
+                if s.barPath ~= path then
+                    s.barPath = path
+                    s.bar:SetStatusBarTexture(path)
+                end
+                RC.ApplyDir(entry, s.bar)
             end
-            RC.ApplyDir(entry, s.bar)
             s.bar:Show()
             s.rbar = s.bar
-            RC.EnsureText(entry, s, host, s.bar, RC.TextLevel(entry))
+            RC.EnsureText(entry, s, host, ring and ring.ArcBox(entry, s, host, a, a + len) or s.bar,
+                RC.TextLevel(entry))
         else
             s.bar:Hide()
             DropText(s)
         end
         if chg then
-            PlaceAlong(s.chg, host, vertical, rev, a, len, cross)
-            PlaceAlong(s.chgDim, host, vertical, rev, a, len, cross)
             s.chg:SetFrameLevel(host:GetFrameLevel() + 2)
-            s.chg:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
-            s.chg:SetReverseFill(rev)
-            if s.chgPath ~= path then
-                s.chgPath = path
-                s.chg:SetStatusBarTexture(path)
+            if ring then
+                for _, r in ipairs({ s.chg, s.chgDim }) do
+                    r:ClearAllPoints()
+                    r:SetAllPoints(host)
+                end
+                ring.Live(s.chg, rec, a, a + len)
+                ring.Still(s.chgDim, rec, a, a + len)
+            else
+                PlaceAlong(s.chg, host, vertical, rev, a, len, cross)
+                PlaceAlong(s.chgDim, host, vertical, rev, a, len, cross)
+                s.chg:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
+                s.chg:SetReverseFill(rev)
+                if s.chgPath ~= path then
+                    s.chgPath = path
+                    s.chg:SetStatusBarTexture(path)
+                end
             end
             s.chg:SetMinMaxValues(i - 0.5, i)
         else
@@ -700,8 +744,8 @@ end
 -- after Bars.Release took the entry out of `live`
 function RC.Release(entry)
     for _, p in ipairs(entry.pips or {}) do DropText(p) end
-    for _, s in ipairs(entry.rslots or {}) do HideSlot(s) end
-    entry.rsOn, entry.chgOn, entry.rsCount, entry.chargedSet = false, false, 0, nil
+    RC.DropSlots(entry)
+    entry.chargedSet = nil
 end
 
 -- Editor preview: the live layers magnified. The point after the lit ones

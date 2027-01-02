@@ -1,5 +1,48 @@
 # Arc Auras
 
+## 3.6.1
+
+Castbars that show more, and ring bars.
+
+### New Features
+
+- **Your interrupt** - Enemy castbars show when it's ready.
+- **Enemy castbars** - Caster's name, who it casts at, raid marker.
+- **Castbars** - Glow while casting, colors by time left.
+- **Castbar text** - Time spent, and a width for long names.
+- **Rings** - Charge bars and resource bars can be rings.
+- **Match a group's width** - By its icons, not its frame.
+- **Textures** - Only part of a picture can drain.
+- **Custom text** - Can have a shadow.
+- **Stacks and charges** - Up to six triggers on one icon, each with its own look.
+- **Stacks and charges** - Hide the swipe and timer at a count.
+- **Keep bright** - Charge and stack looks can keep texts at 0%.
+
+### Improvements
+
+- **Add a trigger** - Every trigger in one wide view.
+- **Time left** - Own colors for the time text, and colors can blend.
+- **Resource text** - Shows what a cast costs or adds.
+- **Ready text** - Can have its own place.
+- **Charge count** - Own color while the spell can't be used.
+- **Castbars** - Fill direction, your latency, and a can't-interrupt border color.
+- **Item Finds** - 104 raid items name their boss.
+- **Item Finds** - New drop places for 59 more items.
+
+### Bug Fixes
+
+- **Castbars** - Hidden casts no longer flash when they end.
+- **Custom text** - Always shows on aura icons that hide while missing.
+- **Custom text 2 and 3** - Keep their own font while the aura is up.
+- **Stacks** - A hidden look hides everything again beside a dimmed one.
+- **Can't use it** - Its look stays on when you're also out of range.
+- **Resource bars** - Switching to points leaves no old pieces behind.
+- **Aura Bar Groups** - Segmented bars keep their segments with Close gaps on.
+- **Aura groups** - One row stays one row when sorted by time left.
+- **Ammo and trinkets** - Possible fix for pictures lost after a loading screen.
+- **Export** - The first Export after a reload selects its text, ready to copy.
+- **Aura icons with totems** - Show the picture of the totem that is out.
+
 ## 3.6.0
 
 Spell lists you drag, easier triggers and fading bars.

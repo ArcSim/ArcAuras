@@ -151,6 +151,13 @@ function Schema.TexTimeLook(rec)
     if Schema.TexAura(rec) then return Schema.TexMode(rec) == "show" end
     return not Schema.TexValue(rec)
 end
+-- the time text's colours by the time left: every source with a time
+function Schema.TexTimeText(rec) return not Schema.TexValue(rec) end
+-- time step i of those is in use
+function Schema.TexTimeStep(rec, i)
+    return Schema.TexTimeText(rec) and Schema.TexR(rec, "texstate", "timeTextOn") == true
+        and (tonumber(Schema.TexR(rec, "texstate", "timeTextCount")) or 1) >= i
+end
 -- a text on the picture is switched on (the stack count only on an aura's)
 function Schema.TexAnyText(rec)
     if Schema.TexR(rec, "pictext", "ptTimeShow") == true and not Schema.TexValue(rec) then return true end
@@ -655,6 +662,31 @@ local function ChargeCountShows(rec)
 end
 Schema.ChargeCountShows = ChargeCountShows
 Schema.CountGateShows = CountGateShows
+
+-- What a count state's look leaves showing at opacity 0. The texts alone: not
+-- on a cooldown icon an aura draws over, its countdown sits under the aura.
+Schema.COUNT_KEEP_LABELS = { none = "Nothing", labels = "Custom texts", texts = "All texts", rest = "All but the art" }
+Schema.COUNT_KEEP_IF = { texts = function(rec)
+    local DA = NS.DriverAura
+    return not (DA ~= nil and DA.ButtonOver ~= nil and DA.ButtonOver(rec) == true)
+end }
+
+-- Hide swipe and countdown on count state `pre` (sec, n its slot): offered where
+-- it can be drawn (DriverAura.SwipeHideOK / StackSwipeOK) and the state leaves a
+-- swipe or a countdown to hide.
+function Schema.CountSwipeGate(sec, pre, n)
+    local stacks = sec == "auraActive"
+    return function(rec)
+        if not (stacks and CountGateShows or ChargeCountShows)(rec) then return false end
+        local DA, Store = NS.DriverAura, NS.Store
+        local ok
+        if stacks then ok = DA.StackSwipeOK(rec, n) else ok = DA.SwipeHideOK(rec) end
+        if not ok then return false end
+        if (tonumber(Store.Resolve(rec, sec, pre .. "Alpha")) or 1) > 0 then return true end
+        local keep = Store.Resolve(rec, sec, pre .. "Keep")
+        return keep == "rest" or keep == "texts"
+    end
+end
 
 -- A count state's rule: when it holds.
 Schema.COUNT_RULES = { "any", "least", "most", "exactly", "between" }
@@ -1420,7 +1452,7 @@ Schema.icon = {
             label = "Up to charges", dep = { field = "chargesRule", value = "between" } },
         chargesAlpha = { d = 1, t = "num", min = 0, max = 1, kinds = SPT, showIf = ChargeCountShows,
             label = "Opacity at that count", dep = { field = "chargesRule", notValue = "any" },
-            desc = "The icon's art and border at this opacity while the rule holds. 0% hides the whole icon, texts and glows too." },
+            desc = "Art and border at this opacity while it holds; texts and the swipe stay bright. 0% hides all but what Keep bright names." },
         chargesDesaturate = { d = false, t = "bool", kinds = SPT, showIf = ChargeCountShows,
             label = "Desaturate at that count", dep = { field = "chargesRule", notValue = "any" } },
         chargesTintEnabled = { d = false, t = "bool", kinds = SPT, showIf = ChargeCountShows,
@@ -1428,6 +1460,14 @@ Schema.icon = {
         chargesTintColor = { d = { 1, 0.3, 0.3, 1 }, t = "color", kinds = SPT, showIf = ChargeCountShows,
             label = "Tint color at that count",
             dep = { { field = "chargesRule", notValue = "any" }, { field = "chargesTintEnabled" } } },
+        chargesKeep = { d = "none", t = "enum", values = { "none", "labels", "texts", "rest" }, labels = Schema.COUNT_KEEP_LABELS,
+            valueIf = Schema.COUNT_KEEP_IF, kinds = SPT, showIf = ChargeCountShows, label = "Keep bright at that count",
+            desc = "What still shows at 0%. All but the art: the swipe, the texts and the glows stay.",
+            dep = { { field = "chargesRule", notValue = "any" }, { field = "chargesAlpha", value = 0 } } },
+        -- at any opacity; its showIf comes with the slots (Schema.CountSwipeGate)
+        chargesHideSwipe = { d = false, t = "bool", kinds = SPT, label = "Hide swipe and countdown",
+            desc = "No swipe, edge or countdown at this count. The art, the count, custom texts and glows stay.",
+            dep = { field = "chargesRule", notValue = "any" } },
         -- Recharging: a charge spell with a charge left and another on its way,
         -- a state with its own look (a save from before keeps what it showed:
         -- Store.KeepRechargeLook).
@@ -1607,6 +1647,14 @@ Schema.icon = {
             label = "Custom text anchor", dep = { field = "labelText", nonempty = true } },
         labelX = { adv = "text", d = 0, t = "int", min = -200, max = 200, label = "Custom text X", dep = { field = "labelText", nonempty = true } },
         labelY = { adv = "text", d = 0, t = "int", min = -200, max = 200, label = "Custom text Y", dep = { field = "labelText", nonempty = true } },
+        labelShadow = { adv = "text", d = false, t = "bool", label = "Custom text shadow", short = "Shadow",
+            dep = { field = "labelText", nonempty = true } },
+        labelShadowColor = { adv = "text", d = { 0, 0, 0, 1 }, t = "color", alpha = true, label = "Custom text shadow color", short = "Shadow color",
+            dep = { { field = "labelText", nonempty = true }, { field = "labelShadow" } } },
+        labelShadowX = { adv = "text", d = 1, t = "int", min = -5, max = 5, label = "Custom text shadow X", short = "Shadow X",
+            dep = { { field = "labelText", nonempty = true }, { field = "labelShadow" } } },
+        labelShadowY = { adv = "text", d = -1, t = "int", min = -5, max = 5, label = "Custom text shadow Y", short = "Shadow Y",
+            dep = { { field = "labelText", nonempty = true }, { field = "labelShadow" } } },
         labelStrata = { adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, label = "Custom text strata",
             showIf = function(r) return Schema.LabelStrataShows(r, "") end,
             dep = { field = "labelText", nonempty = true } },
@@ -1635,6 +1683,14 @@ Schema.icon = {
             label = "Custom text 2 anchor", dep = { field = "labelText2", nonempty = true } },
         labelX2 = { adv = "text", d = 0, t = "int", min = -200, max = 200, label = "Custom text 2 X", dep = { field = "labelText2", nonempty = true } },
         labelY2 = { adv = "text", d = 0, t = "int", min = -200, max = 200, label = "Custom text 2 Y", dep = { field = "labelText2", nonempty = true } },
+        labelShadow2 = { adv = "text", d = false, t = "bool", label = "Custom text 2 shadow", short = "Shadow",
+            dep = { field = "labelText2", nonempty = true } },
+        labelShadowColor2 = { adv = "text", d = { 0, 0, 0, 1 }, t = "color", alpha = true, label = "Custom text 2 shadow color", short = "Shadow color",
+            dep = { { field = "labelText2", nonempty = true }, { field = "labelShadow2" } } },
+        labelShadowX2 = { adv = "text", d = 1, t = "int", min = -5, max = 5, label = "Custom text 2 shadow X", short = "Shadow X",
+            dep = { { field = "labelText2", nonempty = true }, { field = "labelShadow2" } } },
+        labelShadowY2 = { adv = "text", d = -1, t = "int", min = -5, max = 5, label = "Custom text 2 shadow Y", short = "Shadow Y",
+            dep = { { field = "labelText2", nonempty = true }, { field = "labelShadow2" } } },
         labelStrata2 = { adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, label = "Custom text 2 strata",
             showIf = function(r) return Schema.LabelStrataShows(r, "2") end,
             dep = { field = "labelText2", nonempty = true } },
@@ -1657,6 +1713,14 @@ Schema.icon = {
             label = "Custom text 3 anchor", dep = { field = "labelText3", nonempty = true } },
         labelX3 = { adv = "text", d = 0, t = "int", min = -200, max = 200, label = "Custom text 3 X", dep = { field = "labelText3", nonempty = true } },
         labelY3 = { adv = "text", d = 0, t = "int", min = -200, max = 200, label = "Custom text 3 Y", dep = { field = "labelText3", nonempty = true } },
+        labelShadow3 = { adv = "text", d = false, t = "bool", label = "Custom text 3 shadow", short = "Shadow",
+            dep = { field = "labelText3", nonempty = true } },
+        labelShadowColor3 = { adv = "text", d = { 0, 0, 0, 1 }, t = "color", alpha = true, label = "Custom text 3 shadow color", short = "Shadow color",
+            dep = { { field = "labelText3", nonempty = true }, { field = "labelShadow3" } } },
+        labelShadowX3 = { adv = "text", d = 1, t = "int", min = -5, max = 5, label = "Custom text 3 shadow X", short = "Shadow X",
+            dep = { { field = "labelText3", nonempty = true }, { field = "labelShadow3" } } },
+        labelShadowY3 = { adv = "text", d = -1, t = "int", min = -5, max = 5, label = "Custom text 3 shadow Y", short = "Shadow Y",
+            dep = { { field = "labelText3", nonempty = true }, { field = "labelShadow3" } } },
         labelStrata3 = { adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, label = "Custom text 3 strata",
             showIf = function(r) return Schema.LabelStrataShows(r, "3") end,
             dep = { field = "labelText3", nonempty = true } },
@@ -2093,7 +2157,7 @@ Schema.icon = {
             label = "Up to stacks", dep = { field = "stacksRule", value = "between" } },
         stacksAlpha = { d = 1, t = "num", min = 0, max = 1, kinds = AAX, showIf = CountGateShows,
             label = "Opacity at that count", dep = { field = "stacksRule", notValue = "any" },
-            desc = "The icon's art and border at this opacity while the rule holds. 0% hides the whole icon, texts and glows too." },
+            desc = "Art and border at this opacity while it holds; texts and the swipe stay bright. 0% hides all but what Keep bright names." },
         stacksDesaturate = { d = false, t = "bool", kinds = AAX, showIf = CountGateShows,
             label = "Desaturate at that count", dep = { field = "stacksRule", notValue = "any" } },
         stacksTintEnabled = { d = false, t = "bool", kinds = AAX, showIf = CountGateShows,
@@ -2101,6 +2165,13 @@ Schema.icon = {
         stacksTintColor = { d = { 1, 0.3, 0.3, 1 }, t = "color", kinds = AAX, showIf = CountGateShows,
             label = "Tint color at that count",
             dep = { { field = "stacksRule", notValue = "any" }, { field = "stacksTintEnabled" } } },
+        stacksKeep = { d = "none", t = "enum", values = { "none", "texts", "rest" }, labels = Schema.COUNT_KEEP_LABELS,
+            kinds = AAX, showIf = CountGateShows, label = "Keep bright at that count",
+            desc = "What still shows at 0%. All but the art: the swipe, the texts and the glows stay.",
+            dep = { { field = "stacksRule", notValue = "any" }, { field = "stacksAlpha", value = 0 } } },
+        stacksHideSwipe = { d = false, t = "bool", kinds = AU, label = "Hide swipe and countdown",
+            desc = "No swipe, edge or countdown at this count. The art, the count, custom texts and glows stay.",
+            dep = { field = "stacksRule", notValue = "any" } },
         -- Only its glows draws no art: this draws the icon at the count
         stacksShowArt = { d = false, t = "bool", kinds = SPX, label = "Show the icon",
             showIf = function(rec)
@@ -2675,10 +2746,15 @@ Schema.COUNT_GLOW_LABELS = { Glow = "Glow at that count", GlowType = "Glow style
     GlowIntensity = "Glow intensity", GlowXOffset = "Glow X offset", GlowYOffset = "Glow Y offset",
     GlowMoveX = "Glow move X", GlowMoveY = "Glow move Y", GlowLevel = "Glow frame level" }
 -- Several stacks states on one icon (dim at 1 to 4, glow at 5): slot 1 is
--- stacks*, the others stacks2*, stacks3*, each the same rows as slot 1.
-Schema.STACK_SLOTS = 3
-Schema.STACK_LOOK_PARTS = { "Rule", "A", "B", "Alpha", "Desaturate", "TintEnabled", "TintColor", "ShowArt" }
+-- stacks*, the others stacks2* to stacks6*, each the same rows as slot 1. The
+-- charges states the same way: charges*, charges2* to charges6*.
+Schema.STACK_SLOTS = 6
+Schema.STACK_LOOK_PARTS = { "Rule", "A", "B", "Alpha", "Desaturate", "TintEnabled", "TintColor", "Keep", "HideSwipe",
+    "ShowArt" }
 function Schema.StackPre(n) return (n and n > 1) and ("stacks" .. n) or "stacks" end
+Schema.CHARGE_SLOTS = 6
+Schema.CHARGE_LOOK_PARTS = { "Rule", "A", "B", "Alpha", "Desaturate", "TintEnabled", "TintColor", "Keep", "HideSwipe" }
+function Schema.ChargePre(n) return (n and n > 1) and ("charges" .. n) or "charges" end
 do
     local function copy(v)
         if type(v) ~= "table" then return v end
@@ -2686,20 +2762,38 @@ do
         for k, x in pairs(v) do t[k] = copy(x) end
         return t
     end
-    local fields = Schema.icon.auraActive.fields
-    for n = 2, Schema.STACK_SLOTS do
-        local pre = Schema.StackPre(n)
-        for _, part in ipairs(Schema.STACK_LOOK_PARTS) do
-            local from = fields["stacks" .. part]
+    local function Slot(fields, base, pre, parts)
+        for _, part in ipairs(parts) do
+            local from = fields[base .. part]
             local def = {}
             for k, v in pairs(from) do def[k] = v end
             def.d = copy(from.d)
             if from.dep then
                 def.dep = copy(from.dep)
-                for _, d in ipairs(def.dep.field and { def.dep } or def.dep) do d.field = d.field:gsub("^stacks", pre) end
+                for _, d in ipairs(def.dep.field and { def.dep } or def.dep) do d.field = d.field:gsub("^" .. base, pre) end
             end
             fields[pre .. part] = def
         end
+    end
+    for n = 2, Schema.STACK_SLOTS do
+        Slot(Schema.icon.auraActive.fields, "stacks", Schema.StackPre(n), Schema.STACK_LOOK_PARTS)
+    end
+    for n = 2, Schema.CHARGE_SLOTS do
+        Slot(Schema.icon.states.fields, "charges", Schema.ChargePre(n), Schema.CHARGE_LOOK_PARTS)
+    end
+    for n = 1, Schema.STACK_SLOTS do
+        local pre = Schema.StackPre(n)
+        local fields = Schema.icon.auraActive.fields
+        fields[pre .. "HideSwipe"].showIf = Schema.CountSwipeGate("auraActive", pre, n)
+        -- the two cannot both be drawn on one icon (DriverAura.StackSwipeOK)
+        fields[pre .. "Keep"].valueIf = { texts = function(rec)
+            local DA = NS.DriverAura
+            return DA == nil or DA.StackTextsOK == nil or DA.StackTextsOK(rec, n)
+        end }
+    end
+    for n = 1, Schema.CHARGE_SLOTS do
+        local pre = Schema.ChargePre(n)
+        Schema.icon.states.fields[pre .. "HideSwipe"].showIf = Schema.CountSwipeGate("states", pre, n)
     end
 end
 do
@@ -2710,8 +2804,9 @@ do
         for k, x in pairs(v) do t[k] = copy(x) end
         return t
     end
-    local counts = { { "states", "charges", SPT, ChargeCountShows } }
-    for n = Schema.STACK_SLOTS, 1, -1 do table.insert(counts, 1, { "auraActive", Schema.StackPre(n), AAX, CountGateShows }) end
+    local counts = {}
+    for n = 1, Schema.STACK_SLOTS do counts[#counts + 1] = { "auraActive", Schema.StackPre(n), AAX, CountGateShows } end
+    for n = 1, Schema.CHARGE_SLOTS do counts[#counts + 1] = { "states", Schema.ChargePre(n), SPT, ChargeCountShows } end
     for _, st in ipairs(counts) do
         local fields, pre = Schema.icon[st[1]].fields, st[2]
         local rule = { field = pre .. "Rule", notValue = "any" }
@@ -2928,8 +3023,9 @@ do
         { "states", "warn" }, { "states", "toggle" }, { "states", "assist" }, { "states", "range" },
         { "states", "recharge" }, { "states", "totemRange" }, { "states", "idle" }, { "auraActive", "active" },
         { "states", "unusable" }, { "states", "nomana" }, { "states", "out" }, { "states", "stock" },
-        { "states", "noWeapon" },
-        { "auraActive", "stacks" }, { "auraActive", "stacks2" }, { "auraActive", "stacks3" }, { "states", "charges" } }
+        { "states", "noWeapon" } }
+    for n = 1, Schema.STACK_SLOTS do lanes[#lanes + 1] = { "auraActive", Schema.StackPre(n) } end
+    for n = 1, Schema.CHARGE_SLOTS do lanes[#lanes + 1] = { "states", Schema.ChargePre(n) } end
     for k = 1, Schema.EXT_SLOTS do lanes[#lanes + 1] = { "states", "xt" .. k } end
     for _, ln in ipairs(lanes) do
         local sec, pre = ln[1], ln[2]
@@ -2951,7 +3047,7 @@ do
                 desc = "A dim dark line along the edge, under the moving lines.",
                 dep = { { field = sw }, { field = ty, value = "pixel" } } })
             -- the aura's Active glow and the count glows draw their own art, which has no fade
-            if pre ~= "active" and not pre:find("^stacks") and pre ~= "charges" then
+            if pre ~= "active" and not pre:find("^stacks") and not pre:find("^charges") then
                 fields[pre .. "GlowFadeOut"] = Lane({ adv = "glow", d = 0, t = "num", min = 0, max = 1, step = 0.05,
                     fmt = "%g", label = Schema.LANE_LABELS.fade:format(word),
                     desc = "How long the button glow takes to fade when it stops. 0: it goes at once.",
@@ -3266,7 +3362,8 @@ Schema.SPECIAL_TEXTS = {
 do
     local fields = Schema.icon.label.fields
     local BASES = { "labelText", "labelFont", "labelPinTo", "labelPinTarget", "labelSize", "labelColor",
-        "labelAnchor", "labelX", "labelY", "labelStrata", "labelShowReady", "labelShowCooldown" }
+        "labelAnchor", "labelX", "labelY", "labelStrata", "labelShowReady", "labelShowCooldown",
+        "labelShadow", "labelShadowColor", "labelShadowX", "labelShadowY" }
     for _, t in ipairs(Schema.SPECIAL_TEXTS) do
         local suf = t.suf
         for _, base in ipairs(BASES) do
@@ -3281,7 +3378,10 @@ do
             def.kinds = SPC
             local lbl = (src.label or base):gsub("^Custom text 2", t.word, 1)
             def.label = (lbl:gsub("custom text 2", t.word:lower(), 1))
-            if src.dep then def.dep = { field = "labelText" .. suf, nonempty = true } end
+            if src.dep then
+                def.dep = { field = "labelText" .. suf, nonempty = true }
+                if src.dep[2] then def.dep = { def.dep, { field = "labelShadow" .. suf } } end
+            end
             if base == "labelAnchor" then def.d = t.anchor end
             if base == "labelStrata" then def.showIf = function(r) return Schema.LabelStrataShows(r, suf) end end
             if base == "labelShowReady" then
@@ -4116,21 +4216,23 @@ function Schema.CdSolid(rec)
     return type(rec) == "table" and rec.barKind == "cooldown" and (rec.barMode or "duration") == "duration"
         and S ~= nil and S.Resolve ~= nil and S.Resolve(rec, "fill", "fillMode") == "solid"
 end
--- The bars that can be a ring (fill.shape): aura, custom and totem bars, and
--- cooldown bars that show the time (a charge bar is a row of slots).
-Schema.RING_KINDS = { cooldown = true, aura = true, timer = true, totembar = true }
-Schema.RING_MODES = { cooldown = { duration = true } }
-function Schema.CanRing(kind, mode)
-    local m = Schema.RING_MODES[kind]
-    return Schema.RING_KINDS[kind] == true and (m == nil or m[mode or "duration"] == true)
+-- The bars that can be a ring (fill.shape): cooldown, charge, aura, custom,
+-- totem and resource bars.
+Schema.RING_KINDS = { cooldown = true, aura = true, timer = true, totembar = true, resource = true }
+function Schema.CanRing(kind)
+    return Schema.RING_KINDS[kind] == true
 end
 function Schema.BarRing(rec)
     local S = NS.Store
-    return type(rec) == "table" and Schema.CanRing(rec.barKind, rec.barMode)
+    return type(rec) == "table" and Schema.CanRing(rec.barKind)
         and S ~= nil and S.Resolve ~= nil and S.Resolve(rec, "fill", "shape") == "ring"
 end
 -- a straight bar's rows (border, orientation, gradient, padding): gone on a ring
 function Schema.NotRing(rec) return not Schema.BarRing(rec) end
+Schema.RING_SIDES = { TOP = "Outside the ring", BOTTOM = "Inside the ring", CENTER = "On the ring" }
+-- A fill a game-driven aura piece may colour: one straight fill (the piece is
+-- cut along the fill's edge, and a ring's edge turns).
+function Schema.ResAuraFillOK(rec) return Schema.ResColorsOK(rec) and Schema.NotRing(rec) end
 -- A stack bar whose segments each wear their own border: no one fill to pad or mark
 function Schema.EachSegment(rec)
     local S = NS.Store
@@ -4151,6 +4253,22 @@ function Schema.PlayerCast(rec)
     return type(rec) == "table" and rec.barKind == "cast"
         and ((rec.driver and rec.driver.unit) or "player") == "player"
 end
+-- a castbar showing your target's or focus's casts
+function Schema.OtherCast(rec)
+    local u = type(rec) == "table" and rec.barKind == "cast" and rec.driver and rec.driver.unit
+    return u == "target" or u == "focus"
+end
+-- a castbar; with several bars picked at once, every one of them
+function Schema.AllCast(rec)
+    if type(rec) ~= "table" or rec.barKind ~= "cast" then return false end
+    for _, id in ipairs(rec._adIds or {}) do
+        local r = NS.Store.Get(id)
+        if not (r and r.barKind == "cast") then return false end
+    end
+    return true
+end
+-- Casts the game marks as important: retail only.
+Schema.IMPORTANT_KINDS = NS.IsForever == true and {} or BK_CAST
 -- Every kind but range bars, whose plate is always full in its band's colour: no
 -- fill colour, fill direction or tick marks there.
 local BK_NOTRANGE = { cooldown = true, aura = true, timer = true, stack = true, swing = true,
@@ -4189,6 +4307,13 @@ local TEXT_ANCHOR_LABELS = {
     OUTERBOTTOMLEFT = "Below, left", OUTERBOTTOMRIGHT = "Below, right",
 }
 Schema.TEXT_ANCHOR_LABELS = TEXT_ANCHOR_LABELS
+
+-- The Ready text's offset until one is set: the duration text's while both hang
+-- on the same spot, none once it has a spot of its own.
+function Schema.ReadyOffset(rec, field)
+    local S = NS.Store
+    return S.Resolve(rec, "text", "readyAnchor") == S.Resolve(rec, "text", "durAnchor") and S.Resolve(rec, "text", field) or 0
+end
 
 -- Every position offset defaults to 0: 0 means on the anchor point, nothing
 -- hidden. These were the old defaults, which a record from before keeps
@@ -4456,6 +4581,35 @@ Schema.bar = {
             desc = "Casts you cannot interrupt take this color. The game hides this from addons in combat, so it can only change the bar's look." },
         castLockColor = { d = { 0.62, 0.64, 0.68, 1 }, t = "color", alpha = true, kinds = BK_CAST, label = "Can't be interrupted color",
             dep = { field = "castLockOn" } },
+        -- The Effects tab's cards on Can't be interrupted: the card is the
+        -- switch. The fill is on by default, so every bar keeps its look.
+        castLockFill = { d = true, t = "bool", noDefault = true, inherit = false, kinds = BK_CAST, label = "Fill color",
+            dep = { field = "castLockOn" } },
+        castLockBorder = { d = false, t = "bool", kinds = BK_CAST, label = "Border color when it can't be interrupted",
+            dep = { field = "castLockOn" } },
+        castLockBorderColor = { d = { 0.3, 0.3, 0.5, 1 }, t = "color", alpha = true, kinds = BK_CAST, label = "Can't be interrupted border color",
+            dep = { { field = "castLockOn" }, { field = "castLockBorder" } } },
+        -- A target's or focus's cast while your own interrupt is on cooldown
+        -- (Bars\AD_CastUnit.lua); which spell that is comes from Core\AD_Interrupts.lua.
+        castKickOn = { d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Own color while your interrupt is on cooldown",
+            desc = "The bar takes this color while you can't interrupt the cast yet, and goes back once your interrupt is ready." },
+        castKickColor = { d = { 0.55, 0.55, 0.55, 1 }, t = "color", alpha = true, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Interrupt on cooldown color", dep = { field = "castKickOn" } },
+        -- A cast the game marks as important. The answer is secret, so it only
+        -- ever reaches the color and alpha setters.
+        castImpOn = { d = false, t = "bool", kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast, label = "Own color for important casts",
+            desc = "Casts the game marks as important take this color." },
+        castImpFill = { d = true, t = "bool", noDefault = true, inherit = false, kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast,
+            label = "Fill color", dep = { field = "castImpOn" } },
+        castImpColor = { d = { 1, 0.3, 0.3, 1 }, t = "color", alpha = true, kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast,
+            label = "Important cast color", dep = { field = "castImpOn" } },
+        castImpGlow = { d = false, t = "bool", kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast, label = "Glow on important casts",
+            dep = { field = "castImpOn" } },
+        castImpGlowType = { d = "pixel", t = "enum", values = { "pixel", "autocast" }, labels = GLOW_STYLE_LABELS,
+            kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast, label = "Glow style",
+            dep = { { field = "castImpOn" }, { field = "castImpGlow" } } },
+        castImpGlowColor = { d = { 1, 0.2, 0.2, 1 }, t = "color", alpha = true, kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast,
+            label = "Glow color", dep = { { field = "castImpOn" }, { field = "castImpGlow" } } },
         -- An empowered cast: each stage, from the start to the first divider
         -- and on to the hold, in its own color. The count is how many colors
         -- the editor lists and the edit sample shows; a cast uses its own
@@ -4492,8 +4646,7 @@ Schema.bar = {
         -- gradient, padding and texture rows go (Schema.NotRing). onSet sizes
         -- it square and centres its time (Store.SetBarShape).
         shape = { inherit = false, d = "bar", t = "enum", values = { "bar", "ring" },
-            labels = { bar = "A straight bar", ring = "A ring" }, kinds = Schema.RING_KINDS,
-            kindModes = Schema.RING_MODES, label = "Shape",
+            labels = { bar = "A straight bar", ring = "A ring" }, kinds = Schema.RING_KINDS, label = "Shape",
             showIf = function() return Enum ~= nil and Enum.StatusBarRenderMode ~= nil end,
             onSet = function(rec, v)
                 if NS.Store and NS.Store.SetBarShape then NS.Store.SetBarShape(rec, v, true) end
@@ -4502,13 +4655,13 @@ Schema.bar = {
             values = { "xthin", "thin", "slim", "narrow", "medium", "bold", "thick" },
             labels = { xthin = "Extra thin", thin = "Thin", slim = "Slim", narrow = "Narrow", medium = "Medium",
                 bold = "Bold", thick = "Thick" }, kinds = Schema.RING_KINDS,
-            kindModes = Schema.RING_MODES, label = "Ring thickness", dep = { field = "shape", value = "ring" } },
+            label = "Ring thickness", dep = { field = "shape", value = "ring" } },
         ringStart = { inherit = false, d = 0, t = "int", min = 0, max = 359, kinds = Schema.RING_KINDS,
-            kindModes = Schema.RING_MODES, label = "Ring starts at (degrees from the top)",
+            label = "Ring starts at (degrees from the top)",
             dep = { field = "shape", value = "ring" } },
         ringDir = { inherit = false, d = "cw", t = "enum", values = { "cw", "ccw" },
             labels = { cw = "Clockwise", ccw = "Counterclockwise" }, kinds = Schema.RING_KINDS,
-            kindModes = Schema.RING_MODES, label = "Ring runs", dep = { field = "shape", value = "ring" } },
+            label = "Ring runs", dep = { field = "shape", value = "ring" } },
         orientation = { inherit = false, d = "HORIZONTAL", t = "enum", values = { "HORIZONTAL", "VERTICAL" }, label = "Orientation",
             labels = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" },
             kindModes = { cooldown = { duration = true } },
@@ -4521,6 +4674,10 @@ Schema.bar = {
         reverseFill = { d = false, t = "bool", label = "Reverse fill", kinds = BK_TINT,
             kindModes = { cooldown = { duration = true } },
             showIf = function(rec) return not Schema.CdSolid(rec) and not Schema.BarRing(rec) end },
+        -- What the time does to a castbar's fill; Reverse fill turns the bar
+        -- around instead.
+        castFill = { d = "fill", t = "enum", values = { "fill", "drain" }, kinds = BK_CAST, label = "Fill direction",
+            labels = { fill = "Casts fill, channels drain", drain = "Casts drain, channels fill" } },
         -- Cooldowns drain toward ready; swing bars fill (dk: per-kind
         -- defaults). Duration mode only: a stack fill is a count, not a timer.
         -- "solid", cooldown bars only: a still full block while on cooldown,
@@ -4792,13 +4949,14 @@ Schema.bar = {
         -- reached.
         style = { inherit = false, d = "bar", t = "enum", values = { "bar", "pips" }, label = "Style",
             labels = { bar = "Bar", pips = "Pips (one per point)" } },
+        -- On a ring each point is an arc of it: no shape, width or height.
         pipShape = { d = "square", t = "enum", values = { "square", "circle", "diamond" }, label = "Pip shape",
-            dep = { field = "style", value = "pips" } },
+            showIf = Schema.NotRing, dep = { field = "style", value = "pips" } },
         -- Each pip is pipWidth x pipHeight pixel units and the bar frame fits
         -- the row; Bar Size's scale and opacity still apply.
-        pipWidth = { d = 28, t = "int", min = 4, max = 128, label = "Pip width",
+        pipWidth = { d = 28, t = "int", min = 4, max = 128, label = "Pip width", showIf = Schema.NotRing,
             dep = { field = "style", value = "pips" } },
-        pipHeight = { d = 28, t = "int", min = 4, max = 128, label = "Pip height",
+        pipHeight = { d = 28, t = "int", min = 4, max = 128, label = "Pip height", showIf = Schema.NotRing,
             dep = { field = "style", value = "pips" } },
         -- Gap between cells, in pixel units; 0 = touching.
         pipSpacing = { d = 4, t = "int", min = 0, max = 20, label = "Pip spacing",
@@ -4825,7 +4983,7 @@ Schema.bar = {
         rechargeDir = { d = "bar", t = "enum", values = { "bar", "right", "left", "up", "down" },
             labels = { bar = "With the bar", right = "Left to right", left = "Right to left",
                 up = "Bottom to top", down = "Top to bottom" }, label = "Recharge direction",
-            showIf = function(rec) return Schema.Recharges(rec) end },
+            showIf = function(rec) return Schema.Recharges(rec) and Schema.NotRing(rec) end },
         rechargeColorEnabled = { d = false, t = "bool", label = "Recharge color",
             desc = "Off: a recharging point is its own color at half brightness.",
             showIf = function(rec) return Schema.Recharges(rec) end },
@@ -4879,6 +5037,17 @@ Schema.bar = {
         iconShield = { d = false, t = "bool", kinds = BK_CAST, label = "Shield on casts that can't be interrupted" },
         iconShieldSize = { d = 0, t = "int", min = 0, max = 96, kinds = BK_CAST,
             label = "Shield size (0 = automatic)", dep = { field = "iconShield" } },
+        -- A target's or focus's raid marker beside its castbar (Bars\AD_CastUnit.lua).
+        markerShow = { d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Raid marker",
+            desc = "The caster's raid marker beside the bar while it casts." },
+        markerSize = { d = 32, t = "int", min = 8, max = 96, kinds = BK_CAST, showIf = Schema.OtherCast, label = "Marker size",
+            dep = { field = "markerShow" } },
+        markerSide = { d = "LEFT", t = "enum", values = { "LEFT", "RIGHT", "TOP", "BOTTOM", "CENTER" }, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Marker side", dep = { field = "markerShow" } },
+        markerOffsetX = { d = 0, t = "int", min = -200, max = 200, kinds = BK_CAST, showIf = Schema.OtherCast, label = "Marker offset X",
+            dep = { field = "markerShow" } },
+        markerOffsetY = { d = 0, t = "int", min = -200, max = 200, kinds = BK_CAST, showIf = Schema.OtherCast, label = "Marker offset Y",
+            dep = { field = "markerShow" } },
         -- Cast bars: between casts the empty icon box wears the bar's own
         -- background, so the idle bar and its box read as one block.
         iconIdleBg = { d = false, t = "bool", kinds = BK_CAST, label = "Idle icon shows the bar's background",
@@ -4910,6 +5079,8 @@ Schema.bar = {
         -- (the shared CooldownFormatter); timer and swing bars use plain math.
         durDecimalsEnabled = { d = false, t = "bool", kinds = BK_DURC, label = "Duration decimals", short = "Decimals",
             dep = { field = "durShow" } },
+        castTime = { d = "left", t = "enum", values = { "left", "spent", "total" }, kinds = BK_CAST, label = "Time shows",
+            labels = { left = "Time left", spent = "Time spent", total = "Spent of total" }, dep = { field = "durShow" } },
         durDecimalThreshold = { d = 10, t = "int", min = 2, max = 60, kinds = BK_DUR, label = "Decimals below (s)",
             dep = { { field = "durShow" }, { field = "durDecimalsEnabled" } } },
         -- The icons' durationAbbrev for bars: cooldown and aura bars through
@@ -4924,6 +5095,11 @@ Schema.bar = {
         stkPinTo = { inherit = false, d = "own", t = "enum", values = Schema.PIN_TO, labels = Schema.PIN_LABELS, kinds = BK_CST, label = "Stack text pinned to", short = "Pinned to" },
         stkPinTarget = { noDefault = true, inherit = false, d = "", t = "text", kinds = BK_CST, label = "Stack text pin target", short = "Pin target" },
         stkColor = { d = { 0.95, 0.97, 1, 1 }, t = "color", alpha = true, kinds = BK_CST, label = "Stack color", short = "Color" },
+        -- a charge bar only: no other stack text has a spell to ask
+        stkUnusable = { d = false, t = "bool", kinds = BK_CD, label = "Stack color while unusable", short = "Color while unusable",
+            desc = "A color of its own while the spell can't be used, for example with too little power.", dep = { field = "stkShow" } },
+        stkUnusableColor = { d = { 1, 0.4, 0.4, 1 }, t = "color", alpha = true, kinds = BK_CD, label = "Unusable color",
+            dep = { { field = "stkShow" }, { field = "stkUnusable" } } },
         stkHideAtZero = { d = true, t = "bool", kinds = BK_STKZ, label = "Stack hides at zero", short = "Hides at zero" },
         -- The "/max" suffix, built by the stack-mode slot pass. maxCharges is
         -- not secret; the count is never read.
@@ -4944,6 +5120,14 @@ Schema.bar = {
         -- plain max. All of it works in combat.
         resFormat = { d = "value", t = "enum", values = READOUT_VALUES, labels = READOUT_LABELS,
             kinds = BK_RES, label = "Resource text shows", short = "Shows", dep = { field = "resShow" } },
+        -- What the cast under way takes or adds, beside text 1's value: that change is plain
+        -- while the value may not be, so the two are joined and never added up.
+        resChange = { d = false, t = "bool", kinds = BK_RES, label = "Show the change while casting",
+            desc = "3 (-2) for a cost, 3 (+1) for what a cast will add. Gains are learned from your own casts.", dep = { field = "resShow" } },
+        resCostColor = { d = { 1, 0.3, 0.3, 1 }, t = "color", alpha = true, kinds = BK_RES, label = "Text color for a cost", short = "Cost color",
+            dep = { { field = "resShow" }, { field = "resChange" } } },
+        resGainColor = { d = { 0.3, 1, 0.3, 1 }, t = "color", alpha = true, kinds = BK_RES, label = "Text color for a gain", short = "Gain color",
+            dep = { { field = "resShow" }, { field = "resChange" } } },
         -- Texts 2 and 3 have their own format, size, colour and place; outline
         -- and shadow come from text 1.
         resCount = { inherit = false, d = 1, t = "int", min = 1, max = 3, kinds = BK_RES, adds = "resource text",
@@ -5049,6 +5233,9 @@ Schema.bar = {
                 -- the bar's own name, as the player typed it
                 return rec.name or "", true
             end },
+        -- The game cuts a longer name, one it keeps secret too.
+        nameWidth = { d = 0, t = "int", min = 0, max = 600, kinds = BK_CAST, label = "Name width (0 = no limit)",
+            dep = { field = "nameShow" }, desc = "A longer name is cut off with dots." },
         nameSize = { d = 11, t = "int", min = 6, max = 32, label = "Name text size", short = "Size" },
         -- Above the bar at its left end, so it never collides with the stack
         -- text on the bar's left edge.
@@ -5058,21 +5245,68 @@ Schema.bar = {
         namePinTo = { inherit = false, d = "own", t = "enum", values = Schema.PIN_TO, labels = Schema.PIN_LABELS, label = "Name text pinned to", short = "Pinned to" },
         namePinTarget = { noDefault = true, inherit = false, d = "", t = "text", label = "Name text pin target", short = "Pin target" },
         nameColor = { d = { 0.7, 0.78, 0.88, 1 }, t = "color", alpha = true, label = "Name color", short = "Color" },
+        -- A target's or focus's castbar: who casts, and who it casts at. Both
+        -- names are secret in instances; SetText takes them as they are.
+        casterShow = { d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Caster name text", short = "Show" },
+        casterSize = { d = 10, t = "int", min = 6, max = 32, kinds = BK_CAST, showIf = Schema.OtherCast, label = "Caster name size", short = "Size",
+            dep = { field = "casterShow" } },
+        casterAnchor = { d = "OUTERBOTTOMLEFT", t = "enum", values = TEXT_ANCHORS, labels = TEXT_ANCHOR_LABELS, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Caster name anchor", short = "Anchor", dep = { field = "casterShow" } },
+        casterOffsetX = { adv = "text", d = 0, t = "int", min = -100, max = 100, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster name offset X", short = "Offset X", dep = { field = "casterShow" } },
+        casterOffsetY = { adv = "text", d = 0, t = "int", min = -100, max = 100, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster name offset Y", short = "Offset Y", dep = { field = "casterShow" } },
+        casterPinTo = { inherit = false, d = "own", t = "enum", values = Schema.PIN_TO, labels = Schema.PIN_LABELS, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Caster name text pinned to", short = "Pinned to" },
+        casterPinTarget = { noDefault = true, inherit = false, d = "", t = "text", kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster name text pin target", short = "Pin target" },
+        casterColor = { d = { 1, 0.82, 0, 1 }, t = "color", alpha = true, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster name color", short = "Color", dep = { field = "casterShow" } },
+        castAtShow = { d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Caster's target text", short = "Show" },
+        castAtSize = { d = 10, t = "int", min = 6, max = 32, kinds = BK_CAST, showIf = Schema.OtherCast, label = "Caster's target size", short = "Size",
+            dep = { field = "castAtShow" } },
+        castAtAnchor = { d = "OUTERBOTTOMRIGHT", t = "enum", values = TEXT_ANCHORS, labels = TEXT_ANCHOR_LABELS, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Caster's target anchor", short = "Anchor", dep = { field = "castAtShow" } },
+        castAtOffsetX = { adv = "text", d = 0, t = "int", min = -100, max = 100, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster's target offset X", short = "Offset X", dep = { field = "castAtShow" } },
+        castAtOffsetY = { adv = "text", d = 0, t = "int", min = -100, max = 100, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster's target offset Y", short = "Offset Y", dep = { field = "castAtShow" } },
+        castAtPinTo = { inherit = false, d = "own", t = "enum", values = Schema.PIN_TO, labels = Schema.PIN_LABELS, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Caster's target text pinned to", short = "Pinned to" },
+        castAtPinTarget = { noDefault = true, inherit = false, d = "", t = "text", kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster's target text pin target", short = "Pin target" },
+        castAtColor = { d = { 0.6, 0.8, 1, 1 }, t = "color", alpha = true, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Caster's target color", short = "Color", dep = { field = "castAtShow" } },
         readyShow = { d = false, t = "bool", kinds = BK_CD, label = "Ready text" },
         -- trDefault: the shipped "Ready" shows translated in its box, as the
         -- HUD draws it (Bars.ReadyWords); typed words stay as typed
         readyText = { inherit = false, d = "Ready", t = "text", kinds = BK_CD, label = "Ready text string", dep = { field = "readyShow" },
             trDefault = true },
         readyColor = { d = { 0.482, 0.847, 0.561, 1 }, t = "color", alpha = true, kinds = BK_CD, label = "Ready color", dep = { field = "readyShow" } },
+        -- its place is the duration text's until one is picked
+        readyAnchor = { d = "RIGHT", like = function(rec) return NS.Store.Resolve(rec, "text", "durAnchor") end, pushUnset = true, t = "enum",
+            values = TEXT_ANCHORS, labels = TEXT_ANCHOR_LABELS, kinds = BK_CD, label = "Ready anchor", short = "Anchor", dep = { field = "readyShow" } },
+        readyOffsetX = { adv = "text", d = 0, like = function(rec) return Schema.ReadyOffset(rec, "durOffsetX") end, pushUnset = true, t = "int",
+            min = -100, max = 100, kinds = BK_CD, label = "Ready offset X", short = "Offset X", dep = { field = "readyShow" } },
+        readyOffsetY = { adv = "text", d = 0, like = function(rec) return Schema.ReadyOffset(rec, "durOffsetY") end, pushUnset = true, t = "int",
+            min = -100, max = 100, kinds = BK_CD, label = "Ready offset Y", short = "Offset Y", dep = { field = "readyShow" } },
         -- Per-text outlines; the ready text takes the duration text's styling.
         durOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = BK_DURC, label = "Duration outline", short = "Outline" },
         stkOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = BK_CST, label = "Stack outline", short = "Outline" },
         nameOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, label = "Name outline", short = "Outline" },
+        casterOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Caster name outline", short = "Outline", dep = { field = "casterShow" } },
+        castAtOutline = { adv = "text", d = "OUTLINE", t = "enum", values = { "OUTLINE", "THICKOUTLINE", "NONE" }, kinds = BK_CAST,
+            showIf = Schema.OtherCast, label = "Caster's target outline", short = "Outline", dep = { field = "castAtShow" } },
         -- Per-text drop shadow (black, 1px down and right); ready follows dur.
         durShadow = { adv = "text", d = false, t = "bool", kinds = BK_DURC, label = "Duration shadow", short = "Shadow" },
         stkShadow = { adv = "text", d = false, t = "bool", kinds = BK_CST, label = "Stack shadow", short = "Shadow" },
         resShadow = { adv = "text", d = false, t = "bool", kinds = BK_RES, label = "Resource shadow", short = "Shadow" },
         nameShadow = { adv = "text", d = false, t = "bool", label = "Name shadow", short = "Shadow" },
+        casterShadow = { adv = "text", d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Caster name shadow",
+            short = "Shadow", dep = { field = "casterShow" } },
+        castAtShadow = { adv = "text", d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Caster's target shadow",
+            short = "Shadow", dep = { field = "castAtShow" } },
         -- A text's own strata (Core\AD_TextAnchor.lua TA.Strata); the ready
         -- text and texts 2 and 3 take their first's. Not an aura bar's duration
         -- or stack: the game's button draws them.
@@ -5094,11 +5328,18 @@ Schema.bar = {
                 end
                 return Schema.TextStrataShows(r, "text", "namePinTo")
             end },
+        casterStrata = { adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, kinds = BK_CAST, label = "Caster name strata",
+            short = "Strata", dep = { field = "casterShow" },
+            showIf = function(r) return Schema.OtherCast(r) and Schema.TextStrataShows(r, "text", "casterPinTo") end },
+        castAtStrata = { adv = "text", d = "inherit", t = "enum", values = Schema.TEXT_STRATA, kinds = BK_CAST, label = "Caster's target strata",
+            short = "Strata", dep = { field = "castAtShow" },
+            showIf = function(r) return Schema.OtherCast(r) and Schema.TextStrataShows(r, "text", "castAtPinTo") end },
     } },
     -- Cooldown bars evaluate durObj curves (useChargeDur fixed at setup); timer
     -- and swing bars compare plain seconds in the GetTime loop; aura duration
-    -- bars get engine-driven colour layers, so their time never reaches Lua.
-    thresholds = { push = true, kinds = { cooldown = true, timer = true, aura = true, swing = true },
+    -- bars get engine-driven colour layers, so their time never reaches Lua; a
+    -- castbar's steps are a layer of its own (Bars\AD_Castbar.lua).
+    thresholds = { push = true, kinds = { cooldown = true, timer = true, aura = true, swing = true, cast = true },
         kindModes = { aura = { duration = true, stack = true }, timer = { duration = true } }, fields = {
         threshEnabled = { d = false, t = "bool", label = "Threshold colors" },
         -- Bands in play (of three); the others hide and the runtime skips them.
@@ -5117,23 +5358,40 @@ Schema.bar = {
         -- thresholds need it only for the text.
         threshRef = { d = 30, t = "int", min = 1, max = 3600, kinds = { aura = true }, label = "Aura duration (s)", dep = { field = "threshEnabled" } },
         -- Tenths (step 0.1) for swing zones such as the last half second; swing
-        -- bars default to 1 and 0.5 s.
-        thresh2Value = { d = 10, dk = { swing = 1 }, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g",
+        -- and cast bars default to 1 and 0.5 s.
+        thresh2Value = { d = 10, dk = { swing = 1, cast = 1 }, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g",
             label = "Threshold 2 value", dep = { field = "threshEnabled" } },
         thresh2Color = { d = { 0.95, 0.76, 0.31, 1 }, t = "color", alpha = true, label = "Threshold 2 color", dep = { field = "threshEnabled" } },
-        thresh3Value = { d = 5, dk = { swing = 0.5 }, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g",
+        -- the time text's own colour under a step; unset, the step's fill colour
+        -- (solid: the game's countdown text takes no opacity with a colour)
+        thresh2Text = { d = { 1, 1, 1, 1 }, like = function(rec) return NS.Store.Resolve(rec, "thresholds", "thresh2Color") end,
+            pushUnset = true, t = "color", label = "Threshold 2 text color",
+            dep = { { field = "threshEnabled" }, { field = "threshText" } } },
+        thresh3Value = { d = 5, dk = { swing = 0.5, cast = 0.5 }, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g",
             label = "Threshold 3 value",
             dep = { { field = "threshEnabled" }, { field = "threshCount", min = 2 } } },
         thresh3Color = { d = { 0.95, 0.40, 0.40, 1 }, t = "color", alpha = true, label = "Threshold 3 color",
             dep = { { field = "threshEnabled" }, { field = "threshCount", min = 2 } } },
+        thresh3Text = { d = { 1, 1, 1, 1 }, like = function(rec) return NS.Store.Resolve(rec, "thresholds", "thresh3Color") end,
+            pushUnset = true, t = "color", label = "Threshold 3 text color",
+            dep = { { field = "threshEnabled" }, { field = "threshText" }, { field = "threshCount", min = 2 } } },
         thresh4Value = { d = 0, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g",
             label = "Threshold 4 value",
             dep = { { field = "threshEnabled" }, { field = "threshCount", min = 3 } } },
         thresh4Color = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, label = "Threshold 4 color",
             dep = { { field = "threshEnabled" }, { field = "threshCount", min = 3 } } },
+        thresh4Text = { d = { 1, 1, 1, 1 }, like = function(rec) return NS.Store.Resolve(rec, "thresholds", "thresh4Color") end,
+            pushUnset = true, t = "color", label = "Threshold 4 text color",
+            dep = { { field = "threshEnabled" }, { field = "threshText" }, { field = "threshCount", min = 3 } } },
         -- The countdown text takes the same bands (C-side formatter on cooldown
         -- and aura bars, plain math on timer bars).
         threshText = { d = false, t = "bool", label = "Color duration text too", dep = { field = "threshEnabled" } },
+        -- Not on aura bars: the game keeps an aura's time, and draws its
+        -- steps as layers of their own.
+        threshBlend = { d = false, t = "bool", kinds = { cooldown = true, timer = true, swing = true, cast = true },
+            label = "Blend between steps",
+            desc = "The color fades from one step's to the next as the time runs down, instead of switching at each step.",
+            dep = { field = "threshEnabled" } },
         -- The Effects tab's Fill color on Time left: its card is the switch,
         -- no row of its own. On by default, so every bar keeps its look.
         threshFill = { d = true, t = "bool", noDefault = true, inherit = false, label = "Fill color",
@@ -5354,6 +5612,7 @@ Schema.bar = {
         tickIconSize = { d = 0, t = "int", min = 0, max = 64, kinds = BK_RES, label = "Cost icon size (0 = bar height)",
             dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
         tickIconSide = { d = "TOP", t = "enum", values = { "TOP", "BOTTOM", "CENTER" }, kinds = BK_RES, label = "Cost icon side",
+            labelsFn = function(rec) return Schema.BarRing(rec) and Schema.RING_SIDES or nil end,
             dep = { { field = "ticksShow" }, { field = "tickSpellIcons", orShows = function(r) return Schema.ItemMarkIconOn(r) end } } },
         -- A nudge off the spot, snapped to whole pixels: +X right, +Y up whichever way the bar runs.
         tickIconX = { d = 0, t = "int", min = -50, max = 50, kinds = BK_RES, label = "Cost icon X offset",
@@ -5370,6 +5629,11 @@ Schema.bar = {
         castStageMarkColors = { d = false, t = "bool", kinds = BK_CAST, label = "Color per divider",
             desc = "Each divider wears the color of the stage it closes (Fill & Colors > Empowered stages).",
             dep = { field = "castStageMarks" } },
+        -- Where your interrupt is ready again within the cast (Bars\AD_CastUnit.lua).
+        castKickMark = { d = false, t = "bool", kinds = BK_CAST, showIf = Schema.OtherCast, label = "Mark where your interrupt is ready",
+            desc = "While your interrupt is on cooldown, a mark where it comes back during the cast. Shows with tick marks off too." },
+        castKickMarkColor = { d = { 1, 1, 1, 1 }, t = "color", alpha = true, kinds = BK_CAST, showIf = Schema.OtherCast,
+            label = "Interrupt mark color", dep = { field = "castKickMark" } },
         tickColor = { d = { 0, 0, 0, 1 }, t = "color", alpha = true, label = "Tick color", dep = { field = "ticksShow" } },
         -- Custom values only: the nth number typed wears tick colour n (the
         -- Tick color is the first; numbers past six wear the sixth). Per bar
@@ -5394,7 +5658,7 @@ Schema.bar = {
         tickHeightAnchor = { d = "center", t = "enum", values = { "center", "start", "end" }, label = "Tick height anchor", dep = { field = "ticksShow" } },
         -- Along the fill: a thick mark centred on its value, or wholly past it
         -- or before it, so a cost mark can end exactly where the cost is met.
-        tickThicknessAnchor = { d = "center", t = "enum", values = { "center", "start", "end" }, kinds = BK_RES,
+        tickThicknessAnchor = { d = "center", t = "enum", values = { "center", "start", "end" }, kinds = { resource = true, cast = true },
             labels = { center = "Centered on the value", start = "Starts at the value", ["end"] = "Ends at the value" },
             label = "Tick thickness anchor", dep = { field = "ticksShow" } },
         -- Item marks (Bars\AD_ItemTicks.lua): a tick where an item's gain just
@@ -5511,18 +5775,22 @@ Schema.bar = {
     -- Primary resource bars: the cost of the spell being cast, anchored to the
     -- fill's edge rather than computed from the secret value.
     predict = { push = true, inherit = true, kinds = BK_RES, fields = {
-        predictEnabled = { d = false, t = "bool", label = "Show spell cost while casting" },
+        -- From the fill's edge: on a ring that edge is the angle of a power no one may read.
+        predictEnabled = { d = false, t = "bool", label = "Show spell cost while casting", showIf = Schema.NotRing },
         -- Heroic Strike, Cleave, Maul, Raptor Strike wait for the swing, never cast
         predictQueued = { foreverOnly = true, d = false, t = "bool", label = "Also while an ability is queued for your swing",
             desc = "Heroic Strike, Cleave, Maul or Raptor Strike: its cost shows from the moment it is queued until the swing lands.",
+            showIf = Schema.NotRing, dep = { field = "predictEnabled" } },
+        predictColor = { d = { 1, 1, 1, 1 }, t = "color", label = "Cost color", showIf = Schema.NotRing, dep = { field = "predictEnabled" } },
+        predictAlpha = { d = 0.5, t = "num", min = 0.1, max = 1, label = "Cost opacity", showIf = Schema.NotRing,
             dep = { field = "predictEnabled" } },
-        predictColor = { d = { 1, 1, 1, 1 }, t = "color", label = "Cost color", dep = { field = "predictEnabled" } },
-        predictAlpha = { d = 0.5, t = "num", min = 0.1, max = 1, label = "Cost opacity", dep = { field = "predictEnabled" } },
         -- what a cast will add, learned from your own casts (Bars.GainFor)
-        predictGain = { d = false, t = "bool", label = "Show what a cast will add",
+        predictGain = { d = false, t = "bool", label = "Show what a cast will add", showIf = Schema.NotRing,
             desc = "Learned from your own casts: the first cast of a spell teaches it. Shows while you cast." },
-        predictGainColor = { d = { 0.48, 0.85, 0.56, 1 }, t = "color", label = "Gain color", dep = { field = "predictGain" } },
-        predictGainAlpha = { d = 0.5, t = "num", min = 0.1, max = 1, label = "Gain opacity", dep = { field = "predictGain" } },
+        predictGainColor = { d = { 0.48, 0.85, 0.56, 1 }, t = "color", label = "Gain color", showIf = Schema.NotRing,
+            dep = { field = "predictGain" } },
+        predictGainAlpha = { d = 0.5, t = "num", min = 0.1, max = 1, label = "Gain opacity", showIf = Schema.NotRing,
+            dep = { field = "predictGain" } },
     } },
     -- Mana bars: the five-second rule, a spark crossing the bar while spirit
     -- regen waits after a spell that costs mana (Bars\AD_ManaRegen.lua). WoW
@@ -5560,11 +5828,13 @@ Schema.bar = {
         tickSparkColor = { foreverOnly = true, d = { 0.9, 0.95, 1, 0.9 }, t = "color", alpha = true, label = "Tick spark color",
             dep = { field = "tickSpark" } },
         tickSparkWidth = { foreverOnly = true, d = 2, t = "int", min = 1, max = 12, label = "Tick spark width", dep = { field = "tickSpark" } },
-        incoming = { foreverOnly = true, d = false, t = "bool", label = "Incoming mana",
+        -- Past the fill's edge: on a ring that edge is the angle of a power no one may read.
+        incoming = { foreverOnly = true, d = false, t = "bool", label = "Incoming mana", showIf = Schema.NotRing,
             desc = "The mana the next tick adds glows past the fill, brightens as the tick nears, then lands. Empty while the five-second rule runs." },
         incomingColor = { foreverOnly = true, d = { 0.52, 0.72, 0.92, 0.85 }, t = "color", alpha = true, label = "Incoming color",
-            dep = { field = "incoming" } },
-        incomingFlash = { foreverOnly = true, d = false, t = "bool", label = "Flash when a tick lands", dep = { field = "incoming" } },
+            showIf = Schema.NotRing, dep = { field = "incoming" } },
+        incomingFlash = { foreverOnly = true, d = false, t = "bool", label = "Flash when a tick lands",
+            showIf = Schema.NotRing, dep = { field = "incoming" } },
     } },
     -- Health bars: heals, shields and heal absorbs at the health edge. Every
     -- amount is secret, so each overlay is a StatusBar with the health bar's
@@ -5617,9 +5887,12 @@ Schema.bar = {
         hideChannels = { inherit = false, d = false, t = "bool", label = "Hide channels" },
         lockHide = { inherit = false, d = false, t = "bool", label = "Hide casts that can't be interrupted",
             desc = "Hides casts you cannot interrupt. In combat the game hides that from addons, so it cannot drive sounds or alerts." },
+        importantOnly = { inherit = false, d = false, t = "bool", kinds = Schema.IMPORTANT_KINDS, showIf = Schema.OtherCast,
+            label = "Only important casts", desc = "Shows only the casts the game marks as important." },
         -- Your casts only: the editor offers these on a player castbar.
         latencyOn = { d = false, t = "bool", label = "Latency zone",
             desc = "The end of your cast that your connection's delay covers: start the next cast once the fill reaches it." },
+        latencyMs = { d = 0, t = "int", min = 0, max = 1000, label = "Latency (ms, 0 = your connection)", dep = { field = "latencyOn" } },
         latencyColor = { d = { 1, 0.25, 0.2, 0.55 }, t = "color", alpha = true, label = "Latency color", dep = { field = "latencyOn" } },
         -- Where the game's spell queue window opens (the SpellQueueWindow
         -- setting before the cast ends); never on channels.
@@ -5726,6 +5999,7 @@ Schema.bar = {
             labels = { BLEND = "Normal", ADD = "Glow (no black background)" }, label = "Picture blend",
             desc = "Glow adds the picture's light to what is behind it: black turns see-through. Picking art made for it sets it." },
         desat = { d = false, t = "bool", label = "Grey out the picture" },
+        desatAmount = { d = 100, t = "int", min = 5, max = 100, label = "Picture grey (%)", dep = { field = "desat" } },
         -- drawn on Tracking, How it shows, with what a fill follows: each
         -- texture's own (noDefault), so the Defaults page shows every way's look
         mode = { noDefault = true, d = "show", t = "enum", values = { "show", "fill", "ring" },
@@ -5757,6 +6031,12 @@ Schema.bar = {
             showIf = function(rec)
                 return Schema.TexFills(rec) and not Schema.TexByStacks(rec) and not Schema.TexValue(rec)
             end },
+        -- the edges of the picture a fill leaves alone: the part between them
+        -- runs, the rest stands as long as the picture shows
+        fillInsetL = { d = 0, t = "int", min = 0, max = 49, label = "Keep the left edge full (%)", dep = { field = "mode", value = "fill" } },
+        fillInsetR = { d = 0, t = "int", min = 0, max = 49, label = "Keep the right edge full (%)", dep = { field = "mode", value = "fill" } },
+        fillInsetT = { d = 0, t = "int", min = 0, max = 49, label = "Keep the top edge full (%)", dep = { field = "mode", value = "fill" } },
+        fillInsetB = { d = 0, t = "int", min = 0, max = 49, label = "Keep the bottom edge full (%)", dep = { field = "mode", value = "fill" } },
         -- a ring: where it starts (degrees clockwise from the top) and its way round
         ringStart = { d = 0, t = "int", min = 0, max = 359, label = "Ring starts at (degrees from the top)",
             dep = { field = "mode", value = "ring" } },
@@ -5909,6 +6189,28 @@ Schema.bar = {
             showIf = function(rec) return Schema.TexTimeLook(rec) and rec.driver and rec.driver.source ~= "rules" end },
         timeColor = { d = { 1, 0.25, 0.25, 1 }, t = "color", alpha = true, label = "Color under it",
             dep = { field = "timeOn" }, showIf = function(rec) return Schema.TexTimeLook(rec) end },
+        -- the time text's own colour under up to four times left, in seconds: the
+        -- countdown's formatter wears them, so no time and no length is read
+        -- (solid: a colour inside a countdown text has no opacity)
+        timeTextOn = { d = false, t = "bool", label = "Color the time text by time left", showIf = Schema.TexTimeText },
+        timeText2Value = { d = 10, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g", label = "Threshold 2 value",
+            showIf = function(r) return Schema.TexTimeStep(r, 1) end },
+        timeText2Color = { d = { 0.95, 0.76, 0.31, 1 }, t = "color", label = "Threshold 2 text color",
+            showIf = function(r) return Schema.TexTimeStep(r, 1) end },
+        timeText3Value = { d = 5, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g", label = "Threshold 3 value",
+            showIf = function(r) return Schema.TexTimeStep(r, 2) end },
+        timeText3Color = { d = { 0.95, 0.40, 0.40, 1 }, t = "color", label = "Threshold 3 text color",
+            showIf = function(r) return Schema.TexTimeStep(r, 2) end },
+        timeText4Value = { d = 3, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g", label = "Threshold 4 value",
+            showIf = function(r) return Schema.TexTimeStep(r, 3) end },
+        timeText4Color = { d = { 1, 0.3, 0, 1 }, t = "color", label = "Threshold 4 text color",
+            showIf = function(r) return Schema.TexTimeStep(r, 3) end },
+        timeText5Value = { d = 1, t = "num", min = 0, max = 600, step = 0.1, fmt = "%g", label = "Threshold 5 value",
+            showIf = function(r) return Schema.TexTimeStep(r, 4) end },
+        timeText5Color = { d = { 1, 0, 0, 1 }, t = "color", label = "Threshold 5 text color",
+            showIf = function(r) return Schema.TexTimeStep(r, 4) end },
+        timeTextCount = { d = 1, t = "int", min = 1, max = 4, adds = "threshold", label = "Number of thresholds",
+            showIf = function(r) return Schema.TexTimeStep(r, 1) end },
     } },
     -- A texture's texts on its picture: the aura's stack count and the time
     -- left (an aura's from its engine, a cooldown's and a rule's from a countdown).
@@ -5965,9 +6267,9 @@ Schema.bar = {
             desc = "A glow around the bar, with a trigger of its own. Works in combat." },
         -- valueIf: Schema.BarGlowWhenIf, per glow (below)
         barGlowWhen = { d = "up", dk = { cooldown = "ready" }, t = "enum",
-            values = { "up", "missing", "stacks", "ready", "recharging", "cooldown" },
-            labels = { up = "While the aura is up", missing = "While the aura is missing", stacks = "At a stack count",
-                ready = "Ready", recharging = "Recharging", cooldown = "On cooldown" },
+            values = { "casting", "up", "missing", "stacks", "ready", "recharging", "cooldown" },
+            labels = { casting = "While casting", up = "While the aura is up", missing = "While the aura is missing",
+                stacks = "At a stack count", ready = "Ready", recharging = "Recharging", cooldown = "On cooldown" },
             desc = "What lights it: an aura up, missing or at a stack count, or a spell Ready, Recharging or On cooldown.",
             label = "Glow when", dep = { field = "barGlow" } },
         barGlowStacks = { d = 2, t = "int", min = 1, max = 99, input = true, label = "From this many stacks",
@@ -6093,6 +6395,28 @@ Schema.bar = {
             label = "Match height adjust",
             dep = { { field = "anchorEnabled" }, { field = "anchorTargetKind", notValue = "nameplate" },
                 { field = "anchorTargetKind", notValue = "mouse" }, { field = "anchorMatchHeight" } } },
+        -- Where a matched group starts and ends: its frame (which can shrink to
+        -- the icons showing), or its icons' slots, outer edge to outer edge
+        -- (Engine.IconsArea), the same whatever shows.
+        anchorMeasure = { d = "frame", t = "enum", values = { "frame", "icons" },
+            labels = { frame = "Its frame", icons = "Its icons" },
+            labelsFn = function(rec)
+                local g = NS.Store.Get(NS.Store.Resolve(rec, "anchor", "anchorTargetId") or 0)
+                if g and NS.Store.IsBarGroup(g) then return { frame = "Its frame", icons = "Its bars" } end
+            end,
+            label = "Measure the group by",
+            desc = "Its icons: this bar ends where the first and last icon end, and keeps that size while icons come and go.",
+            dep = { { field = "anchorEnabled" },
+                { field = "anchorTargetKind", value = "group", orShows = function(rec)
+                    -- a backup may be the group
+                    for i = 1, 3 do
+                        local b = NS.Store.Resolve(rec, "anchor", "anchorBackup" .. i)
+                        if type(b) == "string" and b:find("^group:") then return true end
+                    end
+                end },
+                { field = "anchorMatchWidth", orShows = function(rec)
+                    return NS.Store.Resolve(rec, "anchor", "anchorMatchHeight") == true
+                end } } },
     } },
 }
 
@@ -6133,6 +6457,7 @@ end
 -- thing its Glow when holds; Track switches it). Aura states need the aura
 -- engine (missing: also the one that shows a look only while an aura is gone);
 -- Recharging needs a spell with charges, or is the saved pick (the card notes it).
+-- While casting is a castbar's own.
 function Schema.BarGlowWhenIf(k)
     local suf = (k > 1) and tostring(k) or ""
     local function Spell(r)
@@ -6141,6 +6466,7 @@ function Schema.BarGlowWhenIf(k)
         return w == "ready" or w == "recharging" or w == "cooldown", w
     end
     return {
+        casting = function(r) return not Spell(r) and Schema.AllCast(r) end,
         up = function(r) return not Spell(r) and Schema.BarGlowAuraOK(false) end,
         missing = function(r) return not Spell(r) and Schema.BarGlowAuraOK(true) end,
         stacks = function(r) return not Spell(r) and Schema.BarGlowAuraOK(true) end,

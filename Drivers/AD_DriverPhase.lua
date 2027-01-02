@@ -99,11 +99,16 @@ local function OwnFrame(e)
 end
 
 -- The art while it runs, for a spell icon set to the aura's icon: the spell
--- picked to follow (its own spell keeps the icon's art); an item or trinket
--- keeps its own.
+-- picked to follow (its own spell keeps the icon's art); an aura icon with
+-- several spells wears the one whose totem is down; an item or trinket keeps
+-- its own.
 function PH.Art(e)
     local _, ov = PH.Source(e.rec)
     if not ov then return nil end
+    if e.rec.kind == "aura" then
+        local sid = e.listed
+        return sid and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(sid) or nil -- raw-id: a listed spell's art
+    end
     if e.rec.kind == "spell" then
         local list = type(ov.spells) == "table" and ov.spells or nil
         local sid = Num(list and list[1])
@@ -150,6 +155,8 @@ function PH.Style(e)
     if e.rec.kind == "spell" then
         local id = Store.RecordSpellID(e.rec.driver, PH.SpellOf(e.rec, ov))
         tex = id and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    elseif e.rec.kind == "aura" then
+        tex = Factory.AuraActiveTexture(e.rec) or PH.Art(e) or Factory.AuraLiveTexture(e.rec)
     else
         tex = Factory.GetTexture(e.rec)
     end
@@ -335,13 +342,14 @@ function PH.FeedTotem(e)
     local s = DT and slot and DT.slot[slot]
     if slot then
         e.slot, e.litAt = slot, s and s.litAt
+        e.listed = DT.ListedOn(e.pseudo.driver, slot)
     elseif DT and e.slot then
         s = DT.slot[e.slot]
         if s and s.litAt and e.litAt and math.abs(s.litAt - e.litAt) < DT.SAME_LIT then slot = e.slot end
     end
     local dur = slot and GetTotemDuration and GetTotemDuration(slot)
     if not dur then
-        e.slot, e.litAt = nil, nil
+        e.slot, e.litAt, e.listed = nil, nil, nil
         PH.Hide(e)
         return
     end

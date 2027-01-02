@@ -354,7 +354,7 @@ IA.BAR_MAP = {
     ["display.durationColorCurveThreshold"] = { gap = "Arc UI no longer reads it", nv = true },
     ["display.durationColorCurveLowColor"] = { gap = "Arc UI no longer reads it", nv = true },
     ["display.durationColorCurveHighColor"] = { gap = "Arc UI no longer reads it", nv = true },
-    ["display.durationColorCurveMidColor"] = { gap = "the curve's middle colour: Arc Auras colours in steps, not a gradient" },
+    ["display.durationColorCurveMidColor"] = { gap = "Arc UI never draws a middle colour", nv = true },
     -- a resource bar's colour bands (IA.ResourceBands)
     ["display.colorCurveEnabled"] = { special = "layers" },
     ["display.colorCurveDirection"] = { special = "layers" },
@@ -474,20 +474,20 @@ IA.BAR_MAP = {
     ["display.chargeSlot3Color"] = { special = "chargeParts" },
     ["display.chargeSlot4Color"] = { special = "chargeParts" },
     ["display.chargeSlot5Color"] = { special = "chargeParts" },
-    ["display.textColorByState"] = { gap = "the stack text keeps one colour while the spell is unusable" },
-    ["display.textUnusableColor"] = { gap = "the stack text keeps one colour while the spell is unusable" },
-    ["display.readyTextAnchor"] = { gap = "the Ready text takes the duration text's place" },
-    ["display.readyTextOffsetX"] = { gap = "the Ready text takes the duration text's place" },
-    ["display.readyTextOffsetY"] = { gap = "the Ready text takes the duration text's place" },
-    ["display.readyTextPosition"] = { gap = "the Ready text takes the duration text's place" },
+    ["display.textColorByState"] = { special = "usableText" },
+    ["display.textUnusableColor"] = { special = "usableText" },
+    ["display.readyTextAnchor"] = { special = "readyText" },
+    ["display.readyTextOffsetX"] = { special = "readyText" },
+    ["display.readyTextOffsetY"] = { special = "readyText" },
+    ["display.readyTextPosition"] = { special = "readyText" },
     ["display.durationTextColorEnabled"] = { special = "timeText" },
-    ["display.matchSlotsOnly"] = { gap = "a matched width spans the group's frame, not only its slots (it comes in centred, as v1 drew it)" },
-    ["display.matchIconEdges"] = { gap = "a matched width spans the group's frame" },
+    ["display.matchSlotsOnly"] = { special = "anchor" },
+    ["display.matchIconEdges"] = { special = "anchor" },
     ["display.mirrorStaticTexture"] = { gap = "a Cooldown Manager bar drains only" },
-    ["display.predGainColor"] = { gap = "the cast preview shows a cost, not a gain" },
-    ["display.predTextFormat"] = { gap = "the text shows the value while casting" },
-    ["display.predTextCostColor"] = { gap = "the text shows the value while casting" },
-    ["display.predTextGainColor"] = { gap = "the text shows the value while casting" },
+    ["display.predGainColor"] = { special = "predict" },
+    ["display.predTextFormat"] = { special = "castText" },
+    ["display.predTextCostColor"] = { special = "castText" },
+    ["display.predTextGainColor"] = { special = "castText" },
     ["display.activeCountColors"] = { special = "litColors" },
     ["display.enableActiveCountColors"] = { special = "litColors" },
     ["display.fragmentedSpecColors"] = { special = "looks" },
@@ -601,16 +601,17 @@ IA.BAR_SPECIALS = {
     font = "text.font (the first text font the player changed from v1's default: stack, duration, name, recharge)",
     layers = "resource: powerthresholds.pth2..5 / pthEnabled / Count / Direction / Absolute from the colour-curve keys (colorCurve mode, or the old granular / threshold layers); aura stack: stackcolors.sc2..4 / scEnabled / Count (+ scPosition per stack); charge: segments.fullColor",
     fold = "resource.foldOn + foldColor (the second lap), fill.color (the first); aura stack: the second colour as a stack colour from half on",
-    timeText = "aura bars: thresholds.thresh2..4 with threshText on and threshFill off (the text's own colours by time left)",
+    timeText = "aura bars: thresholds.thresh2..4 with threshText on and threshFill off, or thresh2..4Text beside the fill's own steps (the text's own colours by time left)",
     maxColor = "stackcolors.maxColor / powerthresholds.pthFullColor / segments.fullColor (by bar kind)",
     pipColors = "stackcolors.sc2..4 + scPosition (each pip its own colour; a secondary power in a point mode)",
     padding = "fill.fillInset (the largest side, never more than leaves half the bar)", costTicks = "ticks.tickSpells + ticksShow",
-    predict = "predict.predictEnabled (v1's Show prediction) + predictColor / predictAlpha",
+    predict = "predict.predictEnabled + predictGain (v1's one Show prediction) + their colours and opacities",
+    castText = "text.resChange / resCostColor / resGainColor (soul shards; v1's \"3 -> 1\" and \"1\" come in as \"3 (-2)\")",
     textThresh = "ptextcolors.ptx2..5 / ptxEnabled / Count / Direction / BaseColor (the texts' own bands)",
     recharge = "resource.rechargeColorEnabled / rechargeColor (runes, essence): v1's own colour or grey, off for Auto Charging",
     pipLayout = "fill.orientation of a point row (fragmentedLayoutDirection) + resource.rechargeDir (runes, essence)",
     rcText = "text.rcShow / rcSize / rcOffsetX / rcOffsetY / rcOutline / rcColor / rcDecimalsEnabled + rcDecimalThreshold (runes, essence; v1's older names by mode)",
-    readyText = "text.readyShow / readyText / readyColor (a cooldown bar; v1's \"0 when ready\" takes the Ready text's place)",
+    readyText = "text.readyShow / readyText / readyColor / readyAnchor / readyOffsetX / Y (a cooldown bar; v1's \"0 when ready\" takes the Ready text's place)",
     resFormat = "text.resFormat = pctnum (percent without its sign)",
     charged = "resource.chargedShow (always on, as in v1) + chargedColor (combo points)",
     textureColor = "fill.color white, fill.useGradient off, resource.usePowerColor off, no colour rule (Use Texture Colors)",
@@ -622,9 +623,20 @@ IA.BAR_SPECIALS = {
     fullCharge = "segments.fullColorEnabled + fullColor (each available charge)",
     chargeParts = "a charge bar: segments.chargeBorderOn / chargeBorderColor / chargeBorderThickness, segments.chargeColorsOn + chargeColors, text.durOnCharge with durAnchor / durOffsetX / durOffsetY on the refilling charge",
     iconFree = "icon.iconSide (the side nearest a free-dragged icon) + iconOffsetX / iconOffsetY",
-    usableText = "text.stkColor while v1's Color by usable state is on (its usable colour)",
+    usableText = "text.stkColor / stkUnusable / stkUnusableColor while v1's Color by usable state is on (a charge bar)",
     pipIcons = "resource.pipSpacing / pipWidth / pipHeight / pipShape (rune / essence icons in a row; a triangle as a diamond)",
     castLook = "a castbar's text style on the name and the time, the flat background (look.bgTexture Flat + bgColor / bgAlpha), frame.level, and no spark / icon / shield where v1 drew none",
+    castBorder = "fill.castLockBorder + castLockBorderColor (v1 colours the border with the bar, while both its border and the can't-be-interrupted colour are on)",
+    castImportant = "fill.castImpOn with castImpGlow, its style and colour; no fill colour, v1 had none (castImpFill off)",
+    castNames = "text.caster* and text.castAt*: below the bar on the side v1 hung them, two pixels and a line down, its font size less 2",
+    castMarker = "icon.markerSide + markerOffsetX / Y from v1's anchor and offsets on the bar",
+    castKick = "fill.castKickOn and ticks.castKickMark (v1's one switch for both)",
+    castFill = "fill.castFill = drain (v1's Reverse Fill: casts drain, channels fill)",
+    castSteps = "thresholds.thresh2..4 on the fill, percent or seconds of the cast left (v1's Color Thresholds, the lowest three)",
+    castTimer = "text.castTime = left / spent / total (v1's Remaining / Elapsed / Both)",
+    castNameWidth = "text.nameWidth: a target's or focus's own width (v1's 0 = up to the time, 46 less than the bar); the player's letter count at half the font size a letter",
+    castLatency = "cast.latencyMs (v1's manual latency)",
+    castGlow = "glow 1, up while casting: glows.barGlow / barGlowWhen / Type / Color / Lines / Speed / Thickness (v1's four groups of sparkles on autocast)",
     castHold = "cast.holdTime / holdIntColor / holdFailColor (the player's flash: one colour for both endings, its fade time; focus / target: the hold time)",
     castTicks = "ticks.* of a castbar (the channel profile's when it turns ticks on): mode, percent (5-50), custom list as percent, colour, thickness, height and its anchor, channels only",
     castProfiles = "v1's cast-type profiles folded: a per-type key from the Hardcast profile unless its category is shared; fill.castChannelOn / castChannelColor from the Channel profile",
@@ -646,7 +658,7 @@ IA.CAST_MAP = {
     width = { "size", "width", "int" }, height = { "size", "height", "int" },
     opacity = { "size", "opacity", "num" }, barColor = { "fill", "color", "color" },
     texture = { "fill", "texture" },
-    reverseFill = { gap = "Arc Auras' Reverse fill mirrors the bar; v1's swaps which casts fill and which drain" },
+    reverseFill = { special = "castFill" },
     showBackground = { "look", "bgShow", "bool" }, backgroundColor = { special = "castLook" },
     showBorder = { "look", "borderEnabled", "bool" }, borderColor = { "look", "borderColor", "color" },
     drawnBorderThickness = { "look", "borderThickness", "int" },
@@ -672,7 +684,7 @@ IA.CAST_MAP = {
     tickMarksThickness = { special = "castTicks" }, tickShowOn = { special = "castTicks" },
     tickMode = { special = "castTicks" }, tickMarksHeightFraction = { special = "castTicks" },
     tickHeightAnchor = { special = "castTicks" },
-    tickThicknessAnchor = { gap = "a tick's thickness anchor is a resource bar's in Arc Auras" },
+    tickThicknessAnchor = { special = "castTicks" },
     profiles = { special = "castProfiles" }, autoShareCategories = { special = "castProfiles" },
     enabled = { special = "identity" }, castType = { special = "castType" },
     classColor = { special = "castColor" }, useTextureColor = { special = "castColor" },
@@ -692,54 +704,38 @@ IA.CAST_MAP = {
     empowerMaxStages = { "fill", "castStageCount", "int" },
     spellOverrides = { special = "castSpells" },
     -- options Arc Auras does not offer yet
-    matchSlotsOnly = { gap = "a matched width spans the group's frame, not only its slots (it comes in centred, as v1 drew it)" },
-    conditionalColorEnabled = { gap = "cast bar threshold colours are not offered yet" },
-    conditionalColorAsSec = { gap = "cast bar threshold colours are not offered yet" },
-    colorThresholds = { gap = "cast bar threshold colours are not offered yet" },
+    matchSlotsOnly = { special = "anchor" },
     presets = { special = "skins" },
-    timerFormat = { gap = "the cast bar's time is the time left" },
-    spellShortenEnabled = { gap = "spell names are never cut" },
-    spellShortenLength = { gap = "spell names are never cut" },
-    spellNameMaxWidth = { gap = "the spell name has no width of its own" },
-    latencyManual = { gap = "the latency zone reads the world latency" },
-    latencyManualMs = { gap = "the latency zone reads the world latency" },
-    uninterruptibleBorderColor = { gap = "no border colour for casts that can't be interrupted" },
-    showGlow = { gap = "a castbar's glows follow an aura or a spell, not the cast" },
-    glowType = { gap = "a castbar's glows follow an aura or a spell, not the cast" },
-    glowColor = { gap = "a castbar's glows follow an aura or a spell, not the cast" },
-    glowWidth = { gap = "a castbar's glows follow an aura or a spell, not the cast" },
-    glowLines = { gap = "a castbar's glows follow an aura or a spell, not the cast" },
-    glowFrequency = { gap = "a castbar's glows follow an aura or a spell, not the cast" },
-    importantGlowEnabled = { gap = "no glow on important casts yet" },
-    importantGlowType = { gap = "no glow on important casts yet" },
-    importantGlowColor = { gap = "no glow on important casts yet" },
-    importantGlowLines = { gap = "no glow on important casts yet" },
-    importantGlowFrequency = { gap = "no glow on important casts yet" },
-    importantGlowThickness = { gap = "no glow on important casts yet" },
-    hideNotImportant = { gap = "no important-casts-only switch yet" },
-    showCasterName = { gap = "no caster name text yet" },
-    casterNameColor = { gap = "no caster name text yet" },
-    casterNameAnchor = { gap = "no caster name text yet" },
-    casterNameOffsetX = { gap = "no caster name text yet" },
-    casterNameOffsetY = { gap = "no caster name text yet" },
-    showFocusTarget = { gap = "no caster's target text yet" },
-    focusTargetColor = { gap = "no caster's target text yet" },
-    focusTargetAnchor = { gap = "no caster's target text yet" },
-    focusTargetOffsetX = { gap = "no caster's target text yet" },
-    focusTargetOffsetY = { gap = "no caster's target text yet" },
-    showTargetTarget = { gap = "no caster's target text yet" },
-    targetTargetColor = { gap = "no caster's target text yet" },
-    targetTargetAnchor = { gap = "no caster's target text yet" },
-    targetTargetOffsetX = { gap = "no caster's target text yet" },
-    targetTargetOffsetY = { gap = "no caster's target text yet" },
-    showRaidMarker = { gap = "no raid marker on a castbar yet" },
-    raidMarkerSize = { gap = "no raid marker on a castbar yet" },
-    raidMarkerAnchor = { gap = "no raid marker on a castbar yet" },
-    raidMarkerOffsetX = { gap = "no raid marker on a castbar yet" },
-    raidMarkerOffsetY = { gap = "no raid marker on a castbar yet" },
-    kickEnabled = { gap = "no interrupt-ready tint or tick yet" },
-    kickNotReadyColor = { gap = "no interrupt-ready tint or tick yet" },
-    kickTickColor = { gap = "no interrupt-ready tint or tick yet" },
+    conditionalColorEnabled = { special = "castSteps" }, conditionalColorAsSec = { special = "castSteps" },
+    colorThresholds = { special = "castSteps" },
+    timerFormat = { special = "castTimer" },
+    spellShortenEnabled = { special = "castNameWidth" }, spellShortenLength = { special = "castNameWidth" },
+    spellNameMaxWidth = { special = "castNameWidth" },
+    latencyManual = { special = "castLatency" }, latencyManualMs = { special = "castLatency" },
+    uninterruptibleBorderColor = { special = "castBorder" },
+    -- a target's or focus's castbar (IA.CastUnit)
+    showGlow = { special = "castGlow" }, glowType = { special = "castGlow" }, glowColor = { special = "castGlow" },
+    glowWidth = { special = "castGlow" }, glowLines = { special = "castGlow" }, glowFrequency = { special = "castGlow" },
+    importantGlowEnabled = { special = "castImportant" }, importantGlowType = { special = "castImportant" },
+    importantGlowColor = { special = "castImportant" },
+    importantGlowLines = { gap = "the important glow's lines are Arc Auras' own" },
+    importantGlowFrequency = { gap = "the important glow's speed is Arc Auras' own" },
+    importantGlowThickness = { gap = "the important glow's thickness is Arc Auras' own" },
+    hideNotImportant = { "cast", "importantOnly", "bool" },
+    showCasterName = { "text", "casterShow", "bool" }, casterNameColor = { "text", "casterColor", "color" },
+    casterNameAnchor = { special = "castNames" }, casterNameOffsetX = { special = "castNames" },
+    casterNameOffsetY = { special = "castNames" },
+    showFocusTarget = { "text", "castAtShow", "bool" }, focusTargetColor = { "text", "castAtColor", "color" },
+    focusTargetAnchor = { special = "castNames" }, focusTargetOffsetX = { special = "castNames" },
+    focusTargetOffsetY = { special = "castNames" },
+    showTargetTarget = { "text", "castAtShow", "bool" }, targetTargetColor = { "text", "castAtColor", "color" },
+    targetTargetAnchor = { special = "castNames" }, targetTargetOffsetX = { special = "castNames" },
+    targetTargetOffsetY = { special = "castNames" },
+    showRaidMarker = { "icon", "markerShow", "bool" }, raidMarkerSize = { "icon", "markerSize", "int" },
+    raidMarkerAnchor = { special = "castMarker" }, raidMarkerOffsetX = { special = "castMarker" },
+    raidMarkerOffsetY = { special = "castMarker" },
+    kickEnabled = { special = "castKick" }, kickNotReadyColor = { "fill", "castKickColor", "color" },
+    kickTickColor = { "ticks", "castKickMarkColor", "color" },
     -- nothing v1 draws
     raidMarkerDefault = { gap = "Arc UI's preview sample", nv = true },
     tickMarksDefaultCount = { gap = "not an Arc UI setting", nv = true },
@@ -2150,27 +2146,62 @@ end
 
 -- v1 lines a bar up on a group by the left edges: TOP puts the bar's bottom-left on the
 -- group's top-left, BOTTOM its top-left on the bottom-left, LEFT and RIGHT the facing
--- sides; "match slots only" centres a matched bar instead. A side anchor's match is the
--- group's height, which Arc Auras has no field for.
-function IA.BarGroupAnchor(d)
+-- sides. A matched width is the container's (icons and padding) or, with "match slots
+-- only", the icons'; a castbar, a charge bar and a segmented resource always take the
+-- icons'. Each renderer starts a matched bar on the container's edge or the icons', and
+-- only some lift it onto the icons ("match icon edges"). kind: "aura" (v1's aura and
+-- stack bars), "cooldown", "resource" or "cast"; isStack: a cooldown bar's charges.
+-- padX, padY, padW count the group's padding (WriteAnchor adds it): the steps from the
+-- edge v1 used to the one this bar is pinned to. A side anchor's match is the group's
+-- height: a standing bar's length here, and nothing a lying bar has a field for.
+function IA.BarGroupAnchor(d, kind, isStack)
     if not (d.anchorToGroup == true and type(d.anchorGroupName) == "string" and d.anchorGroupName ~= "") then return nil end
     local pt = d.anchorPoint or "BOTTOM"
-    local match = d.matchGroupWidth == true
-    local centred = match and d.matchSlotsOnly == true and d.matchIconEdges ~= true
-    local src, dst
-    if pt == "TOP" then
-        src, dst = centred and "BOTTOM" or "BOTTOMLEFT", centred and "TOP" or "TOPLEFT"
-    elseif pt == "LEFT" then
-        src, dst, match = "RIGHT", "LEFT", false
-    elseif pt == "RIGHT" then
-        src, dst, match = "LEFT", "RIGHT", false
-    else
-        pt = "BOTTOM"
-        src, dst = centred and "TOP" or "TOPLEFT", centred and "BOTTOM" or "BOTTOMLEFT"
+    local a = { kind = "group", group = d.anchorGroupName, match = d.matchGroupWidth == true,
+        x = tonumber(d.anchorOffsetX) or 0, y = tonumber(d.anchorOffsetY) or (kind == "cast" and -2) or 0,
+        adjust = tonumber(d.matchWidthAdjust) or 0, padX = 0, padY = 0, padW = 0 }
+    local side = pt == "LEFT" or pt == "RIGHT"
+    local slots = a.match and d.matchSlotsOnly == true
+    local segmented = kind == "resource" and d.thresholdMode == "fragmented"
+    local standing
+    if segmented then standing = d.fragmentedLayoutDirection == "vertical"
+    else standing = kind ~= "cast" and type(d.barOrientation) == "string" and d.barOrientation:lower() == "vertical" end
+    if side and not standing then a.match = false end
+    local byIcons = a.match and (slots or kind == "cast" or segmented or (kind == "cooldown" and isStack == true))
+    local flush = slots and ((d.matchIconEdges == true and kind ~= "cooldown") or kind == "cast")
+    if a.match then
+        a.measure = byIcons and "icons" or nil
+        if not byIcons then a.padW = 2 end
     end
-    return { kind = "group", group = d.anchorGroupName, src = src, dst = dst,
-        x = tonumber(d.anchorOffsetX) or 0, y = tonumber(d.anchorOffsetY) or 0,
-        match = match, adjust = tonumber(d.matchWidthAdjust) or 0 }
+    if side then
+        local out = (pt == "LEFT") and -1 or 1
+        -- lined up from the top, with the offset going down
+        local top = (slots and (kind == "resource" or kind == "cast" or flush)) or (kind == "cooldown" and a.match)
+        a.src = (top and "TOP" or "") .. (pt == "LEFT" and "RIGHT" or "LEFT")
+        a.dst = (top and "TOP" or "") .. pt
+        if top then a.y = -a.y end
+        if byIcons then a.padX = out
+        elseif top then a.padY = -1 end
+        return a
+    end
+    local up = pt == "TOP"
+    -- v1's aura bars centre on the icons' width unless they sit on the icons' edges
+    local centred = slots and kind == "aura" and not flush
+    a.src, a.dst = up and "BOTTOM" or "TOP", up and "TOP" or "BOTTOM"
+    if not centred then
+        a.src, a.dst = a.src .. "LEFT", a.dst .. "LEFT"
+        -- whether v1 starts the bar on the icons' left edge or the container's
+        local onIcons = a.match and (slots or kind == "cooldown")
+        if byIcons and not onIcons then a.padX = -1
+        elseif onIcons and not byIcons then a.padX = 1 end
+    end
+    if byIcons and not flush then a.padY = up and 1 or -1 end
+    -- a charge bar's strip sits in the middle of a taller frame
+    if kind == "cooldown" and isStack == true then
+        local gap = ((tonumber(d.frameHeight) or 38) - (tonumber(d.slotHeight) or 14)) / 2
+        if gap > 0 then a.y = a.y + math.floor(gap + 0.5) * (up and 1 or -1) end
+    end
+    return a
 end
 
 -- v1 keeps an empowered cast's stage colours in one list; each is its own key here
@@ -2229,7 +2260,7 @@ end
 -- that v1 never drew, one text style for the name and the time, the flat background, the
 -- hold, the ticks (the channel profile's when it turns them on), the channel colour, the
 -- class or texture colours, a dragged icon.
-function IA.CastLook(B, cfg, eff, unit, classID)
+function IA.CastLook(B, cfg, eff, unit, classID, cov)
     local o = B.o
     local function Round(v) return math.floor(v + 0.5) end
     if unit == "player" then
@@ -2238,6 +2269,14 @@ function IA.CastLook(B, cfg, eff, unit, classID)
     else
         Put(o, "icon", "iconShow", false)
         Put(o, "icon", "iconShield", false)
+        IA.CastUnit(o, eff, unit, cov)
+    end
+    if eff.reverseFill == true then Put(o, "fill", "castFill", "drain") end
+    IA.CastTime(o, eff, unit, cov)
+    local bord = eff.uninterruptibleEnabled == true and eff.showBorder == true and Color(eff.uninterruptibleBorderColor)
+    if bord then
+        Put(o, "fill", "castLockBorder", true)
+        Put(o, "fill", "castLockBorderColor", bord)
     end
     local size = tonumber(eff.fontSize)
     local tc = Color(eff.textColor)
@@ -2288,6 +2327,8 @@ function IA.CastLook(B, cfg, eff, unit, classID)
         if frac then Put(o, "ticks", "tickHeight", math.max(10, math.min(100, Round(frac * 100)))) end
         local ha = tk.tickHeightAnchor
         if ha then Put(o, "ticks", "tickHeightAnchor", (ha == "top" and "start") or (ha == "bottom" and "end") or "center") end
+        local ta = tk.tickThicknessAnchor
+        if ta == "start" or ta == "end" then Put(o, "ticks", "tickThicknessAnchor", ta) end
     end
     -- the channel colour: when colours are kept per cast type
     local share = type(cfg.autoShareCategories) == "table" and cfg.autoShareCategories or {}
@@ -2323,6 +2364,147 @@ function IA.CastLook(B, cfg, eff, unit, classID)
         Put(o, "icon", "iconSpacing", 0)
         Put(o, "icon", "iconOffsetX", math.max(-100, math.min(100, Round(x + S))))
         Put(o, "icon", "iconOffsetY", math.max(-100, math.min(100, Round(y + S / 2 - H / 2))))
+    end
+end
+
+-- The time text's own steps on a bar whose fill has steps too. Arc Auras has one
+-- list of three, each with a fill and a text colour: the fill's steps stay, the
+-- text's join them while there is room, and each step wears what its source
+-- showed at that time. bands = the text's { v = seconds, c }, lowest first; ref =
+-- the aura's typed length. True when a step was left out.
+function IA.TimeTextSteps(o, bands, ref)
+    local T = o.thresholds
+    local sec, steps, lost = T.threshAsSeconds == true, {}, false
+    if ref <= 0 then ref = 30 end
+    for i = 2, (T.threshCount or 1) + 1 do
+        steps[#steps + 1] = { v = T["thresh" .. i .. "Value"], fill = T["thresh" .. i .. "Color"] }
+    end
+    local top, F, D = steps[#steps].v, o.fill or {}, NS.Schema.bar
+    local base, textBase = F.color or D.fill.fields.color.d, (o.text and o.text.durColor) or D.text.fields.durColor.d
+    -- a step above the fill's own shows the bar's colour, which a gradient has none of
+    local past = F.useGradient ~= true
+    for _, b in ipairs(bands) do
+        b.at = sec and b.v or math.floor(b.v / ref * 1000 + 0.5) / 10
+        local has = false
+        for _, s in ipairs(steps) do has = has or math.abs(s.v - b.at) < 0.001 end
+        if not has then
+            -- (a step past the typed length would never show)
+            if #steps < 3 and b.v < ref and (b.at < top or past) then steps[#steps + 1] = { v = b.at } else lost = true end
+        end
+    end
+    table.sort(steps, function(a, b) return a.v < b.v end)
+    for i, s in ipairs(steps) do
+        for k = i, #steps do s.fill = s.fill or steps[k].fill end
+        s.fill = s.fill or base
+        s.text = textBase
+        for k = #bands, 1, -1 do
+            if s.v <= bands[k].at + 0.001 then s.text = bands[k].c end
+        end
+        local p = "thresh" .. (i + 1)
+        Put(o, "thresholds", p .. "Value", s.v)
+        Put(o, "thresholds", p .. "Color", s.fill)
+        Put(o, "thresholds", p .. "Text", s.text)
+    end
+    Put(o, "thresholds", "threshCount", #steps)
+    Put(o, "thresholds", "threshText", true)
+    return lost
+end
+
+-- A castbar's time and name: the colours by time left, which time the text shows, the
+-- player's own latency, the name's width.
+function IA.CastTime(o, eff, unit, cov)
+    local function Int(v, lo, hi) return math.max(lo, math.min(hi, math.floor((tonumber(v) or 0) + 0.5))) end
+    if eff.conditionalColorEnabled == true and type(eff.colorThresholds) == "table" then
+        local bands = {}
+        for _, th in ipairs(eff.colorThresholds) do
+            local v, c = type(th) == "table" and tonumber(th.percent), type(th) == "table" and Color(th.color)
+            if v and c and th.enabled and v > 0 then bands[#bands + 1] = { v = v, c = c } end
+        end
+        table.sort(bands, function(a, b) return a.v < b.v end)
+        for n = 1, math.min(3, #bands) do
+            Put(o, "thresholds", "thresh" .. (n + 1) .. "Value", math.min(600, bands[n].v))
+            Put(o, "thresholds", "thresh" .. (n + 1) .. "Color", bands[n].c)
+        end
+        if #bands > 0 then
+            Put(o, "thresholds", "threshEnabled", true)
+            Put(o, "thresholds", "threshCount", math.min(3, #bands))
+            Put(o, "thresholds", "threshAsSeconds", eff.conditionalColorAsSec == true)
+        end
+        if #bands > 3 and cov then Dropped(cov, "cast:colorThresholds.4", "a castbar takes three colours by time left, the lowest three came in") end
+    end
+    local tf = eff.timerFormat
+    if tf == "elapsed" or tf == "both" then Put(o, "text", "castTime", tf == "both" and "total" or "spent") end
+    if unit == "player" then
+        if eff.latencyManual == true then Put(o, "cast", "latencyMs", Int(eff.latencyManualMs or 100, 1, 1000)) end
+        -- a letter is about half the font's size wide
+        if eff.spellShortenEnabled == true then
+            Put(o, "text", "nameWidth", Int((tonumber(eff.spellShortenLength) or 20) * (tonumber(eff.fontSize) or 12) / 2, 1, 600))
+        end
+    else
+        -- v1 runs the name from 4 inside the left edge to 42 before the right one
+        local w = tonumber(eff.spellNameMaxWidth) or 0
+        Put(o, "text", "nameWidth", Int(w > 0 and w or (tonumber(eff.width) or 220) - 46, 1, 600))
+    end
+end
+
+-- What only a target's or focus's castbar shows: v1 kept one switch for the interrupt's
+-- colour and mark, hung both names under the bar and the marker on one of its edges.
+function IA.CastUnit(o, eff, unit, cov)
+    local function Int(v, lo, hi) return math.max(lo, math.min(hi, math.floor((tonumber(v) or 0) + 0.5))) end
+    if eff.showGlow == true then
+        local gt = eff.glowType or "pixel"
+        if gt ~= "pixel" and gt ~= "autocast" and cov then
+            Dropped(cov, "cast:glowType." .. tostring(gt), "a bar's glow is lines or sparkles; this one came in as lines")
+        end
+        local auto = gt == "autocast"
+        Put(o, "glows", "barGlow", true)
+        Put(o, "glows", "barGlowWhen", "casting")
+        Put(o, "glows", "barGlowType", auto and "autocast" or "pixel")
+        Put(o, "glows", "barGlowColor", Color(eff.glowColor) or { 1, 0.65, 0, 1 })
+        Put(o, "glows", "barGlowSpeed", math.max(0.05, math.min(1, tonumber(eff.glowFrequency) or 0.25)))
+        if auto then
+            Put(o, "glows", "barGlowParticles", 4)
+        else
+            Put(o, "glows", "barGlowLines", Int(eff.glowLines or 8, 1, 40))
+            Put(o, "glows", "barGlowThickness", Int(eff.glowWidth or 2, 1, 20))
+        end
+    end
+    if eff.kickEnabled == true then
+        Put(o, "fill", "castKickOn", true)
+        Put(o, "ticks", "castKickMark", true)
+    end
+    if eff.importantGlowEnabled == true then
+        Put(o, "fill", "castImpOn", true)
+        Put(o, "fill", "castImpFill", false)
+        Put(o, "fill", "castImpGlow", true)
+        Put(o, "fill", "castImpGlowType", eff.importantGlowType == "autocast" and "autocast" or "pixel")
+        local c = Color(eff.importantGlowColor)
+        if c then Put(o, "fill", "castImpGlowColor", c) end
+    end
+    local size = tonumber(eff.fontSize)
+    local ol = eff.textOutline ~= nil and IA.CONV.outline(eff.textOutline) or nil
+    local AT = { LEFT = "OUTERBOTTOMLEFT", CENTER = "OUTERBOTTOM", RIGHT = "OUTERBOTTOMRIGHT" }
+    local function Name(p, pre, down)
+        if size then Put(o, "text", p .. "Size", Int(math.max(8, size - 2), 6, 32)) end
+        if ol then Put(o, "text", p .. "Outline", ol) end
+        Put(o, "text", p .. "Anchor", AT[eff[pre .. "Anchor"]] or "OUTERBOTTOMRIGHT")
+        Put(o, "text", p .. "OffsetX", Int(eff[pre .. "OffsetX"], -100, 100))
+        Put(o, "text", p .. "OffsetY", Int((tonumber(eff[pre .. "OffsetY"]) or 0) - down, -100, 100))
+    end
+    if eff.showCasterName == true then Name("caster", "casterName", 2) end
+    if unit == "focus" and eff.showFocusTarget == true then Name("castAt", "focusTarget", 14) end
+    if unit == "target" and eff.showTargetTarget == true then Name("castAt", "targetTarget", 14) end
+    if eff.showRaidMarker == true then
+        -- v1 puts the marker's own side on the bar's; ours stands 4 outside it
+        local s, side = Int(eff.raidMarkerSize or 32, 8, 96), eff.raidMarkerAnchor or "LEFT"
+        local x, y = tonumber(eff.raidMarkerOffsetX) or 0, tonumber(eff.raidMarkerOffsetY) or 0
+        if side == "LEFT" then x = x + s + 4
+        elseif side == "RIGHT" then x = x - s - 4
+        elseif side == "TOP" then y = y - s - 4
+        elseif side == "BOTTOM" then y = y + s + 4 end
+        Put(o, "icon", "markerSide", side)
+        Put(o, "icon", "markerOffsetX", Int(x, -200, 200))
+        Put(o, "icon", "markerOffsetY", Int(y, -200, 200))
     end
 end
 
@@ -2382,7 +2564,7 @@ function IA.MapBarLook(B, cfg, map, ctx)
     end
     local bx, by = IA.ScreenCenter(d.barPosition, tonumber(d.width) or 200, tonumber(d.height) or 20)
     B.pos = { x = bx or 0, y = by or 0 }
-    B.anchor = IA.BarGroupAnchor(d)
+    B.anchor = IA.BarGroupAnchor(d, kind, isStack)
     -- one font per bar: the first text font the player changed from v1's (stack, duration,
     -- name, recharge text), else the stack text's; with v1's defaults filled, a font left
     -- alone reads as its default
@@ -2422,7 +2604,10 @@ function IA.MapBarLook(B, cfg, map, ctx)
         end
         local wide = tonumber(d[prefix == "name" and "nameTextFrameWidth" or prefix == "dur" and "durationTextFrameWidth"
             or "stackTextFrameWidth"]) or 60
-        local x, y = IA.ScreenCenter(p, wide, 20)
+        local high = 20
+        -- (v1's box for a free Ready text is 80 x 25)
+        if prefix == "ready" then wide, high = 80, 25 end
+        local x, y = IA.ScreenCenter(p, wide, high)
         if x and y then
             Put(o, "text", prefix .. "OffsetX", Round(x - B.pos.x))
             Put(o, "text", prefix .. "OffsetY", Round(y - B.pos.y))
@@ -2530,6 +2715,11 @@ function IA.MapBarLook(B, cfg, map, ctx)
             Put(o, "thresholds", "threshAsSeconds", true)
             Put(o, "thresholds", "threshText", true)
             Put(o, "thresholds", "threshFill", false)
+        elseif #bands > 0 and kind == "aura" then
+            if IA.TimeTextSteps(o, bands, tonumber(d.durationThresholdMaxDuration) or 30) then
+                Dropped(cov, "bar:display.durationTextColorEnabled",
+                    "a bar takes three steps of time left: some of the time text's colors were left out")
+            end
         elseif #bands > 0 then
             Dropped(cov, "bar:display.durationTextColorEnabled", "the time text takes the bar's colours by time left, not colours of its own")
         end
@@ -2579,12 +2769,21 @@ function IA.MapBarLook(B, cfg, map, ctx)
     -- the cast forecast follows v1's Show prediction switch (its spell list is seeded on
     -- every soul shard bar, switched on or not)
     if kind == "resource" and d.showPrediction == true then
-        Put(o, "predict", "predictEnabled", true)
-        local pc = Color(d.predCostColor)
-        if pc then
-            Put(o, "predict", "predictColor", { pc[1], pc[2], pc[3], 1 })
-            Put(o, "predict", "predictAlpha", math.max(0.1, math.min(1, pc[4] or 1)))
+        -- (v1's own colours where none was picked)
+        local function Strip(on, colorKey, alphaKey, c)
+            Put(o, "predict", on, true)
+            Put(o, "predict", colorKey, { c[1], c[2], c[3], 1 })
+            Put(o, "predict", alphaKey, math.max(0.1, math.min(1, c[4] or 1)))
         end
+        Strip("predictEnabled", "predictColor", "predictAlpha", Color(d.predCostColor) or { 0, 0, 0, 0.5 })
+        -- one switch there for what a cast takes and what it adds
+        Strip("predictGain", "predictGainColor", "predictGainAlpha", Color(d.predGainColor) or { 1, 1, 1, 0.3 })
+    end
+    -- the text while casting: v1 had it on soul shards, with or without the forecast
+    if kind == "resource" and (d.predTextFormat or "none") ~= "none" and B.driver and tonumber(B.driver.powerType) == 7 then
+        Put(o, "text", "resChange", true)
+        Put(o, "text", "resCostColor", Color(d.predTextCostColor) or { 1, 0.3, 0.3, 1 })
+        Put(o, "text", "resGainColor", Color(d.predTextGainColor) or { 0.3, 1, 0.3, 1 })
     end
     -- the texts' own bands (v1's text colour thresholds, in percent)
     if kind == "resource" and d.textColorThresholdEnabled == true then
@@ -2651,11 +2850,29 @@ function IA.MapBarLook(B, cfg, map, ctx)
             if type(d.readyText) == "string" and d.readyText ~= "" then Put(o, "text", "readyText", d.readyText) end
             local rc = Color(d.readyColor)
             if rc then Put(o, "text", "readyColor", rc) end
+            -- v1 hangs it on a spot of its own, the right end when unset
+            if not isStack and o.text and o.text.readyShow == true then
+                local T, D = o.text, NS.Schema.bar.text.fields
+                local an = IA.CONV.barAnchor(d.readyTextAnchor or "RIGHT") or "CENTER"
+                local x, y = Round(tonumber(d.readyTextOffsetX) or 0), Round(tonumber(d.readyTextOffsetY) or 0)
+                if an ~= (T.durAnchor or D.durAnchor.d) or x ~= (T.durOffsetX or 0) or y ~= (T.durOffsetY or 0) then
+                    Put(o, "text", "readyAnchor", an)
+                    Put(o, "text", "readyOffsetX", x)
+                    Put(o, "text", "readyOffsetY", y)
+                end
+                FreeText("readyTextAnchor", "ready", "readyTextPosition")
+            end
         end
         -- while "Color by usable state" is on, its usable colour is the stack text's
         if d.textColorByState == true then
             local uc = Color(d.textUsableColor)
             if uc then Put(o, "text", "stkColor", uc) end
+            -- only its charge bars ever painted the other one
+            if isStack then
+                if not uc then Put(o, "text", "stkColor", { 0.5, 1, 0.8, 1 }) end
+                Put(o, "text", "stkUnusable", true)
+                Put(o, "text", "stkUnusableColor", Color(d.textUnusableColor) or { 1, 0.4, 0.4, 1 })
+            end
         end
     end
     if kind == "resource" then
@@ -3735,7 +3952,7 @@ function IA.PlanBars(ctx, charDB, L, own)
             if not row.gap and not row.special then IA.MapRow(B.o, row, eff[path]) end
         end
         IA.CastStages(B.o, eff)
-        IA.CastLook(B, cfg, eff, unit, ctx.classID)
+        IA.CastLook(B, cfg, eff, unit, ctx.classID, cov)
         if unit == "player" then IA.CastSpells(B.o, cfg, eff, cov) end
         -- what v1 drew differently for a channel (beyond its colour and ticks) or, on an
         -- Evoker, an empowered cast: those casts take the bar's hardcast look
@@ -3759,7 +3976,7 @@ function IA.PlanBars(ctx, charDB, L, own)
             tonumber(cfg.width) or 220, tonumber(cfg.height) or 20)
         B.pos = { x = math.floor((cx or 0) + 0.5), y = math.floor((cy or 0) + 0.5) }
         if cfg.hideOutOfCombat == true then B.c.fadeWhen = { outOfCombat = true } end
-        B.anchor = IA.BarGroupAnchor(cfg)
+        B.anchor = IA.BarGroupAnchor(cfg, "cast")
         if not B.anchor and unit ~= "player" and cfg.anchorToFrame == true and type(cfg.anchorFrameName) == "string"
             and cfg.anchorFrameName ~= "" then
             B.anchor = { kind = "frame", frame = cfg.anchorFrameName, src = cfg.anchorPoint or "CENTER",
@@ -3807,8 +4024,6 @@ local TEX_PIC = { special = "texPicture" }
 local TEX_LOOK = { special = "texLooks" }
 local TEX_DRAIN = { special = "texDrain" }
 local TEX_TEXT = { special = "texText" }
-local TEX_NOINSET = { gap = "only part of the picture draining is not offered yet" }
-local TEX_NOBANDS = { gap = "time text colours by seconds left are not offered on textures yet" }
 IA.TEX_MAP = {
     ["tracking.enabled"] = { special = "identity" }, ["tracking.buffName"] = { special = "identity" },
     ["tracking.cooldownID"] = TEX_SRC, ["tracking.alternateCooldownIDs"] = TEX_SRC, ["tracking.spellID"] = TEX_SRC,
@@ -3841,8 +4056,8 @@ IA.TEX_MAP = {
     ["display.showWhenInactive"] = TEX_LOOK, ["display.inactiveColor"] = TEX_LOOK, ["display.inactiveAlpha"] = TEX_LOOK,
     ["display.inactiveDesaturate"] = TEX_LOOK, ["display.inactiveDesaturatePct"] = TEX_LOOK,
     ["display.progressEnabled"] = TEX_DRAIN, ["display.progressDir"] = TEX_DRAIN, ["display.progressHideGhost"] = TEX_DRAIN,
-    ["display.drainInsetL"] = TEX_NOINSET, ["display.drainInsetR"] = TEX_NOINSET,
-    ["display.drainInsetT"] = TEX_NOINSET, ["display.drainInsetB"] = TEX_NOINSET,
+    ["display.drainInsetL"] = TEX_DRAIN, ["display.drainInsetR"] = TEX_DRAIN,
+    ["display.drainInsetT"] = TEX_DRAIN, ["display.drainInsetB"] = TEX_DRAIN,
     ["display.pulseEnabled"] = { special = "texPulse" }, ["display.pulseScale"] = { special = "texPulse" },
     ["display.pulseSpeed"] = { special = "texPulse" },
     ["display.fadeOutEnabled"] = { special = "texFade" }, ["display.fadeStartPct"] = { special = "texFade" },
@@ -3858,10 +4073,10 @@ IA.TEX_MAP = {
     ["display.durationAnchorOffsetX"] = TEX_TEXT, ["display.durationAnchorOffsetY"] = TEX_TEXT,
     ["display.durationTextStrata"] = { gap = "texts sit on the picture's own level", nv = true },
     ["display.durationTextLevel"] = { gap = "texts sit on the picture's own level", nv = true },
-    ["display.durationTextColorEnabled"] = TEX_NOBANDS,
+    ["display.durationTextColorEnabled"] = TEX_TEXT,
 }
 for i = 2, 5 do
-    for _, k in ipairs({ "Enabled", "Value", "Color" }) do IA.TEX_MAP["display.durationTextThreshold" .. i .. k] = TEX_NOBANDS end
+    for _, k in ipairs({ "Enabled", "Value", "Color" }) do IA.TEX_MAP["display.durationTextThreshold" .. i .. k] = TEX_TEXT end
 end
 IA.TEX_SPECIALS = {
     identity = "the record itself", position = "the record's pos (v1's drag position as the picture's centre)",
@@ -3869,11 +4084,11 @@ IA.TEX_SPECIALS = {
     texAura = "driver: the Cooldown Manager entry's aura IDs, else trackedSpellID or spellID; buff on you, debuff on your target (yours), pet buff",
     texFrame = "frame.strata (FULLSCREEN and higher as DIALOG)",
     texPicture = "texlook.image (a file ID, atlas or cleaned path; none = the question mark), rotation, and in show mode flipH / flipV / zoom (2 x v1's per side) / crops; an atlas takes none of them",
-    texLooks = "texlook.color (rgb + active alpha), desat (grey 50 % and up); while missing: bgShow + bgInactive, bgAlpha, bgTint / bgColor, bgDesat / bgDesatAmount",
-    texDrain = "texlook.mode fill + fillMode drain + fillDir (v1's sweep as the fill's growth); the grey half-alpha copy behind as the dim copy",
+    texLooks = "texlook.color (rgb + active alpha), desat + desatAmount; while missing: bgShow + bgInactive, bgAlpha, bgTint / bgColor, bgDesat / bgDesatAmount",
+    texDrain = "texlook.mode fill + fillMode drain + fillDir (v1's sweep as the fill's growth) + fillInsetL / R / T / B (v1's shares as percent); the grey half-alpha copy behind as the dim copy",
     texPulse = "texlook.pulse + pulseSize ((scale - 1) x 100) + pulseTime (2 x v1's half cycle)",
     texFade = "texstate.timeOn + timePct + timeColor at half alpha (one step for v1's smooth fade)",
-    texText = "pictext.ptTimeDecimals / ptTimeDecTo and ptTimeAnchor / ptTimeX / ptTimeY (v1's text box centre)",
+    texText = "pictext.ptTimeDecimals / ptTimeDecTo and ptTimeAnchor / ptTimeX / ptTimeY (v1's text box centre); the time colors as texstate.timeTextOn + timeTextCount + timeText2..5Value / Color",
 }
 
 -- The keys of a saved table that differ from v1's defaults (what the player changed).
@@ -3978,9 +4193,9 @@ function IA.MapTexture(t, ctx)
     local ac = Color(d.activeColor) or { 1, 1, 1, 1 }
     Put(o, "texlook", "color", { ac[1], ac[2], ac[3], tonumber(d.activeAlpha) or 1 })
     if d.activeDesaturate == true then
-        local pct = tonumber(d.activeDesaturatePct) or 100
-        Put(o, "texlook", "desat", pct >= 50)
-        if pct < 100 then Dropped(cov, "tex:limit.grey amount", "a picture greys all the way or not at all") end
+        local pct = math.floor((tonumber(d.activeDesaturatePct) or 100) + 0.5)
+        Put(o, "texlook", "desat", pct > 0)
+        if pct > 0 then Put(o, "texlook", "desatAmount", math.max(5, math.min(100, pct))) end
     end
     -- the drain: v1 drains a file picture, an atlas stays still
     local drain = d.progressEnabled == true and not atlas
@@ -3989,6 +4204,11 @@ function IA.MapTexture(t, ctx)
         Put(o, "texlook", "fillMode", "drain")
         Put(o, "texlook", "fillBy", "time")
         Put(o, "texlook", "fillDir", IA.TEX_DRAIN_DIR[d.progressDir] or "UP")
+        -- the edges that stay full: v1 saves them as shares
+        for _, k in ipairs({ "L", "R", "T", "B" }) do
+            local v = math.floor((tonumber(d["drainInset" .. k]) or 0) * 100 + 0.5)
+            if v > 0 then Put(o, "texlook", "fillInset" .. k, math.min(49, v)) end
+        end
         if d.rotateEnabled == true and (tonumber(d.rotation) or 0) ~= 0 then
             Dropped(cov, "tex:limit.drain on a turned picture", "a draining picture stays upright")
         end
@@ -4065,6 +4285,26 @@ function IA.MapTexture(t, ctx)
         Put(o, "pictext", "ptTimeAnchor", anchor)
         Put(o, "pictext", "ptTimeX", x)
         Put(o, "pictext", "ptTimeY", y)
+        -- its colors under so many seconds left, the most urgent first
+        if d.durationTextColorEnabled == true then
+            local bands = {}
+            for i = 2, 5 do
+                if d["durationTextThreshold" .. i .. "Enabled"] == true then
+                    local v = tonumber(d["durationTextThreshold" .. i .. "Value"]) or IA.V1.TIME_TEXT_DEFAULT_VALUES[i]
+                    local col = Color(d["durationTextThreshold" .. i .. "Color"]) or Color(IA.V1.TIME_TEXT_DEFAULT_COLORS[i])
+                    if v > 0 then bands[#bands + 1] = { v = math.min(600, v), c = col } end
+                end
+            end
+            table.sort(bands, function(a, b) return a.v < b.v end)
+            for i, b in ipairs(bands) do
+                Put(o, "texstate", "timeText" .. (i + 1) .. "Value", b.v)
+                Put(o, "texstate", "timeText" .. (i + 1) .. "Color", b.c)
+            end
+            if #bands > 0 then
+                Put(o, "texstate", "timeTextOn", true)
+                Put(o, "texstate", "timeTextCount", #bands)
+            end
+        end
     end
     -- when it loads
     local specList = bh.showOnSpecs
@@ -4674,6 +4914,15 @@ function IA.WriteAnchor(rec, a, groupIds, isBar, charGroups)
         if isBar and a.match then
             o.anchorMatchWidth = true
             o.anchorMatchWidthAdjust = a.adjust or 0
+            o.anchorMeasure = a.measure
+        end
+        -- where v1 counted from the other edge of the group's padding
+        local g = isBar and NS.Store.Get(id)
+        local pad = g and g.groupKind ~= "bar" and NS.Store.Resolve(g, "arrangement", "containerPadding") or 0
+        if pad ~= 0 then
+            o.anchorOffsetX = a.x + (a.padX or 0) * pad
+            o.anchorOffsetY = a.y + (a.padY or 0) * pad
+            if o.anchorMatchWidth then o.anchorMatchWidthAdjust = (a.adjust or 0) + (a.padW or 0) * pad end
         end
     elseif a.kind == "frame" then
         o.anchorTargetKind, o.anchorTargetFrame = "frame", a.frame

@@ -463,6 +463,7 @@
 1 setting differs from the group; a cyan bar marks it.
 1 texture
 2  An aura on it
+3 (-2) for a cost, 3 (+1) for what a cast will add. Gains are learned from your own casts.
 3 to 10, spot 1 at the top. Fewer spots keep what sat on the others: it comes back with more.
 30 is a debuff's pandemic window. Needs no length.
 : matches again (
@@ -487,6 +488,7 @@ A cast while it runs: start it over, add the seconds to what is left, leave it r
 A charge left and another coming back, over and over: the Recharging look, with its opacity, grey out, tint and glow.
 A charge left counts as ready.
 A charge spell getting a charge back counts as on cooldown.
+A color of its own while the spell can't be used, for example with too little power.
 A condition
 A condition holds
 A condition is true
@@ -514,6 +516,7 @@ A layout for 1 class
 A layout pack you use has a newer version.
 A line under item tooltips for each goal you tick: how far your gear is from it. The goals count either way.
 A longer line widens the window for as long as it shows.
+A longer name is cut off with dots.
 A look of its own under a time left
 A look under a time left
 A male voice
@@ -628,6 +631,7 @@ ARC PROC - click one, then Create
 AT A COUNT
 AURA
 AURA ON THE ICON
+AURAS
 AURAS IN THIS LAYOUT
 AURAS ON YOUR SPELLS
 AUTO
@@ -788,6 +792,7 @@ All auras on a unit
 All bars
 All bars everywhere
 All bars in %s
+All but the art
 All custom icons in %s
 All enchant icons
 All enchant icons in %s
@@ -824,6 +829,7 @@ All specs
 All spell icons
 All stance icons
 All stance icons in %s
+All texts
 All the spells on your bars, only those that ping, or only those that do not.
 All things everywhere
 All timer icons
@@ -1047,6 +1053,7 @@ Arenas
 Around each segment
 Around the whole bar
 Art
+Art and border at this opacity while it holds; texts and the swipe stay bright. 0% hides all but what Keep bright names.
 Art follows the spell that starts it
 Art from spell ID
 Art from spell ID (optional)
@@ -1295,6 +1302,7 @@ Beyond
 Biome
 Blank at zero
 Blank uses your spec's kick. Type a spell name or ID to use another, like a pet's. Kept per character.
+Blend between steps
 Blessing of Kings
 Blessing of Might
 Blessing of Salvation
@@ -1312,6 +1320,7 @@ Border
 Border and background
 Border around each charge
 Border color
+Border color when it can't be interrupted
 Border color while the aura is down
 Border colour by dispel type
 Border greys with the icon
@@ -1395,6 +1404,7 @@ Can never load: no class or spec fits both it and the layout.
 Can never load: no faction fits both it and the layout.
 Can't Be Interrupted
 Can't be interrupted
+Can't be interrupted border color
 Can't be interrupted color
 Can't pin
 Can't read your action bars in combat.
@@ -1438,11 +1448,38 @@ Castbar  -  %s
 Castbar bar
 Castbars
 Caster form
+Caster name
+Caster name anchor
+Caster name color
+Caster name offset X
+Caster name offset Y
+Caster name outline
+Caster name shadow
+Caster name size
+Caster name strata
+Caster name text
+Caster name text pin target
+Caster name text pinned to
+Caster's target
+Caster's target anchor
+Caster's target color
+Caster's target offset X
+Caster's target offset Y
+Caster's target outline
+Caster's target shadow
+Caster's target size
+Caster's target strata
+Caster's target text
+Caster's target text pin target
+Caster's target text pinned to
 Caster, %s
 Caster: in or out of range
 Casting
 Casts and pings on %s.
+Casts drain, channels fill
+Casts fill, channels drain
 Casts of you, your target or your focus; hidden between casts.
+Casts the game marks as important take this color.
 Casts you cannot interrupt take this color. The game hides this from addons in combat, so it can only change the bar's look.
 Cat Form
 Cell height
@@ -1617,10 +1654,12 @@ Color the bar by ability
 Color the health text too
 Color the text too
 Color the text when power is
+Color the time text by time left
 Color under it
 Color wash strength
 Color when health is
 Color when power is
+Color while unusable
 Colors
 Colors and badges
 Colors and badges keeps the game's order. Full look per type adds size, swipe, text and glow per type, in your order.
@@ -1807,6 +1846,10 @@ Counter text Y
 Counter text anchor
 Counter text color
 Counter text font
+Counter text shadow
+Counter text shadow X
+Counter text shadow Y
+Counter text shadow color
 Counter text size
 Counter text strata
 Counterclockwise
@@ -1874,6 +1917,10 @@ Custom text %d color
 Custom text %d font
 Custom text %d pin target
 Custom text %d pinned to
+Custom text %d shadow
+Custom text %d shadow X
+Custom text %d shadow Y
+Custom text %d shadow color
 Custom text %d size
 Custom text %d strata
 Custom text X
@@ -1884,6 +1931,10 @@ Custom text font
 Custom text outline
 Custom text pin target
 Custom text pinned to
+Custom text shadow
+Custom text shadow X
+Custom text shadow Y
+Custom text shadow color
 Custom text size
 Custom text strata
 Custom texts
@@ -2174,6 +2225,7 @@ Edge color
 Edge only
 Edge only when no charges
 Edge scale
+Edges that stay full
 Edit
 Edit %s
 Edit Mode
@@ -2622,6 +2674,7 @@ Glow line length (0 = auto)
 Glow lines
 Glow move X
 Glow move Y
+Glow on important casts
 Glow only in combat
 Glow particles
 Glow size
@@ -2817,6 +2870,7 @@ Hide names
 Hide passive trinkets
 Hide preview icon while editing
 Hide sidebar
+Hide swipe and countdown
 Hide the cooldown
 Hide the cooldown while the aura is up
 Hide these spells
@@ -2827,9 +2881,9 @@ Hide while editing
 Hides at zero
 Hides between casts; shows a sample cast while this window is open.
 Hides casts you cannot interrupt. In combat the game hides that from addons, so it cannot drive sounds or alerts.
-Hides channels or casts that can't be interrupted
 Hides it on screen while this window is open, so you can get at what sits under it. Closing the window shows it again.
 Hides some casts
+Hides the casts you don't want to see
 Hides the game's castbar under your character while this castbar is loaded. Turn off to bring it back on your next cast.
 Hides the minimap button. %s always opens this window. Drag the button along the rim to move it, right-click for move mode.
 Hides this update here until the next version. The tag on the layout in the sidebar stays.
@@ -3003,6 +3057,8 @@ Import as a new copy
 Import failed.
 Import from Arc UI
 Import from ArcUI ProcTracker
+Important cast
+Important cast color
 Imported %s.
 Imported into the layouts your earlier import made.
 Imported layout
@@ -3100,6 +3156,7 @@ Inset
 Inside a dungeon: the pieces you still want there, boss by boss, and a reminder to roll Need when one drops.
 Inside it
 Inside it (%d)
+Inside the ring
 Instance
 Instances To Log
 Instant (
@@ -3109,6 +3166,8 @@ Interface/ICONS/Warlock_ Bloodstone
 Interface/ICONS/Warlock_ Healthstone
 Interrupt Alert
 Interrupt alert
+Interrupt mark color
+Interrupt on cooldown color
 Interrupted color
 Invite and whisper settings
 It can't be dragged on screen.
@@ -3162,13 +3221,17 @@ Its Masque skin draws the border and the shadow.
 Its Masque skin sets the picture's size, crop and shape.
 Its auras come after those of the type now on its right.
 Its auras come before those of the type now on its left.
+Its bars
 Its bars become a new layout of groups: same spells, sizes and places. Then it turns off.
 Its buff
 Its custom texts can show {drawn} {size} {left} {procs} {procsLeft} {max} {chance}.
 Its deck has a proc left
+Its frame
 Its group orders by Time left: in play every icon wears the first icon's look.
 Its group turns this look on: the group's Appearance > Icons.
 Its groups come from Arc UI's shared layout '%s'.
+Its icons
+Its icons: this bar ends where the first and last icon end, and keeps that size while icons come and go.
 Its layout is locked, so it stays put anyway.
 Its look
 Its opacity replaces the state's
@@ -3199,6 +3262,7 @@ Jumps to where the swing lands
 Just entered
 KEEP BRIGHT
 Keep bright
+Keep bright at that count
 Keep bright: allow desaturation
 Keep each stack's own color (segmented)
 Keep it
@@ -3208,12 +3272,16 @@ Keep mine
 Keep texts bright while active
 Keep texts bright while dimmed
 Keep texts bright while missing
+Keep the bottom edge full (%)
 Keep the dim copy while not active
+Keep the left edge full (%)
 Keep the other %d items to %s
 Keep the other item to %s
 Keep the others
+Keep the right edge full (%)
 Keep the swipe bright while active
 Keep the swipe bright while dimmed
+Keep the top edge full (%)
 Keep this texture under Favorites.
 Keep typing: at least 3 letters of the name
 Keeps a mashed key from flooding the group. It counts presses, not time, and the cast always goes through.
@@ -3265,6 +3333,7 @@ Label size
 Labels & Keybind
 Last summoned
 Lasts (seconds)
+Latency (ms, 0 = your connection)
 Latency color
 Latency zone
 Later swings color
@@ -3373,6 +3442,7 @@ Logs combat in dungeons and raids, and asks first if you want it to.
 Longer than %s sec, or this shows the whole time.
 Look
 Look for
+Look or text color by time left
 Look per form or spec
 Look up
 Look while it holds
@@ -3386,7 +3456,7 @@ Lower case (cs2, m4)
 Lowest level
 Lvl
 MEDIUM
-MORE TRIGGERS
+MORE CONDITIONS
 MP5
 Macro name
 Macro text: {interrupt} and {marker} fill in for you
@@ -3431,9 +3501,14 @@ Mark each proc
 Mark of the Wild
 Mark the next one
 Mark unloaded items
+Mark where your interrupt is ready
 Marker %d
 Marker color
 Marker color tints the icon. Spell's own colors keeps the real icon, with the marker color as its outline.
+Marker offset X
+Marker offset Y
+Marker side
+Marker size
 Markers
 Marks
 Marks what its spells cost on the bar
@@ -3464,6 +3539,7 @@ Maximum
 Me (or my pet)
 Me and my party
 Me: only your own copy shows on this icon, the usual choice. Anyone: any copy. Anyone but me: only copies from other players.
+Measure the group by
 Measured from
 Medium
 Melee attack is on
@@ -3582,6 +3658,7 @@ Name text pin target
 Name text pinned to
 Name text shows
 Name text size
+Name width (0 = no limit)
 Named frame
 Named frame...
 Named frame: no name entered yet, so it stays free.
@@ -3694,6 +3771,8 @@ No spells picked yet: pick them on the Spells tab.
 No spender can proc Doom Winds while it or Ascendance is up. The next chance is for your first spender after it.
 No stance
 No such condition
+No swipe
+No swipe, edge or countdown at this count. The art, the count, custom texts and glows stay.
 No talent tree on this character yet.
 No target
 No text
@@ -3983,6 +4062,7 @@ On the group
 On the icon
 On the icon with cooldown ID %s.
 On the refilling charge
+On the ring
 On this icon
 On top
 On unit
@@ -4030,6 +4110,7 @@ Only .ogg, .mp3 and .wav files.
 Only fire when proc is active
 Only if
 Only if it is not running
+Only important casts
 Only in combat
 Only in the zones below.
 Only in these zones
@@ -4187,6 +4268,7 @@ Out-of-stock tint
 Out-of-stock tint color
 Outdoors
 Outline
+Outside the ring
 Outward
 Outward: away from the other slot.
 Over its slot
@@ -4198,7 +4280,9 @@ Override timing and tuning
 Overview
 Own color
 Own color for channels
+Own color for important casts
 Own color when it can't be interrupted
+Own color while your interrupt is on cooldown
 Own font size
 Own look
 PACK INFO
@@ -4302,6 +4386,7 @@ Picture blend
 Picture color
 Picture driven by
 Picture fill follows
+Picture grey (%)
 Picture shows
 Picture to show
 Picture zoom (%)
@@ -4492,6 +4577,10 @@ Proc count text color
 Proc count text font
 Proc count text pin target
 Proc count text pinned to
+Proc count text shadow
+Proc count text shadow X
+Proc count text shadow Y
+Proc count text shadow color
 Proc count text size
 Proc count text strata
 Proc count, all procs used
@@ -4592,6 +4681,7 @@ Raid
 Raid Finder
 Raid encounter
 Raid instances
+Raid marker
 Raids
 Range Bar
 Range bar  -  %s
@@ -4614,6 +4704,7 @@ Reads your spellbook again, after you learn or swap spells. Skipped in combat.
 Ready
 Ready Check
 Ready alpha
+Ready anchor
 Ready and queued place
 Ready bars
 Ready check
@@ -4642,6 +4733,8 @@ Ready glow thickness
 Ready grey only while usable
 Ready icons
 Ready marker
+Ready offset X
+Ready offset Y
 Ready opacity
 Ready or on cooldown
 Ready runes first
@@ -4723,6 +4816,7 @@ Reminders move with their group
 Remove
 Remove aura
 Remove band
+Remove border color
 Remove cost mark
 Remove fill color
 Remove glow
@@ -4826,6 +4920,7 @@ Right of the pulse
 Right of the slots
 Right to left
 Right-click clears it.
+Right-click to use this step's fill color.
 Right-click: move layouts
 Right-click: the bar's own color again.
 Righteous Fury
@@ -5112,6 +5207,7 @@ Show the Auto Shot windup
 Show the aura's icon
 Show the bar bigger. When it no longer fits, drag the preview to look around.
 Show the bar smaller. The mouse wheel over the preview zooms too.
+Show the change while casting
 Show the icon
 Show the off-hand on this bar
 Show the ping feed
@@ -5147,6 +5243,7 @@ Shows it at full opacity
 Shows it in full color
 Shows it in the bag row while it is in your bags. It stays in the list either way.
 Shows max
+Shows only the casts the game marks as important.
 Shows only the rows where your default differs from Arc's.
 Shows the GCD over the recharge, like the game's action bars.
 Shows this class's talent tree here: click a talent to require it, again to exclude it, again to drop it.
@@ -5286,6 +5383,7 @@ Spells
 Spells and Items
 Spender Maelstrom cost
 Spends since last proc
+Spent of total
 Spin clockwise
 Spin counterclockwise
 Spirit counts as
@@ -5311,6 +5409,7 @@ Stack anchor
 Stack bar  -  %s stacks
 Stack cap
 Stack color
+Stack color while unusable
 Stack count
 Stack count text
 Stack count, up to
@@ -5559,6 +5658,8 @@ Text %d shows
 Text %d size
 Text and Textures
 Text color
+Text color for a cost
+Text color for a gain
 Text color outside the thresholds
 Text color while it holds
 Text element
@@ -5635,6 +5736,7 @@ The bar is full at this many stacks. Empty: the maximum the game reports, shown 
 The bar part way through its timer.
 The bar shows half the power; past the middle it fills again in the second half color.
 The bar shows half the stacks; past the middle it fills again in the second half color.
+The bar takes this color while you can't interrupt the cast yet, and goes back once your interrupt is ready.
 The bar when the reload is done but you are moving: the shot waits for you to stop.
 The bar with no timer running.
 The bar's color while the target is in this band.
@@ -5647,6 +5749,7 @@ The border always shows while the window is unlocked.
 The brief lock some charge spells have after each cast never greys the icon. Longer locks still show.
 The buff this totem gives you, as its tooltip names it. The Out of range look shows while the totem is out and you lack it.
 The cast is split into this many even parts: 3 marks two spots.
+The caster's raid marker beside the bar while it casts.
 The chance climbs 1% per Riptide since the last proc.
 The chance climbs per qualifying harvest; needs the 2-piece set.
 The chance of a proc
@@ -5655,6 +5758,7 @@ The charge count takes a spot of its own. The rows above then style the aura's s
 The checklist window
 The class this skin switches on for.
 The color %s.
+The color fades from one step's to the next as the time runs down, instead of switching at each step.
 The cooldown of the trinket you wear in a slot.
 The cooldown swipe keeps its own opacity while the icon dims, so only the art fades.
 The cooldown's number shows over the aura too, at its own spot. The rows above then style the aura's number.
@@ -5710,7 +5814,6 @@ The health preview: 65% health with incoming heals and shields, in your colours 
 The icon
 The icon and bar previews sit on this color.
 The icon as the game's Cooldown Manager draws it: its rounded corners, its border and shadow, and its swipe.
-The icon's art and border at this opacity while the rule holds. 0% hides the whole icon, texts and glows too.
 The icon's cooldown ID, its exact entry in the Cooldown Manager: Pick Frame on an icon fills it. Empty uses the spell above.
 The icon's exact entry in the Cooldown Manager; Pick Frame on an icon fills it. Empty uses the spell above.
 The icon's file ID, the base icon when an override swapped the art, and the icon the button shows when that differs.
@@ -5881,6 +5984,7 @@ This bar wears as many skins as it can.
 This bar's aura
 This bar's name
 This bar's spell
+This cast
 This character
 This frame stops moving with the group and goes back to where it was.
 This group
@@ -5924,6 +6028,7 @@ This type's width (0 = the group's size)
 This way of pinging needs a key: set one below.
 This wheel doesn't load on this character (%s). Click its eye to show it while you edit.
 Threshold %d color
+Threshold %d text color
 Threshold %d value
 Threshold colors
 Thresholds
@@ -5966,6 +6071,8 @@ Time left text
 Time left under
 Time left, charges
 Time of day
+Time shows
+Time spent
 Time text X offset
 Time text Y offset
 Time text color
@@ -6142,6 +6249,7 @@ Turn it on
 Turn it on and reload
 Turn off the game's Cooldown Manager
 Turn on
+Turn on Time left text on the Text tab to see these colors.
 Turn on the game's ping settings
 Turn the picture (degrees)
 Turns off everything on it and takes it off the list.
@@ -6205,6 +6313,7 @@ Unticks Never load on the ticked ones.
 Unticks Never load. Its other load rules decide again.
 Until the Cooldown Manager lists this aura as learned, it shows only while the aura is up.
 Unusable alpha
+Unusable color
 Unusable tint
 Unusable tint color
 Up
@@ -6310,6 +6419,10 @@ Violations text color
 Violations text font
 Violations text pin target
 Violations text pinned to
+Violations text shadow
+Violations text shadow X
+Violations text shadow Y
+Violations text shadow color
 Violations text size
 Violations text strata
 Visibility
@@ -6410,6 +6523,7 @@ What makes the icon active. Effects sets a look for each state this makes.
 What makes this rule fire.
 What one point of this scale adds to your DPS, from a simulator. The auction house can show gains in DPS with it.
 What starts and stops it
+What still shows at 0%. All but the art: the swipe, the texts and the glows stay.
 What the bar says while the target is in this band.
 What the bar shows while this trigger holds.
 What the pack is for, or what changed in this version.
@@ -6595,6 +6709,7 @@ While another spell is ready or on cooldown
 While any of these holds
 While casting
 While equipped
+While hidden
 While in stock
 While it has %s
 While it holds
@@ -6632,6 +6747,7 @@ While the aura is up, show
 While the aura is up, the border takes its own color. A skin's border takes it too.
 While the button is held
 While the cast can't be interrupted
+While the cast is an important one
 While the hand holds no weapon
 While the power is full or empty
 While the shot winds up or waits to fire
@@ -6659,6 +6775,8 @@ While you can't use it
 While you channel
 While you hold the key, a box beside the cursor lists the quests your target belongs to.
 While you lack the resource
+While your interrupt is on cooldown
+While your interrupt is on cooldown, a mark where it comes back during the cast. Shows with tick marks off too.
 Who carries the aura. Buffs match on friends and you, debuffs on enemies.
 Who carries the aura: a buff on you, a debuff on your target, or another unit.
 Who carries the aura: buffs on you, your pet, party and friends, debuffs on enemies. The game hides the opposite from addons.
@@ -6815,6 +6933,7 @@ Your gear's item level, as each game reports it. After the name reads Name (34);
 Your group message
 Your heals color
 Your health is low
+Your interrupt is on cooldown
 Your kick marker
 Your kick marker told to your group and kept in your kick macros, and an alert when your focus casts while your kick is ready.
 Your kick marker. Picking it tells your group.
@@ -7118,6 +7237,7 @@ off
 off until you turn it on
 on
 on %d of %d
+on an important cast
 on cooldown
 on the group's
 once you know %s
@@ -7265,6 +7385,7 @@ while a charge comes back
 while any of its auras shows
 while every proc is used, or its timer runs
 while it can still proc
+while it can't be interrupted
 while it can't be used
 while it has stacks
 while it is active

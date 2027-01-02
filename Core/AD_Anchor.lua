@@ -3,7 +3,7 @@
 -- an action button or Cooldown Manager icon (Core\AD_SpellAnchor.lua).
 -- An `anchor` section uses only: anchorEnabled, anchorTargetKind/Id/Frame,
 -- anchorSrcPoint/DstPoint, anchorOffsetX/Y, anchorMatchWidth(Adjust), bars also
--- anchorMatchHeight(Adjust). A family's anchorTargetKind values are what it may pick.
+-- anchorMatchHeight(Adjust) and anchorMeasure. A family's anchorTargetKind values are what it may pick.
 
 local ADDON, NS = ...
 local CreateFrame = NS.Perf and NS.Perf.Frames("Anchor") or function(...) return CreateFrame(...) end   -- /arcperf counts each file's frames and its sweep skips those on the game's aura buttons
@@ -382,6 +382,13 @@ local function WatchFrame(t, name)
     t:HookScript("OnHide", Changed)
 end
 
+-- A matched group measured by its icons: what is pinned sits on their box (the
+-- engine's IconsArea) in place of the group's frame, size and edges both.
+function Anchor.ByIcons(rec)
+    return R(rec, "anchorMeasure") == "icons"
+        and (R(rec, "anchorMatchWidth") == true or R(rec, "anchorMatchHeight") == true)
+end
+
 -- One pick's frame, or nil while it is not there: a named frame (by name) or
 -- a record (by id).
 local function PickTarget(rec, kind, tid, name)
@@ -408,7 +415,12 @@ local function PickTarget(rec, kind, tid, name)
     local get = providers[kind]
     if not get then return nil end
     local t = get(tid)
-    if t and t.IsShown and t:IsShown() then return t end
+    if t and t.IsShown and t:IsShown() then
+        if kind == "group" and providers.groupIcons and Anchor.ByIcons(rec) then
+            return providers.groupIcons(tid) or t
+        end
+        return t
+    end
     return nil
 end
 
@@ -584,17 +596,20 @@ end
 
 -- Match width / height take the target's size in this frame's own units, as
 -- the two may sit in layouts of different scales. A standing bar swaps them:
--- its width runs along its long side. Returns the size given to the frame's
+-- its width runs along its long side. A group's icons box carries its size as
+-- numbers, its padding already out. Returns the size given to the frame's
 -- own width and height (nil = none given: not matched, or no target size yet).
 local function MatchSize(rec, frame, target)
     local ts, fs = target:GetEffectiveScale(), frame:GetEffectiveScale()
     local k = (type(ts) == "number" and type(fs) == "number" and fs > 0) and ts / fs or 1
     local standing = rec.type == "bar" and Store.BarStanding ~= nil and Store.BarStanding(rec)
-    local pad2 = 2 * GroupPadding(rec)
+    local boxW, boxH = target._adIconsW, target._adIconsH
+    local pad2 = boxW and 0 or 2 * GroupPadding(rec)
     local mw, mh
     if R(rec, "anchorMatchWidth") == true then
         local adj = R(rec, "anchorMatchWidthAdjust") or 0
-        local v = standing and target:GetHeight() or target:GetWidth()
+        local v
+        if standing then v = boxH or target:GetHeight() else v = boxW or target:GetWidth() end
         if v and v > 0 then
             v = SnapSize(frame, math.max(1, (v - pad2) * k + adj))
             if standing then
@@ -608,7 +623,8 @@ local function MatchSize(rec, frame, target)
     end
     if R(rec, "anchorMatchHeight") == true then
         local adj = R(rec, "anchorMatchHeightAdjust") or 0
-        local v = standing and target:GetWidth() or target:GetHeight()
+        local v
+        if standing then v = boxW or target:GetWidth() else v = boxH or target:GetHeight() end
         if v and v > 0 then
             v = SnapSize(frame, math.max(1, (v - pad2) * k + adj))
             if standing then

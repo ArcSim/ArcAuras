@@ -665,29 +665,42 @@ end
 
 -- A count state's rules (Schema.COUNT_RULES but "any").
 Driver.COUNT_KINDS = { least = true, most = true, exactly = true, between = true }
+Driver.COUNT_KEEPS = { labels = "labels", texts = "texts", rest = "rest" }
 
--- A count state's look: its opacity, grey, tint (a colour, or nil) and glow.
+-- Whether a plain count c meets state s's rule.
+function Driver.CountMeets(s, c)
+    if s.kind == "least" then return c >= s.a end
+    if s.kind == "most" then return c <= s.a end
+    return c >= s.a and c <= s.b
+end
+
+-- A count state's look: its opacity, grey, tint (a colour, or nil), glow and
+-- what stays at opacity 0 (Schema.COUNT_KEEP_LABELS; nil: nothing does).
 function Driver.CountLook(rec, sec, pre)
     local R = function(k) return Store.Resolve(rec, sec, pre .. k) end
     local a = tonumber(R("Alpha")) or 1
     if a < 0 then a = 0 elseif a > 1 then a = 1 end
     return { alpha = a, grey = R("Desaturate") == true,
         tint = (R("TintEnabled") == true) and (R("TintColor") or { 1, 0.3, 0.3, 1 }) or nil,
-        glow = R("Glow") == true }
+        glow = R("Glow") == true, keep = Driver.COUNT_KEEPS[R("Keep") or "none"] }
 end
 
 -- What a state's look asks of its count's window (inside: it covers the look
--- while the rule holds): whole = opacity 0 cuts everything away; copy = the
--- art and border redrawn at its opacity, grey or tint over a cut; glow = its
--- glow shown only there. nil when the look changes nothing.
+-- while the rule holds): whole = opacity 0 cuts everything away, or all under
+-- what `keep` leaves; copy = the art and border redrawn at its opacity, grey or
+-- tint over a cut; glow = its glow shown only there; swipe = an aura button's
+-- swipe and countdown cut there (look.noSwipe; a charges state's go another
+-- way, Driver.SwipeRuns). nil when the look changes nothing.
 function Driver.CountCut(s)
     if not s then return nil end
     local L = s.look
     s.inside = true
     s.whole = L.alpha <= 0
     s.copy = not s.whole and (L.alpha < 1 or L.grey or L.tint ~= nil or L.show == true)
-    s.glow = not s.whole and L.glow
-    if not (s.whole or s.copy or s.glow) then return nil end
+    s.keep = s.whole and L.keep or nil
+    s.glow = (not s.whole or s.keep == "rest") and L.glow
+    s.swipe = (L.noSwipe == true and (not s.whole or s.keep == "rest" or s.keep == "texts")) or nil
+    if not (s.whole or s.copy or s.glow or s.swipe) then return nil end
     return s
 end
 
@@ -695,6 +708,43 @@ end
 -- count, or not offered): when it holds (kind least / most / exactly /
 -- between, a and b), the bar's top count, and its look (Driver.CountLook).
 local function StackPre(n) return (n and n > 1) and ("stacks" .. n) or "stacks" end
+
+-- Stacks state m is set, and hides the swipe and countdown / keeps every text at 0%.
+local function StackSet(rec, m, what)
+    local R = function(k) return Store.Resolve(rec, "auraActive", StackPre(m) .. k) end
+    if not Driver.COUNT_KINDS[R("Rule") or "any"] then return false end
+    if what == "swipe" then return R("HideSwipe") == true end
+    return (tonumber(R("Alpha")) or 1) <= 0 and R("Keep") == "texts"
+end
+
+-- Whether stacks state n can hide the swipe and countdown. Its look is redrawn
+-- without them, so not where the game draws a piece of it (the dispel border,
+-- a countdown with its colors in percent), nor under Before that, nor on an
+-- icon of several units (their buttons sit closer than it needs), nor while
+-- another state keeps every text: that one's countdown draws over the glows,
+-- this one's under them.
+function Driver.StackSwipeOK(rec, n)
+    if not (rec and rec.kind == "aura") then return false end
+    if Store.Resolve(rec, "appearance", "forceHideIcon") == true
+        or Store.Resolve(rec, "appearance", "dispelBorder") == true
+        or Factory.PercentTimeText(rec) or Factory.TimeGateBefore(rec) > 0 or Driver.Rise(rec) > 0 then
+        return false
+    end
+    for m = 1, (NS.Schema and NS.Schema.STACK_SLOTS) or 1 do
+        if m ~= (n or 1) and StackSet(rec, m, "texts") and not StackSet(rec, m, "swipe") then return false end
+    end
+    return true
+end
+
+-- Whether stacks state n can keep every text at 0%: see above.
+function Driver.StackTextsOK(rec, n)
+    if not (rec and rec.kind == "aura") or StackSet(rec, n or 1, "swipe") then return true end
+    for m = 1, (NS.Schema and NS.Schema.STACK_SLOTS) or 1 do
+        if m ~= (n or 1) and StackSet(rec, m, "swipe") then return false end
+    end
+    return true
+end
+
 function Driver.StacksState(rec, n)
     if not Driver.CountGateOK(rec) then return nil end
     local pre = StackPre(n)
@@ -711,6 +761,7 @@ function Driver.StacksState(rec, n)
     if type(m) == "number" and not (issecretvalue and issecretvalue(m)) and m > top then top = m end
     local look = Driver.CountLook(rec, "auraActive", pre)
     look.show = R("ShowArt") == true and Factory.AuraGlowOnly(rec) == true
+    look.noSwipe = R("HideSwipe") == true and Driver.StackSwipeOK(rec, n)
     -- ranked under Aura active (which holds whenever it does): only its glow
     local _, under = Driver.OrderMarks(rec)
     if under and under[pre] then look = { alpha = 1, grey = false, tint = nil, glow = look.glow } end
@@ -722,26 +773,10 @@ function Driver.CountGate(rec, n)
     return Driver.CountCut(Driver.StacksState(rec, n))
 end
 
--- Every stacks state that does something, in slot order, all on one top
--- (the button's one bar serves them all); nil when none.
-function Driver.CountGates(rec)
-    local out, top
-    for n = 1, (NS.Schema and NS.Schema.STACK_SLOTS) or 1 do
-        local g = Driver.CountGate(rec, n)
-        if g then
-            out = out or {}
-            out[#out + 1] = g
-            if not top or g.max > top then top = g.max end
-        end
-    end
-    if out then for _, g in ipairs(out) do g.max = top end end
-    return out
-end
-
 -- A stacks state cuts the look (opacity 0) or redraws it (a copy): the stage it needs.
 function Driver.CountCutsLook(rec)
     for _, g in ipairs(Driver.CountGates(rec) or {}) do
-        if g.whole or g.copy then return true end
+        if g.whole or g.copy or g.swipe then return true end
     end
     return false
 end
@@ -762,15 +797,18 @@ function Driver.ChargeGateOK(rec)
     return DC ~= nil and DC.IsCharge ~= nil and DC.IsCharge(rec) == true
 end
 
--- The charges state (a spell icon's), or nil: as the stacks state, its top
--- from the spell's plain charge cap (one past the rule's high end at least).
-function Driver.ChargesState(rec)
+-- Charges state n (1 by default; Schema.CHARGE_SLOTS of them), or nil: as a
+-- stacks state, its top from the spell's plain charge cap (one past the rule's
+-- high end at least).
+local function ChargePre(n) return (n and n > 1) and ("charges" .. n) or "charges" end
+function Driver.ChargesState(rec, n)
     if not Driver.ChargeGateOK(rec) then return nil end
-    local R = function(k) return Store.Resolve(rec, "states", k) end
-    local kind = R("chargesRule") or "any"
+    local pre = ChargePre(n)
+    local R = function(k) return Store.Resolve(rec, "states", pre .. k) end
+    local kind = R("Rule") or "any"
     if not Driver.COUNT_KINDS[kind] then return nil end
-    local a = math.max(0, math.floor(tonumber(R("chargesA")) or 2))
-    local b = (kind == "between") and math.max(a, math.floor(tonumber(R("chargesB")) or 3)) or a
+    local a = math.max(0, math.floor(tonumber(R("A")) or 2))
+    local b = (kind == "between") and math.max(a, math.floor(tonumber(R("B")) or 3)) or a
     local DC = NS.DriverCooldown
     local cap
     if rec.kind == "totem" then
@@ -780,8 +818,10 @@ function Driver.ChargesState(rec)
         cap = DC and DC.ChargeMax and DC.ChargeMax(rec)
     end
     if not cap or cap < 2 then return nil end
-    return { kind = kind, a = a, b = b, max = math.max(cap, math.max(a, b) + 1),
-        look = Driver.CountLook(rec, "states", "charges") }
+    local look = Driver.CountLook(rec, "states", pre)
+    -- its countdown sits under an aura drawn over the icon: no cut keeps both
+    if look.keep == "texts" and Driver.ButtonOver(rec) then look.keep = "labels" end
+    return { kind = kind, a = a, b = b, max = math.max(cap, math.max(a, b) + 1), slot = n or 1, pre = pre, look = look }
 end
 
 -- An aura trigger wants the icon's look cut on its stage (Drivers\AD_ExtAuraTrig.lua).
@@ -790,9 +830,75 @@ local function XCut(rec)
     return XA ~= nil and XA.WantsCut ~= nil and XA.WantsCut(rec) == true
 end
 
--- What the icon's stage carries for the charges state (DriverAura.SyncGate), or nil.
-function Driver.ChargeGate(rec)
-    return Driver.CountCut(Driver.ChargesState(rec))
+-- What the icon's stage carries for charges state n (DriverAura.SyncGate), or nil.
+function Driver.ChargeGate(rec, n)
+    return Driver.CountCut(Driver.ChargesState(rec, n))
+end
+
+-- The count states of one family that do something, in slot order, all on one
+-- top (one bar serves them all); nil when none.
+local function GatesOf(rec, one, section, pre, slots)
+    local out, top
+    for _, n in ipairs(Store.SlotsSaved(rec, section, pre, "Rule", slots)) do
+        local g = one(rec, n)
+        if g then
+            out = out or {}
+            out[#out + 1] = g
+            if not top or g.max > top then top = g.max end
+        end
+    end
+    if out then for _, g in ipairs(out) do g.max = top end end
+    return out
+end
+
+-- Whether a charges state can hide the swipe and countdown: not a countdown
+-- riding another frame, which the icon's own window never covers.
+function Driver.SwipeHideOK(rec)
+    if not rec then return false end
+    local TA = NS.TextAnchor
+    return Store.Resolve(rec, "text", "durationText") == false
+        or not (TA ~= nil and TA.Pinned(Store.Resolve(rec, "text", "durationPinTo")))
+end
+
+-- The counts at which a charges state hides the swipe, its edge and the
+-- countdown, as runs { low, high } in rising order, and the top count (one past
+-- it stands for every count over it); nil when none does.
+function Driver.SwipeRuns(rec)
+    if not (rec and (rec.kind == "spell" or rec.kind == "totem")) then return nil end
+    local hit, top
+    for _, n in ipairs(Store.SlotsSaved(rec, "states", "charges", "HideSwipe", NS.Schema and NS.Schema.CHARGE_SLOTS)) do
+        if Store.Resolve(rec, "states", ChargePre(n) .. "HideSwipe") == true then
+            local s = Driver.SwipeHideOK(rec) and Driver.ChargesState(rec, n)
+            if s then
+                hit = hit or {}
+                hit[#hit + 1] = s
+                top = math.max(top or 0, s.max)
+            end
+        end
+    end
+    if not hit then return nil end
+    local runs = {}
+    for c = 0, top + 1 do
+        for _, s in ipairs(hit) do
+            if Driver.CountMeets(s, c) then
+                local last = runs[#runs]
+                if last and last[2] == c - 1 then last[2] = c else runs[#runs + 1] = { c, c } end
+                break
+            end
+        end
+    end
+    return runs, top
+end
+
+-- Every stacks state that does something, for the button's one bar.
+function Driver.CountGates(rec)
+    return GatesOf(rec, Driver.CountGate, "auraActive", "stacks", NS.Schema and NS.Schema.STACK_SLOTS)
+end
+
+-- Every charges state that does something, for the stage's one bar.
+function Driver.ChargeGates(rec)
+    if not rec then return nil end
+    return GatesOf(rec, Driver.ChargeGate, "states", "charges", NS.Schema and NS.Schema.CHARGE_SLOTS)
 end
 
 function Driver.InCombat() return inCombat end
@@ -854,9 +960,9 @@ function Driver.GlowGateHolds(rec, k, f)
     local conds = GateList(Store.Resolve(rec, "auraActive", "activeGlowAnd" .. suf))
     if not (states or conds) then return true end
     if states then
-        local now, use = Factory.StateNow(f)
+        local now, use, also = Factory.StateNow(f)
         for i = 1, #states do
-            if states[i] ~= now and states[i] ~= use then return false end
+            if states[i] ~= now and states[i] ~= use and states[i] ~= also then return false end
         end
     end
     if conds then
@@ -879,9 +985,9 @@ function Driver.GatePlainAny(rec, k, f)
     local conds = GateList(Store.Resolve(rec, "auraActive", "activeGlowAnd" .. suf))
     if not (states or conds) then return nil end
     if states then
-        local now, use = Factory.StateNow(f)
+        local now, use, also = Factory.StateNow(f)
         for i = 1, #states do
-            if states[i] == now or states[i] == use then return true end
+            if states[i] == now or states[i] == use or states[i] == also then return true end
         end
     end
     if conds then
@@ -1478,7 +1584,7 @@ local function AnchorButton(b, holder, lift)
     if b._adSwipe then b._adSwipe:SetFrameLevel(lvl + S.swipe) end
     if b._adEdgeHost then b._adEdgeHost:SetFrameLevel(lvl + S.edge) end
     if b.TextOverlay then b.TextOverlay:SetFrameLevel(lvl + S.text) end
-    if b._adCdText then b._adCdText:SetFrameLevel(lvl + S.text) end
+    if b._adCdText then b._adCdText:SetFrameLevel(lvl + (S.count or S.text)) end
     if b._adTimeGate then b._adTimeGate:SetFrameLevel(lvl + S.gate) end
     if b._adBeforeCopy then b._adBeforeCopy:SetFrameLevel(lvl + Factory.BUTTON_STACK_LOW.copy) end
 end
@@ -1587,8 +1693,10 @@ end
 -- On before any button needs it, off only after every button dropped it
 -- (DropBuffer). A charges state's cut needs it too; the aura's button keeps its own setting.
 local function GateCuts(entry)
-    local g = entry.gate
-    return (g ~= nil and (g.whole or g.copy) == true) or entry.xcut == true
+    for _, g in ipairs(entry.gate or {}) do
+        if g.whole or g.copy then return true end
+    end
+    return entry.xcut == true
 end
 
 -- A stage whose buttons carry the piece shows only while it holds its picture;
@@ -1625,7 +1733,7 @@ local function ReleaseBuffer(entry)
     Present(entry)
 end
 
--- The charges state's cut over the whole look (Factory.ApplyChargeGate): only
+-- The charges states' cuts over the whole look (Factory.ApplyChargeGate): only
 -- on a stage set up for it (BufferFor), never while the options window is open.
 local function SyncChargeGate(entry)
     local st, f, g = entry.stage, entry.holder, entry.gate
@@ -2774,7 +2882,7 @@ end
 -- cut is wanted. With the overlay's aura showing, AttachEntry does this.
 local function SyncGate(rec, f)
     local entry = entries[rec.id]
-    local g = Driver.ChargeGate(rec)
+    local g = Driver.ChargeGates(rec)
     local xc = XCut(rec)
     if not g and not xc and not (entry and (entry.gate or entry.xcut)) then return end
     if not entry then
@@ -2864,13 +2972,15 @@ end
 function Driver.SyncCountGate(rec, f)
     if not (IS_121 and rec and f) then return end
     SyncGate(rec, f)
+    Factory.ApplySwipeGate(f, rec)
 end
 
 -- A spell's charge cap moved (a talent): the cut's range and pieces follow.
 function Driver.ChargeCapMoved(rec, f)
     if not (IS_121 and rec and f) then return end
     local e = entries[rec.id]
-    if (e and e.gate) or Driver.ChargeGate(rec) then SyncGate(rec, f) end
+    if (e and e.gate) or Driver.ChargeGates(rec) then SyncGate(rec, f) end
+    Factory.ApplySwipeGate(f, rec)
 end
 
 -- Driver API, reached through NS.DriverCooldown's Attach and Detach
@@ -2891,7 +3001,7 @@ local function AttachEntry(rec, f, d)
     entry.shareBad = nil
     entry.lift = (rec.kind ~= "aura") and 1 or nil
     -- a spell's charges state cuts the whole look on this stage, the aura's with it
-    entry.gate = (rec.kind ~= "aura") and Driver.ChargeGate(rec) or nil
+    entry.gate = (rec.kind ~= "aura") and Driver.ChargeGates(rec) or nil
     -- an aura trigger's Active opacity cuts it too (Drivers\AD_ExtAuraTrig.lua)
     entry.xcut = (rec.kind ~= "aura") and XCut(rec) or nil
     -- the Missing glows that wait on the spell's states or conditions
@@ -3003,6 +3113,7 @@ function Driver.AttachOverlay(rec, f)
     local d = ShapeFor(rec)
     if d and OVERLAY_KINDS[rec.kind] then
         AttachEntry(rec, f, d)
+        Factory.ApplySwipeGate(f, rec)
         return
     end
     local entry = entries[rec.id]
@@ -3024,6 +3135,8 @@ function Driver.AttachOverlay(rec, f)
     end
     -- no aura over it: a charges state's cut keeps a stage of its own
     if rec.kind == "spell" then SyncGate(rec, f) end
+    -- the charge cap may be known only since the attach
+    Factory.ApplySwipeGate(f, rec)
 end
 
 -- The timer text on an icon's button: the font and size it was given, and what

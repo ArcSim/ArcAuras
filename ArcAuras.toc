@@ -7,7 +7,7 @@
 ## Notes-zhCN: 为你的技能冷却、光环和资源提供图标、图标组和状态条，全部在一个面板中设置。/arcauras 或 /arcui2
 ## Notes-zhTW: 為你的技能冷卻、光環和資源提供圖示、圖示群組和量條，全部在一個面板中設定。/arcauras 或 /arcui2
 ## Author: Arc
-## Version: 3.6.0
+## Version: 3.6.1
 ## IconTexture: Interface\AddOns\ArcAuras\Textures\ArcAuras_Icon_256
 ## SavedVariables: ArcAurasDB, ArcAuras_ConsumesCarry
 ## OptionalDeps: ArcUI, Masque
@@ -74,6 +74,7 @@ Core\AD_IconPings.lua
 Core\AD_ExtTriggers.lua
 Core\AD_StateFx.lua
 Core\AD_PressHighlight.lua
+Core\AD_Interrupts.lua
 Modules\AD_Pings.lua
 Modules\AD_KickAssist.lua [AllowLoadGameType standard]
 Modules\AD_ItemFinds.lua [ExcludeLoadGameType standard]
@@ -121,8 +122,11 @@ Bars\AD_BarUnits.lua
 Bars\AD_BarGlow.lua
 Bars\AD_BarTint.lua
 Bars\AD_ResColors.lua
+Bars\AD_GameCount.lua
+Bars\AD_StackUsable.lua
 Bars\AD_BarTriggers.lua
 Bars\AD_Castbar.lua
+Bars\AD_CastUnit.lua
 Bars\AD_EnchantBar.lua
 Bars\AD_RangeBar.lua
 Bars\AD_SpecialBar.lua

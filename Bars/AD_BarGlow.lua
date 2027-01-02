@@ -93,16 +93,18 @@ function G.Count(rec)
     return math.min(G.Slots(), math.floor(n))
 end
 
--- Two triggers of the bar's own carry a glow, on the slots past the numbered
--- ones: Stacks (from a stack count on) and Time left (under a time left).
+-- Three triggers of the bar's own carry a glow, on the slots past the numbered
+-- ones: Stacks (from a stack count on), Time left (under a time left) and
+-- Important cast (a target's or focus's castbar).
 G.TRIG = {
     stacks = { sec = "stackcolors", on = "scGlow", style = "scGlowType", color = "scGlowColor" },
     time = { sec = "thresholds", on = "threshGlow", style = "threshGlowType", color = "threshGlowColor" },
+    important = { sec = "fill", on = "castImpGlow", style = "castImpGlowType", color = "castImpGlowColor" },
 }
-function G.All() return G.Slots() + 2 end
+function G.All() return G.Slots() + 3 end
 function G.Trig(k)
     local n = k - G.Slots()
-    return (n == 1 and "stacks") or (n == 2 and "time") or nil
+    return (n == 1 and "stacks") or (n == 2 and "time") or (n == 3 and "important") or nil
 end
 
 -- the share of the aura's length Time left's glow starts under
@@ -119,6 +121,11 @@ function G.TrigOn(rec, what)
     local t = G.TRIG[what]
     if G.FromRows(rec) or not G.KINDS[rec.barKind] then return false end
     if Store.Resolve(rec, t.sec, t.on) ~= true then return false end
+    if what == "important" then
+        local S = NS.Schema
+        return S.IMPORTANT_KINDS[rec.barKind] == true and S.OtherCast(rec)
+            and Store.Resolve(rec, t.sec, "castImpOn") == true
+    end
     if what == "time" then
         return rec.barKind == "aura" and Store.Resolve(rec, t.sec, "threshEnabled") == true
     end
@@ -146,6 +153,8 @@ function G.TrigLook(rec, what)
         local f = G.TimeFrac(rec)
         -- the whole length: nothing to wait for
         look.frac = f < 1 and f or nil
+    elseif what == "important" then
+        look.important = true
     else
         look.need = math.max(1, math.floor(tonumber(Store.Resolve(rec, "stackcolors", "scGlowFrom")) or 5))
     end
@@ -179,24 +188,29 @@ function G.When(rec, k)
 end
 
 -- What glow k tracks, read off its Glow when: "aura" (up, missing) or "spell"
--- (ready, recharging, on cooldown). Saved glows need no Track field of their own.
+-- (ready, recharging, on cooldown), or on a castbar "cast" (while casting).
+-- Saved glows need no Track field of their own.
 function G.Family(rec, k)
-    return G.CD_WHEN[G.When(rec, k)] and "spell" or "aura"
+    local when = G.When(rec, k)
+    if when == "casting" and rec.barKind == "cast" then return "cast" end
+    return G.CD_WHEN[when] and "spell" or "aura"
 end
 
 -- What drives glow k: "up" / "miss" (an aura lane), "cd" (a spell's cooldown
 -- states), "row" (a state row the rows judge), or nil when its trigger
--- cannot run here. "cnt": a count Lua can read (a Custom bar's, a totem bar's).
+-- cannot run here. "cnt": a count Lua can read (a Custom bar's, a totem bar's),
+-- a castbar's cast, or an important one, whose flag may be secret.
 function G.Kind(rec, k)
     local what = G.Trig(k)
     if what then
-        if what == "stacks" and rec.barKind ~= "aura" then return "cnt" end
+        if what == "important" or (what == "stacks" and rec.barKind ~= "aura") then return "cnt" end
         if not (NS.Schema and NS.Schema.BarGlowAuraOK(false)) then return nil end
         -- a count's gate needs the game's stack window
         return (what == "time" or NS.AuraAppWindow == true) and "up" or nil
     end
     local when = G.When(rec, k)
     if when == "row" then return "row" end
+    if when == "casting" then return rec.barKind == "cast" and "cnt" or nil end
     local S = NS.Schema
     if not S then return nil end
     if G.CD_WHEN[when] then return S.BarGlowCdOK(rec) and "cd" or nil end
@@ -268,16 +282,18 @@ function G.StaleRecharge(rec, k)
     return not G.SpellHasCharges(rec, k)
 end
 
--- Track: what the glow follows. "own" (the bar's aura or spell), "aura" or
--- "spell"; several bars at once pick only the kind of thing.
+-- Track: what the glow follows. "own" (the bar's aura or spell), "cast" (a
+-- castbar's casts), "aura" or "spell"; several bars at once pick only the kind
+-- of thing.
 function G.Track(rec, k)
     local fam = G.Family(rec, k)
-    if rec._adMulti then return fam end
+    if rec._adMulti or fam == "cast" then return fam end
     if fam == "aura" then return G.AuraOwn(rec, k) and "own" or "aura" end
     return (G.CdSpell(rec, k)) and "own" or "spell"
 end
 
 function G.TrackChoices(rec)
+    if NS.Schema.AllCast(rec) then return { "cast", "aura", "spell" } end
     if rec._adMulti then return { "aura", "spell" } end
     local own = G.OwnFamily(rec)
     if own == "aura" then return { "own", "aura", "spell" } end
@@ -287,12 +303,14 @@ end
 
 -- A new Track: Glow when moves to that thing's first state only when the kind
 -- of thing changes; the aura pick and the spell pick stay as they were.
+G.FIRST_WHEN = { aura = "up", spell = "ready", cast = "casting" }
 function G.SetTrack(rec, k, v)
     local fam = v
     if v == "own" then fam = G.OwnFamily(rec) end
-    if fam ~= "aura" and fam ~= "spell" then return end
+    local first = G.FIRST_WHEN[fam]
+    if not first then return end
     if G.Family(rec, k) ~= fam then
-        Store.SetOverride(rec, "glows", "barGlowWhen" .. Suf(k), (fam == "spell") and "ready" or "up")
+        Store.SetOverride(rec, "glows", "barGlowWhen" .. Suf(k), first)
     end
     if rec._adMulti then return end
     if fam == "aura" and G.OwnFamily(rec) == "aura" then
@@ -311,8 +329,10 @@ function G.Look(rec, k)
     if what then return G.TrigLook(rec, what) end
     if G.FromRows(rec) then return G.RowLook((G.Row(rec, k))) end
     local c = GR(rec, "glows", "barGlowColor", k) or { 0.95, 0.95, 0.32, 1 }
+    local when = GR(rec, "glows", "barGlowWhen", k) or "up"
     return {
-        when = GR(rec, "glows", "barGlowWhen", k) or "up",
+        when = when,
+        casting = when == "casting" or nil,
         style = (GR(rec, "glows", "barGlowType", k) == "autocast") and "autocast" or "pixel",
         r = c[1] or 1, g = c[2] or 1, b = c[3] or 1,
         a = (c[4] or 1) * (GR(rec, "glows", "barGlowIntensity", k) or 1),
@@ -1081,14 +1101,16 @@ function G.CdShow(st, k)
 end
 
 -- A glow from a count Lua can read (a Custom bar's stacks, a totem bar's totems
--- out): a plain frame of ours over the bar, shown at the count.
+-- out): a plain frame of ours over the bar, shown at the count. A castbar's
+-- shows with every cast, an important cast's with its alpha by the cast's flag;
+-- on the bar's own frame both go with a cast the player asked not to see.
 function G.SlotCount(st, e, k, look)
     local host = st.cnt[k]
     if not look then
         if host then
             G.Unpaint(host)
             host:Hide()
-            host._adNeed = nil
+            host._adNeed, host._adImp, host._adCast = nil, nil, nil
         end
         return
     end
@@ -1103,14 +1125,21 @@ function G.SlotCount(st, e, k, look)
     local gm = G.Geom(e, look)
     G.Place(host, e.shell, gm)
     G.Paint(host, look, gm)
-    host._adNeed = look.need
+    host._adNeed, host._adImp, host._adCast, host._adCombat = look.need, look.important, look.casting, look.combat
     G.CountShow(st)
 end
 
 function G.CountShow(st)
-    local n = st.entry and st.entry.glowCount or 0
+    local e = st.entry
+    local n = e and e.glowCount or 0
     for _, host in pairs(st.cnt) do
         local want = host._adNeed ~= nil and n >= host._adNeed
+        if host._adImp then
+            want = e ~= nil and e.castOn == true and e.castImp ~= nil and host.SetAlphaFromBoolean ~= nil
+            if want then host:SetAlphaFromBoolean(e.castImp, 1, 0) end
+        elseif host._adCast then
+            want = e ~= nil and e.castOn == true and (not host._adCombat or G.ForCombat())
+        end
         if want ~= (host:IsShown() == true) then
             host:SetShown(want)
             if want then G.Wake(host) end
@@ -1121,6 +1150,12 @@ end
 -- the bar's count, from its painter; kept, as the first one comes before the glows are laid
 function G.Counted(e, count)
     e.glowCount = tonumber(count) or 0
+    local st = G.state[e.rec and e.rec.id]
+    if st and st.entry == e then G.CountShow(st) end
+end
+
+-- a cast of the bar's unit started or ended
+function G.CastTurn(e)
     local st = G.state[e.rec and e.rec.id]
     if st and st.entry == e then G.CountShow(st) end
 end
@@ -1292,8 +1327,9 @@ end
 
 -- The lanes hang off UIParent: they take the bar's shown alpha, the combat
 -- gate and, on 12.1.0, the blind check through their own alpha. A shell hidden
--- by a flag that may be secret (e.shellGate, Bars.Kit.ShellAlpha: a castbar's
--- casts that cannot be interrupted) is copied C-side, never read.
+-- by a flag that may be secret (e.shellGate and e.shellShow, Bars.Kit.ShellAlpha:
+-- a castbar's casts that cannot be interrupted, its important casts) is copied
+-- C-side, never read.
 function G.Visible(e)
     if e.isPreview then return end
     local st = G.state[e.rec.id]
@@ -1308,7 +1344,7 @@ function G.Visible(e)
             if issecretvalue(a) then a = 1 end
         end
     end
-    local gate = e.shellGate
+    local gate, show = e.shellGate, e.shellShow
     local combatOK = G.ForCombat()
     -- a state row left out for another power: its lane stays made and filtered, unseen
     local CRm = e.crOff ~= nil and G.FromRows(e.rec) and Bars.ResColor or nil
@@ -1334,8 +1370,8 @@ function G.Visible(e)
                 end
                 la = (la > 0) and 1 or 0
             end
-            if gate ~= nil and la > 0 and f.SetAlphaFromBoolean then
-                f:SetAlphaFromBoolean(gate, 0, la)
+            if (gate ~= nil or show ~= nil) and la > 0 and f.SetAlphaFromBoolean then
+                Bars.FadeBy(f, la, gate, nil, show)
                 -- the next plain write must land
                 lane.alpha = nil
             elseif e.restHid and not staged then
@@ -1360,6 +1396,7 @@ function G.Visible(e)
     end
     for k in pairs(st.cd) do G.CdShow(st, k) end
     for k in pairs(st.row) do G.RowShow(st, k) end
+    if e.kind == "cast" then G.CountShow(st) end
     if st.chain and NS.AuraBarRows then NS.AuraBarRows.GlowAlpha(st) end
 end
 
@@ -1515,7 +1552,7 @@ function G.Preview(e)
     local rows = rec and G.FromRows(rec)
     local CRm = Bars.ResColor
     local sel = rows and CRm and CRm.PreviewRow(rec)
-    -- Stacks' or Time left's own while its Glow is the open effect
+    -- a trigger's own (Stacks, Time left, Important cast) while its Glow is the open effect
     local trig = rec and G.PreviewTrig and G.PreviewTrig(rec) or nil
     for k = 1, G.All() do
         local host = e.pvGlow[k]

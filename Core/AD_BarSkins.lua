@@ -35,6 +35,8 @@ BS.PART_WORDS = { colors = "Colors", texture = "Texture", background = "Backgrou
 local PART = {
     fill = { color = "colors", gradLowColor = "colors", gradMidColor = "colors", gradHighColor = "colors",
         castChannelOn = "colors", castChannelColor = "colors", castLockOn = "colors", castLockColor = "colors",
+        castKickOn = "colors", castKickColor = "colors", castImpOn = "colors", castImpColor = "colors",
+        castLockBorder = "border", castLockBorderColor = "border",
         useGradient = "colors", gradientDir = "colors", gradientColor = "colors", colorMode = "colors",
         texture = "texture", rotateTexture = "texture" },
     resource = { usePowerColor = "colors" },

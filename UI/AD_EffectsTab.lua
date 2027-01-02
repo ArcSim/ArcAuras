@@ -1,4 +1,4 @@
--- AD_EffectsTab: the icon's Effects tab: a list down the left of the triggers that do something (a state, the aura on the icon, an own look, the fade rules), + Add a trigger at its foot (a tile picker), and the open trigger's effects behind folder tabs to its right.
+-- AD_EffectsTab: the icon's Effects tab: a list down the left of the triggers that do something (a state, the aura on the icon, an own look, the fade rules), + Add a trigger at its foot (a picker over the whole page), and the open trigger's effects behind folder tabs to its right.
 -- AD_Options builds the editor and calls EF.Build; the effect lines are UI\AD_EditorTabs.lua's (ET.LookLine, ET.BlockLine, ET.LayLines), so they read and write as the old table did.
 local ADDON, NS = ...
 local Options = NS.Options
@@ -21,6 +21,8 @@ EF.SIDE_W, EF.ROW_MIN, EF.MINI, EF.HEAD_MIN, EF.ADD_H = 224, 48, 22, 38, 26
 -- trigger's head, its effects. The ground between them: the board's 12 px.
 EF.HEAD_GAP = 10
 EF.SIDE_GAP = 10
+-- what the page leaves under its last row
+EF.PAGE_TAIL = 29
 EF.PANEL_X = EF.SIDE_W + EF.SIDE_GAP
 EF.TAB_H, EF.TAB_ON_H, EF.HEAD_H = 23, 26, 26
 EF.LABEL_W, EF.CAP_W = 91, 72
@@ -146,14 +148,27 @@ local COUNTS = {
         alpha = "chargesAlpha", min = 0, start = { rule = "most", a = 1 },
         tile = "Charges at a count", line = "While its charges are at a count" },
 }
--- the other stacks states (Schema.STACK_SLOTS): the same rows on stacks2*, stacks3*
+-- the other stacks states (Schema.STACK_SLOTS): the same rows on stacks2* and
+-- up, each on a rule the ones before leave free
+local STACK_STARTS = { [2] = { rule = "least", a = 5 }, [3] = { rule = "least", a = 8 }, [4] = { rule = "least", a = 10 },
+    [5] = { rule = "exactly", a = 1 }, [6] = { rule = "exactly", a = 2 } }
 for n = 2, Schema.STACK_SLOTS or 1 do
     local pre = Schema.StackPre(n)
     table.insert(COUNTS, n, { key = pre, base = "stacks", label = "Stacks", section = "auraActive", rule = pre .. "Rule",
-        a = pre .. "A", b = pre .. "B", alpha = pre .. "Alpha", min = 1, start = { rule = "least" },
+        a = pre .. "A", b = pre .. "B", alpha = pre .. "Alpha", min = 1, start = STACK_STARTS[n] or { rule = "least" },
         tile = "Stacks at a count", line = "While its stacks are at a count" })
 end
-COUNTS[1].base = "stacks"
+COUNTS[1].base, COUNTS[#COUNTS].base = "stacks", "charges"
+-- and the other charges states (Schema.CHARGE_SLOTS)
+local CHARGE_STARTS = { [2] = { rule = "least", a = 2 }, [3] = { rule = "exactly", a = 1 }, [4] = { rule = "exactly", a = 2 },
+    [5] = { rule = "exactly", a = 3 }, [6] = { rule = "exactly", a = 0 } }
+for n = 2, Schema.CHARGE_SLOTS or 1 do
+    local pre = Schema.ChargePre(n)
+    COUNTS[#COUNTS + 1] = { key = pre, base = "charges", label = "Charges", section = "states", rule = pre .. "Rule",
+        a = pre .. "A", b = pre .. "B", alpha = pre .. "Alpha", min = 0,
+        start = CHARGE_STARTS[n] or { rule = "exactly", a = 1 },
+        tile = "Charges at a count", line = "While its charges are at a count" }
+end
 -- its state: the look's cells and the glow its fields give it (a field the
 -- schema lacks leaves its cell out)
 for _, C in ipairs(COUNTS) do
@@ -196,7 +211,7 @@ end
 -- A totem icon set to Any counts its totems out on the charges state's rows:
 -- the card says so. part: "label", "tile" or "line".
 local function CountWord(r, C, part)
-    if C.key == "charges" and r and r.kind == "totem" then
+    if C.base == "charges" and r and r.kind == "totem" then
         if part == "label" then return Tr("Totems out") end
         if part == "tile" then return Tr("Totems out at a count") end
         return Tr("While this many of its totems are out")
@@ -390,9 +405,15 @@ for look, K in pairs(Schema.KEEP) do
     end
     KEEP[look] = def
 end
+for _, C in ipairs(COUNTS) do
+    local field = C.key .. "Keep"
+    KEEP[C.key] = { section = C.section, fields = { field }, lineName = "KEEP BRIGHT", cap = true, flat = true,
+        capW = EF.CAP_W, labels = { [field] = "While hidden" } }
+end
 local function KeepDef(r, st)
-    -- a count state's look is the whole icon's: nothing to keep bright
-    if not st.alpha or st.count then return nil end
+    if not st.alpha then return nil end
+    -- a count state's texts and swipe stay bright by themselves: what it keeps at 0%
+    if st.count then return KEEP[st.key] end
     if r.kind == "aura" then
         if st.key == "active" then return KEEP.auraActive end
         if st.key == "missing" then return KEEP.auraMissing end
@@ -568,17 +589,11 @@ local function AllCards(r)
         end
     end
     if EF.FadeOK(r) then out[#out + 1] = { key = "while", kind = "while", isWhile = true } end
-    -- the stacks states share one gate: asked once
-    local stacksOK
+    -- the stacks states share one gate, the charges states another: each asked once
+    local offered = {}
     for _, C in ipairs(COUNTS) do
-        local ok
-        if C.base == "stacks" then
-            if stacksOK == nil then stacksOK = CountOffered(r, C) end
-            ok = stacksOK
-        else
-            ok = CountOffered(r, C)
-        end
-        if ok then out[#out + 1] = { key = C.key, st = C.st, count = C, kind = "count", isCount = true } end
+        if offered[C.base] == nil then offered[C.base] = CountOffered(r, C) end
+        if offered[C.base] then out[#out + 1] = { key = C.key, st = C.st, count = C, kind = "count", isCount = true } end
     end
     return out
 end
@@ -853,7 +868,7 @@ end
 
 local function OpenStore() return Slot("effOpen") end
 
--- + Add a trigger's tile picker open in the panel, per kind for the session:
+-- + Add a trigger's picker open over the page, per kind for the session:
 -- no trigger is open meanwhile.
 function EF.Picking(r)
     local s = Slot("effPicking")
@@ -1244,7 +1259,7 @@ end
 -- a count state's: "While it has 5+ stacks", "While it has 1 charge or fewer"
 function EF.CountWhen(r, c)
     local kind, a, b = CountRule(r, c.count)
-    local key = c.count.base or c.count.key
+    local key = c.count.base
     if key == "charges" and r and r.kind == "totem" then key = "totems" end
     local f = CountHasWords(key, kind, a == 1)
     if not f then return "" end
@@ -1296,7 +1311,7 @@ end
 
 -- + Add a trigger's tiles in groups: the states (the spell's, or its own
 -- words), the aura on the icon, the fade rules. A trigger already on the
--- icon shows ticked. { title, tiles = { { key, name, line, added, card } } }
+-- icon shows ticked. { id, title, tiles = { { key, name, line, added, card } } }
 function EF.Offers(r)
     local groups = {}
     if not r then return groups end
@@ -1311,18 +1326,18 @@ function EF.Offers(r)
         end
     end
     if #states > 0 then
-        groups[#groups + 1] = { title = r.kind == "spell" and "WHEN THE SPELL IS" or "WHEN IT IS", tiles = states }
+        groups[#groups + 1] = { id = "states", title = r.kind == "spell" and "WHEN THE SPELL IS" or "WHEN IT IS", tiles = states }
     end
-    if #aura > 0 then groups[#groups + 1] = { title = "AURA ON THE ICON", tiles = aura, side = true } end
+    if #aura > 0 then groups[#groups + 1] = { id = "aura", title = "AURA ON THE ICON", tiles = aura } end
     -- another spell's cooldown (Core\AD_ExtTriggers.lua): a new trigger on a free slot
     local XT = NS.ExtTriggers
     if XT and XT.Takes(r) then
         local full = #XT.Order(r) >= XT.SLOTS
-        groups[#groups + 1] = { title = "ANOTHER SPELL", side = true, tiles = { { key = "xt:spell",
+        groups[#groups + 1] = { id = "spell", title = "ANOTHER SPELL", tiles = { { key = "xt:spell",
             name = Tr("A spell's cooldown"), blocked = full or nil,
             line = full and Tr("Every trigger slot is in use") or Tr("While another spell is ready or on cooldown") } } }
         if XT.TakesAura(r) then
-            groups[#groups + 1] = { title = "AN AURA", side = true, tiles = { { key = "xt:aura",
+            groups[#groups + 1] = { id = "anaura", title = "AN AURA", tiles = { { key = "xt:aura",
                 name = Tr("An aura"), blocked = full or nil,
                 line = full and Tr("Every trigger slot is in use") or Tr("While an aura is up or missing") } } }
         end
@@ -1341,23 +1356,20 @@ function EF.Offers(r)
             line = Tr(folded and "Full opacity when, or a target range rule" or "Fades or shows it while a condition is true"),
             added = listed["while"] == true, card = { key = "while", kind = "while", isWhile = true } }
     end
-    if #wtiles > 0 then groups[#groups + 1] = { title = "WHILE", side = true, tiles = wtiles } end
-    local counts, stackTile = {}, nil
+    if #wtiles > 0 then groups[#groups + 1] = { id = "while", title = "WHILE", tiles = wtiles } end
+    local counts, tiles = {}, {}
     for _, c in ipairs(AllCards(r)) do
         if c.isCount then
             local t = { key = c.key, card = c, name = CountWord(r, c.count, "tile"), line = CountWord(r, c.count, "line"),
-                added = listed[c.key] == true, count = true }
-            -- the stacks states share one tile: it adds the first one not in use,
-            -- and is done once every one is
-            if c.count.base == "stacks" then
-                if not stackTile then
-                    stackTile = t
-                    counts[#counts + 1] = t
-                elseif stackTile.added and not t.added then
-                    stackTile.key, stackTile.card, stackTile.added = t.key, t.card, false
-                end
-            else
+                added = listed[c.key] == true, base = c.count.base }
+            -- the stacks states share one tile, the charges states another: it adds
+            -- the first one not in use, and is done once every one is
+            local one = tiles[c.count.base]
+            if not one then
+                tiles[c.count.base] = t
                 counts[#counts + 1] = t
+            elseif one.added and not t.added then
+                one.key, one.card, one.added = t.key, t.card, false
             end
         end
     end
@@ -1365,12 +1377,59 @@ function EF.Offers(r)
     local DA = NS.DriverAura
     local why = not r._adMulti and DA and DA.CountGateBlock and DA.CountGateBlock(r)
     if why then
-        counts[#counts + 1] = { key = "stacks", name = Tr("Stacks at a count"), blocked = true,
+        counts[#counts + 1] = { key = "stacks", base = "stacks", name = Tr("Stacks at a count"), blocked = true,
             line = why == "dynamic" and Tr("Not in a Close gaps group: turn off Close gaps in Group Settings")
                 or Tr("Only on an icon that watches one unit") }
     end
-    if #counts > 0 then groups[#groups + 1] = { title = "AT A COUNT", side = true, tiles = counts } end
+    if #counts > 0 then groups[#groups + 1] = { id = "count", title = "AT A COUNT", tiles = counts } end
     return groups
+end
+
+-- The offers as the picker's columns (3, 2 or 1 of them), each a list of
+-- { title, tiles } or { title, conds }, the title in the panel's language: the icon's own states; the aura on it,
+-- other auras and spells; the conditions. Then whether its rows take ticks.
+function EF.PickCols(r, cols)
+    local by = {}
+    for _, g in ipairs(EF.Offers(r)) do by[g.id] = g end
+    local AP = Options.AndParts
+    local ticks = AP ~= nil and AP.Ticks(r, by)
+    local function Of(id) return by[id] and by[id].tiles or {} end
+    -- a count stands with what it counts: the aura's stacks, else the icon's own
+    local own, its = {}, {}
+    for _, t in ipairs(Of("count")) do
+        local to = (t.base == "stacks" and by.aura) and its or own
+        to[#to + 1] = t
+    end
+    local function Sec(sec, ...)
+        local tiles = {}
+        for _, list in ipairs({ ... }) do
+            for _, t in ipairs(list) do tiles[#tiles + 1] = t end
+        end
+        sec.tiles = tiles
+        return tiles[1] and sec or false
+    end
+    local states = Sec({ title = by.states and Tr(by.states.title) or Tr("WHEN IT IS") }, Of("states"), own)
+    local auras = Sec({ title = Tr("AURAS") }, Of("aura"), Of("anaura"), its)
+    local spell = Sec({ title = Tr("ANOTHER SPELL") }, Of("spell"))
+    local more = Sec({ title = ticks and Tr("MORE CONDITIONS") or Tr("WHILE") }, Of("while"))
+    local conds = ticks and { title = Tr("WHILE"), conds = NS.OwnLooks.CONDITIONS }
+    local plan
+    if cols >= 3 then
+        plan = { { states }, { auras, spell, ticks and more }, { conds or more } }
+    elseif cols == 2 then
+        plan = { { states, auras }, { conds, spell, more } }
+    else
+        plan = { { states, auras, spell, conds, more } }
+    end
+    local out = {}
+    for _, list in ipairs(plan) do
+        local secs = {}
+        for _, sec in ipairs(list) do
+            if sec then secs[#secs + 1] = sec end
+        end
+        if secs[1] then out[#out + 1] = secs end
+    end
+    return out, ticks
 end
 
 -- A count state added: its rule to the start one (and its count where the
@@ -1508,8 +1567,8 @@ function EF.RemoveFx(r, c, fx)
         if st.tint and st.tint.on then Store.SetOverride(r, st.tint[1], st.tint.on, false) end
         if st.timed and FieldShows(r, st.timed[1], st.timed.on) then Store.SetOverride(r, st.timed[1], st.timed.on, false) end
         local keep = KeepDef(r, st)
-        if keep and keep.section == "states" then
-            for _, f in ipairs(keep.fields) do Reset(r, "states", f) end
+        if keep and (keep.section == "states" or st.count) then
+            for _, f in ipairs(keep.fields) do Reset(r, keep.section, f) end
         end
         -- a row with a chip is this state's only while the chip has words; a
         -- Show pick goes back to Always whole (its partner switches with it)
@@ -1792,10 +1851,12 @@ EF.ArtOf = ArtOf
 -- A small picture of the icon in a trigger's state: its art in a black
 -- frame at that look's opacity, grey and tint, ringed in its glow's colour.
 -- The frame is one black square under the art (a list makes many of these);
--- a hidden look's light edge is made the first time one shows.
-local function Mini(parent, size)
+-- a hidden look's light edge is made the first time one shows. bare: the art
+-- alone, no frame and no ring.
+local function Mini(parent, size, bare)
     local m = CreateFrame("Frame", nil, parent)
     m:SetSize(size, size)
+    m._bare = bare
     m._back = Tex(m, "BORDER")
     m._back:SetAllPoints()
     m._back:SetVertexColor(0, 0, 0, 1)
@@ -1831,21 +1892,22 @@ end
 -- look: EF.MiniLook's; a hidden look shows faintly in a light frame
 local function PaintMini(m, r, look)
     local px = AT.Hairline(m)
+    local inset = m._bare and 0 or px
     m._art:ClearAllPoints()
-    m._art:SetPoint("TOPLEFT", px, -px)
-    m._art:SetPoint("BOTTOMRIGHT", -px, px)
+    m._art:SetPoint("TOPLEFT", inset, -inset)
+    m._art:SetPoint("BOTTOMRIGHT", -inset, inset)
     m._art:SetTexture(ArtOf(r))
     m._art:SetAlpha(look.hidden and 0.28 or math.max(0.28, look.alpha or 1))
     m._art:SetDesaturated(look.grey == true)
     local t = look.tint
     m._art:SetVertexColor(t and t[1] or 1, t and t[2] or 1, t and t[3] or 1, 1)
-    m._back:SetShown(not look.hidden)
+    m._back:SetShown(not (look.hidden or m._bare))
     if look.hidden and not m._edge then m._edge = Edges(m, "OVERLAY") end
     if m._edge then
         m._edge:Lay()
         m._edge:Color(COL.dim, look.hidden and { t = true, b = true, l = true, r = true } or {})
     end
-    local g = look.glow
+    local g = not m._bare and look.glow or nil
     if g and not m._ring then
         m._ring = { Tex(m, "BORDER"), Tex(m, "BORDER"), Tex(m, "BORDER"), Tex(m, "BORDER") }
         m._soft = { Tex(m, "BORDER"), Tex(m, "BORDER"), Tex(m, "BORDER"), Tex(m, "BORDER") }
@@ -2154,7 +2216,7 @@ end
 
 -- Builds the tab on page pg: the title strip, the list of triggers down the
 -- left (+ Add a trigger at its foot) and the open trigger's panel to its
--- right, or the tile picker. vis: the tab's own gate. under: the editor's
+-- right, or the picker over both. vis: the tab's own gate. under: the editor's
 -- tab row, the page's ground starts under it. Returns the row.
 -- the pieces the bar editor's Effects tab shares (UI\AD_BarEffects.lua)
 EF.Kit = { Edges = Edges, DashEdge = DashEdge, QuietX = QuietX, RedX = RedX, OrderArrow = OrderArrow,
@@ -2211,14 +2273,16 @@ function EF.Build(pg, ctx, vis, owner, under)
     local tfs = Font(title, 12, COL.title)
     tfs:SetPoint("LEFT", 9, 0)
     tfs:SetText(Tr("What it does, and when"))
-    EF.title = title
+    EF.title, EF.titleWords = title, tfs
     -- measuring only: a chip's words and a name, at their sizes
-    local m10, m11, m13 = Font(row, 10), Font(row, 11), Font(row, 13)
+    local m10, m11, m12, m13 = Font(row, 10), Font(row, 11), Font(row, 12), Font(row, 13)
     m10:Hide()
     m11:Hide()
+    m12:Hide()
     m13:Hide()
     local function W10(t) m10:SetText(t) return Measure(m10) end
     local function W11(t) m11:SetText(t) return Measure(m11) end
+    local function W12(t) m12:SetText(t) return Measure(m12) end
     local function W13(t) m13:SetText(t) return Measure(m13) end
 
     -- the list column
@@ -2239,7 +2303,7 @@ function EF.Build(pg, ctx, vis, owner, under)
     sb.track:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -3, 0)
 
     -- + Add a trigger under the list: a dashed green edge, lit (the button
-    -- fill, the bright green) while hovered or while its picker is open
+    -- fill, the bright green) while hovered
     local add = CreateFrame("Button", nil, col)
     add:SetSize(EF.SIDE_W - 1 - 9 - 9 - 1, EF.ADD_H)
     add._fill = Tex(add, "BACKGROUND")
@@ -2256,14 +2320,14 @@ function EF.Build(pg, ctx, vis, owner, under)
     add._paint = PaintAdd
     PaintAdd(false)
     add:SetScript("OnEnter", function() PaintAdd(true) end)
-    add:SetScript("OnLeave", function() PaintAdd(EF.Picking(Rec())) end)
+    add:SetScript("OnLeave", function() PaintAdd(false) end)
     AT.Tooltip(add, "Add a trigger", "What else can change this icon's look, glow or sound.")
     add:SetScript("OnClick", function()
         local r = Rec()
         if not r then return end
         AT.CloseDropdown()
         if EF.fxMenu then EF.fxMenu:Hide() end
-        EF.SetPicking(r, not EF.Picking(r))
+        EF.SetPicking(r, true)
         pg._scrollOff = 0
         Relay()
     end)
@@ -3206,40 +3270,43 @@ function EF.Build(pg, ctx, vis, owner, under)
         return 14 + WrapLines(words, pw - 24, W13) * 15 + 14
     end
 
-    -- the tile picker
+    -- the picker: every trigger a row, in columns over the whole page while it
+    -- is open (the list is back once one is added or the x is pressed)
     local picker, pickEdge, closeX
     local tiles, caps = {}, {}
     EF.tiles, EF.pickCaps = tiles, caps
+    -- its gaps, a row's height and step, the step from a caption to its rows
+    local PICK_PAD, ROW_H, ROW_STEP, CAP_STEP = 9, 22, 24, 15
+    -- a column's narrowest: three of them still fit the smallest window
+    local PICK_MIN = 125
     local function PaintTile(t, hot)
         local m = t._mini
         if t._blocked then
             t:SetBackdropColor(0, 0, 0, 0)
             t:SetBackdropBorderColor(BLOCKED[1], BLOCKED[2], BLOCKED[3], 0.7)
             t._name:SetTextColor(BLOCKED[1], BLOCKED[2], BLOCKED[3])
-            t._line:SetTextColor(BLOCKED[1], BLOCKED[2], BLOCKED[3])
             m:SetAlpha(0.4)
         elseif t._added then
             t:SetBackdropColor(0, 0, 0, 0)
             local e = Mix(COL.box, COL.line, 0.5)
             t:SetBackdropBorderColor(e[1], e[2], e[3], 1)
             t._name:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
-            local l = Mix(COL.faint, COL.panel, 0.3)
-            t._line:SetTextColor(l[1], l[2], l[3])
             m:SetAlpha(0.55)
         else
             local on = t._ticked
-            local bg = on and COL.sel or (hot and COL.btn or COL.well)
-            local e = (on or hot) and COL.arc or COL.line
+            local bg = on and COL.sel or COL.btn
+            local e = (on or hot) and COL.arc or COL.line2
             -- one the ticked ones cannot be joined with
             local dim = t._dim and not hot
             local ink = dim and COL.faint or COL.ink
             t:SetBackdropColor(bg[1], bg[2], bg[3], 1)
             t:SetBackdropBorderColor(e[1], e[2], e[3], 1)
             t._name:SetTextColor(ink[1], ink[2], ink[3])
-            t._line:SetTextColor(COL.faint[1], COL.faint[2], COL.faint[3])
             m:SetAlpha(dim and 0.55 or 1)
         end
+        if t._why then t._why:SetShown(t._blocked == true) end
         if t._check then t._check:SetShown(t._added == true) end
+        if t._chev then t._chev:SetShown(not (t._tick or t._added or t._blocked)) end
         if t._box then
             t._box:SetShown(t._tick == true)
             t._box:SetOn(t._ticked == true)
@@ -3250,11 +3317,11 @@ function EF.Build(pg, ctx, vis, owner, under)
         picker = CreateFrame("Frame", nil, row)
         local fill = Tex(picker, "BACKGROUND")
         fill:SetAllPoints()
-        fill:SetVertexColor(COL.panel[1], COL.panel[2], COL.panel[3], 1)
+        fill:SetVertexColor(COL.box[1], COL.box[2], COL.box[3], 1)
         pickEdge = Edges(picker)
         picker._edge = pickEdge
-        closeX = BoxBtn(picker, "x")
-        closeX:SetPoint("TOPRIGHT", picker, "TOPRIGHT", -7, -4)
+        closeX = BoxBtn(title, "x")
+        closeX:SetPoint("TOPRIGHT", title, "TOPRIGHT", -3, -3)
         AT.Tooltip(closeX, "Close", "Back to the trigger you had open.")
         closeX:SetScript("OnClick", function()
             local r = Rec()
@@ -3270,13 +3337,11 @@ function EF.Build(pg, ctx, vis, owner, under)
         local t = tiles[i]
         if t then return t end
         t = CreateFrame("Button", nil, picker, "BackdropTemplate")
-        AT.Skin(t, COL.well, COL.line)
-        t._mini = Mini(t, 24)
-        t._mini:SetPoint("LEFT", t, "LEFT", 9, 0)
-        t._name = Font(t, 13, COL.ink)
+        AT.Skin(t, COL.btn, COL.line2)
+        t._mini = Mini(t, 16, true)
+        t._mini:SetPoint("TOPLEFT", t, "TOPLEFT", 3, -3)
+        t._name = Font(t, 12, COL.ink)
         t._name:SetWordWrap(true)
-        t._line = Font(t, 10, COL.faint)
-        t._line:SetWordWrap(true)
         t:SetScript("OnEnter", function(self) PaintTile(self, true) end)
         t:SetScript("OnLeave", function(self) PaintTile(self, false) end)
         t:SetScript("OnClick", function(self)
@@ -3294,116 +3359,137 @@ function EF.Build(pg, ctx, vis, owner, under)
             local played = self._key ~= "while" and Options.PlayPreview and Options.PlayPreview(r, self._key)
             if not played then Relay() end
         end)
+        AT.Tooltip(t, function() return t._name:GetText() end, function() return not t._blocked and t._line or nil end)
         tiles[i] = t
         return t
     end
-    -- Lays the picker from y, pw wide; returns its height. The states fill
-    -- the width two or three to a row (one on a narrow panel), the other
-    -- groups sit side by side under them.
-    local AP = Options.AndParts
-    local function LayPicker(r, y, pw)
+    -- One trigger's row at (x, y), cw wide; its bottom. One the icon cannot have
+    -- says why under its name.
+    local function LayTile(i, r, d, x, y, cw)
+        local AP = Options.AndParts
+        local t = Tile(i)
+        t._key, t._added, t._card, t._blocked, t._line = d.key, d.added == true, d.card, d.blocked == true, d.line
+        t._tick = d.tick == true
+        t._ticked = t._tick and AP.Ticked(r, d.key)
+        t._dim = t._tick and not t._ticked and AP.Clashes(r, d.key)
+        if t._tick and not t._box then
+            t._box = AP.Box(t, 14)
+            t._box:SetPoint("TOPRIGHT", t, "TOPRIGHT", -5, -4)
+        elseif t._added and not t._check then
+            t._check = Check(t)
+            t._check:SetPoint("TOPRIGHT", t, "TOPRIGHT", -6, -5)
+        elseif not (t._tick or t._added or t._blocked or t._chev) then
+            t._chev = AT.MakeChevron(t)
+            t._chev:SetDir("right")
+            t._chev:SetColor(COL.dim)
+            t._chev:SetPoint("TOPRIGHT", t, "TOPRIGHT", -6, -5)
+        end
+        local room = cw - 26 - 23
+        local nl = WrapLines(d.name, room, W12)
+        local h = ROW_H + (nl - 1) * 14
+        t._name:SetText(d.name)
+        t._name:SetWidth(room)
+        t._name:ClearAllPoints()
+        t._name:SetPoint("TOPLEFT", t, "TOPLEFT", 26, -4)
+        if t._blocked then
+            if not t._why then
+                t._why = Font(t, 10, BLOCKED)
+                t._why:SetWordWrap(true)
+            end
+            t._why:SetText(d.line)
+            t._why:SetWidth(cw - 26 - 6)
+            t._why:ClearAllPoints()
+            t._why:SetPoint("TOPLEFT", t, "TOPLEFT", 26, -(4 + nl * 14))
+            h = h + WrapLines(d.line, cw - 26 - 6, W10) * 12
+        end
+        t._textW = room
+        PaintMini(t._mini, r, EF.MiniLook(r, d.card))
+        PaintTile(t, false)
+        t:SetSize(cw, h)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", picker, "TOPLEFT", x, y)
+        t:Show()
+        return y - h
+    end
+    -- Lays the picker under the strip, w wide, in as many columns as its rows
+    -- leave room for; returns its height and whether it has its bar (the
+    -- bar's height counted).
+    local function LayPicker(r, w)
+        local AP = Options.AndParts
         Picker()
         picker:ClearAllPoints()
-        picker:SetPoint("TOPLEFT", row, "TOPLEFT", EF.PANEL_X, y)
-        picker:SetWidth(pw)
+        picker:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -EF.TITLE_H)
+        picker:SetWidth(w)
         pickEdge:Lay()
-        pickEdge:Color(COL.line)
+        pickEdge:Color(COL.line, { b = true, l = true, r = true })
         picker:Show()
-        local inner = pw - 20
-        local cols = inner >= 684 and 3 or (inner >= 360 and 2 or 1)
-        EF.pickCols = cols
-        local nt, nc = 0, 0
-        -- one group: its caption, its tiles in rows; returns its bottom
-        local function Group(g, gx, gy, gw, gcols)
-            nc = nc + 1
-            local cap = caps[nc]
-            if not cap then
-                cap = Font(picker, 10, COL.faint)
-                caps[nc] = cap
-            end
-            cap:SetText(Tr(g.title))
-            cap:ClearAllPoints()
-            cap:SetPoint("TOPLEFT", picker, "TOPLEFT", 10 + gx, gy - 6)
-            cap:Show()
-            local ty = gy - 22
-            if g.conds then return AP.LayConds(r, picker, g.conds, 10 + gx, ty, gw, Rec, Relay) end
-            local tw = math.floor((gw - 9 * (gcols - 1)) / gcols)
-            local i = 1
-            while i <= #g.tiles do
-                local rowH = 36
-                local made = {}
-                for k = i, math.min(#g.tiles, i + gcols - 1) do
-                    local d = g.tiles[k]
-                    nt = nt + 1
-                    local t = Tile(nt)
-                    t._key, t._added, t._card, t._blocked = d.key, d.added == true, d.card, d.blocked == true
-                    t._tick = d.tick == true
-                    t._ticked = t._tick and AP.Ticked(r, d.key)
-                    t._dim = t._tick and not t._ticked and AP.Clashes(r, d.key)
-                    if t._tick and not t._box then
-                        t._box = AP.Box(t, 16)
-                        t._box:SetPoint("TOPRIGHT", t, "TOPRIGHT", -8, -9)
-                    end
-                    if t._added and not t._check then
-                        t._check = Check(t)
-                        t._check:SetPoint("RIGHT", t, "RIGHT", -9, 0)
-                    end
-                    t._name:SetText(d.name)
-                    t._line:SetText(d.line)
-                    local textW = tw - 41 - 9 - (t._tick and (16 + 8) or t._added and (12 + 8) or 0)
-                    local nl, ll = WrapLines(d.name, textW, W13), WrapLines(d.line, textW, W10)
-                    t._name:SetWidth(textW)
-                    t._line:SetWidth(textW)
-                    t._nl, t._ll, t._textW = nl, ll, textW
-                    PaintMini(t._mini, r, EF.MiniLook(r, d.card))
-                    PaintTile(t, false)
-                    rowH = math.max(rowH, 4 + nl * NAME_LH + 1 + ll * 13 + 4)
-                    made[#made + 1] = { t = t, k = k - i }
+        closeX:Show()
+        local cols = 3
+        while cols > 1 and (w - (cols + 1) * PICK_PAD) / cols < PICK_MIN do cols = cols - 1 end
+        local cw = math.min(240, math.floor((w - (cols + 1) * PICK_PAD) / cols))
+        local plan, ticks = EF.PickCols(r, cols)
+        EF.pickCols = #plan
+        local nt, nc, low, conds = 0, 0, 0, false
+        for n, secs in ipairs(plan) do
+            local x, y = PICK_PAD + (n - 1) * (cw + PICK_PAD), -6
+            for _, sec in ipairs(secs) do
+                nc = nc + 1
+                local cap = caps[nc]
+                if not cap then
+                    cap = Font(picker, 10, COL.faint)
+                    caps[nc] = cap
                 end
-                for _, mk in ipairs(made) do
-                    local t = mk.t
-                    t:SetSize(tw, rowH)
-                    t:ClearAllPoints()
-                    t:SetPoint("TOPLEFT", picker, "TOPLEFT", 10 + gx + mk.k * (tw + 9), ty)
-                    local block = t._nl * NAME_LH + 1 + t._ll * 13
-                    local top = math.floor((rowH - block) / 2)
-                    t._name:ClearAllPoints()
-                    t._name:SetPoint("TOPLEFT", t, "TOPLEFT", 41, -top)
-                    t._line:ClearAllPoints()
-                    t._line:SetPoint("TOPLEFT", t, "TOPLEFT", 41, -(top + t._nl * NAME_LH + 1))
-                    t:Show()
+                cap:SetText(sec.title)
+                cap:ClearAllPoints()
+                cap:SetPoint("TOPLEFT", picker, "TOPLEFT", x, y)
+                cap:Show()
+                y = y - CAP_STEP
+                if sec.conds then
+                    conds = true
+                    y = AP.LayConds(r, picker, sec.conds, x, y, cw, Rec, Relay)
+                else
+                    for k, d in ipairs(sec.tiles) do
+                        nt = nt + 1
+                        if k > 1 then y = y - (ROW_STEP - ROW_H) end
+                        y = LayTile(nt, r, d, x, y, cw)
+                    end
                 end
-                ty = ty - rowH - 5
-                i = i + gcols
+                low = math.min(low, y)
+                y = y - (ROW_STEP - ROW_H) - 6
             end
-            return ty + 5
-        end
-        local groups = EF.Offers(r)
-        -- one icon whose triggers can be joined: its tiles take ticks
-        local ticks = AP and AP.Groups(r, groups)
-        groups = ticks or groups
-        local y0, bottom = 0, 0
-        local sideW = cols >= 2 and math.floor((inner - 9 * (cols - 1)) / cols) or inner
-        local gx, rowBottom = 0, 0
-        for gi, g in ipairs(groups) do
-            if not g.side then
-                if gx > 0 then y0, gx = rowBottom, 0 end
-                bottom = Group(g, 0, y0, inner, cols)
-                y0, rowBottom = bottom, bottom
-            else
-                if gx > 0 and gx + sideW > inner + 0.5 then y0, gx = rowBottom, 0 end
-                local b = Group(g, gx, y0, sideW, 1)
-                rowBottom = (gx == 0) and b or math.min(rowBottom, b)
-                gx = gx + sideW + 9
-                bottom = math.min(bottom, rowBottom)
-            end
-            if gi == #groups then bottom = math.min(bottom, rowBottom) end
         end
         for i = nt + 1, #tiles do tiles[i]:Hide() end
         for i = nc + 1, #caps do caps[i]:Hide() end
-        if ticks then return -bottom + 10 + AP.LayBar(pg, owner, Rec, Relay, r, pw), true end
-        if AP then AP.HideConds() end
-        return -bottom + 10
+        if AP and not conds then AP.HideConds() end
+        if ticks then return -low + 7 + AP.LayBar(pg, owner, Rec, Relay, r, w), true end
+        return -low + PICK_PAD, false
+    end
+    -- The page while the picker is open: no list and no trigger. With its bar it
+    -- reaches the page's end. Returns the row's height.
+    local function SyncPicker(r, w)
+        local AP = Options.AndParts
+        col:Hide()
+        head:Hide()
+        whenRow:Hide()
+        if extRow then extRow:Hide() end
+        body:Hide()
+        HideLines({})
+        if box then box:Hide() end
+        local ph, bar = LayPicker(r, w)
+        local foot = EF.TITLE_H + ph
+        if not bar then
+            if AP then AP.HideBar() end
+            picker:SetHeight(ph)
+            return foot + 2
+        end
+        ListMax()
+        local vh = pg:GetHeight() or 0
+        local view = vh > 100 and (vh - above) or nil
+        if view and foot < view then foot = view end
+        picker:SetHeight(foot - EF.TITLE_H)
+        -- held at the page's end while the picker runs on below it
+        AP.PlaceBar(row, 0, foot, view and (view + (pg._scrollOff or 0)) or nil)
+        return foot - EF.PAGE_TAIL
     end
 
     -- the pass
@@ -3417,10 +3503,29 @@ function EF.Build(pg, ctx, vis, owner, under)
             w = (pg:GetWidth() or 0) - 8
             if w <= 100 then pg._sizeUnresolved = true w = 700 end
         end
+        local function Height(want)
+            want = math.floor(want + 0.5)
+            if row._h ~= want then
+                row._h = want
+                row:SetHeight(want)
+            end
+        end
+        local picking = EF.Picking(r)
+        tfs:SetText(picking and Tr("Add a trigger") or Tr("What it does, and when"))
+        if picking then
+            lastOpen = nil
+            Height(SyncPicker(r, w))
+            return
+        end
+        if picker then
+            picker:Hide()
+            closeX:Hide()
+        end
+        if Options.AndParts then Options.AndParts.HideBar() end
+        col:Show()
         local px = AT.Hairline(row)
         local cards = EF.Cards(r)
-        local picking = EF.Picking(r)
-        local open = (not picking) and EF.OpenCard(r, cards) or nil
+        local open = EF.OpenCard(r, cards)
         local top = -(EF.TITLE_H + EF.GAP_Y)
         local rowW = EF.SIDE_W - 2 * px
         -- the list: at the full text width, narrower by the strip when it scrolls
@@ -3439,16 +3544,9 @@ function EF.Build(pg, ctx, vis, owner, under)
         local listH = scroll and lmax or total
         local colMin = ct + listH + COL_FOOT
         EF.scrolls, EF.listH = scroll, listH
-        -- the panel: the picker, the open trigger, or a word
+        -- the panel: the open trigger, or a word
         local pw = w - EF.PANEL_X
         local ph, last, lastOwn = 0, nil, 0
-        local bar = false
-        if picking then
-            ph, bar = LayPicker(r, top, pw)
-            last, lastOwn = picker, ph
-        elseif picker then
-            picker:Hide()
-        end
         if open then
             local hh = LayHead(r, open, top, pw)
             if open.isWhile then
@@ -3467,23 +3565,12 @@ function EF.Build(pg, ctx, vis, owner, under)
             if extRow then extRow:Hide() end
             body:Hide()
             HideLines({})
-            if not picking then
-                local bh = LayBox(top, pw, Tr("Nothing changes this icon yet. + Add a trigger picks what does."))
-                ph, last, lastOwn = bh, box, bh
-            elseif box then
-                box:Hide()
-            end
+            local bh = LayBox(top, pw, Tr("Nothing changes this icon yet. + Add a trigger picks what does."))
+            ph, last, lastOwn = bh, box, bh
         end
         -- the column and the panel end together
         local H = math.max(colMin, ph)
         if last then last:SetHeight(lastOwn + (H - ph)) end
-        -- the picker's bar at its foot, held at the page's end while it scrolls
-        if bar then
-            local vh = pg:GetHeight() or 0
-            AP.PlaceBar(row, EF.PANEL_X, H - top, vh > 100 and (vh - above + (pg._scrollOff or 0)) or nil)
-        elseif AP then
-            AP.HideBar()
-        end
         col:SetHeight(H)
         colFill:SetVertexColor(COL.well[1], COL.well[2], COL.well[3], 1)
         colEdge:Lay()
@@ -3532,7 +3619,7 @@ function EF.Build(pg, ctx, vis, owner, under)
         host:EnableMouseWheel(scroll)
         sb.track:SetFrameLevel(content:GetFrameLevel() + 10)
         -- a newly opened trigger's row scrolled whole into view
-        local key = open and open.key or (picking and "+pick") or nil
+        local key = open and open.key or nil
         if not scroll then
             host:SetVerticalScroll(0)
         elseif (key ~= lastOpen or r ~= lastRec or openH ~= lastH) and openAt then
@@ -3546,12 +3633,8 @@ function EF.Build(pg, ctx, vis, owner, under)
         -- + Add a trigger 9 under the last row, the column running on below it
         add:ClearAllPoints()
         add:SetPoint("TOPLEFT", col, "TOPLEFT", 1 + 9, -(ct + listH + 9))
-        PaintAdd(picking)
-        local want = math.floor(EF.TITLE_H + EF.GAP_Y + H + 2 + 0.5)
-        if row._h ~= want then
-            row._h = want
-            row:SetHeight(want)
-        end
+        PaintAdd(false)
+        Height(EF.TITLE_H + EF.GAP_Y + H + 2)
         -- an open popover follows the record
         local pop = T.pop
         if pop and pop:IsShown() then pop:Sync() end

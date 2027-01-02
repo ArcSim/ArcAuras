@@ -23,7 +23,8 @@ Bars.CreateFrame = NS.Perf and NS.Perf.Frames("Bars") or function(...) return Cr
 -- integerUnit, TickFractions(e) -> the marks themselves (fractions from the
 -- fill's start, nil = none), ownsName (writes the Name text itself), Styled(e) (end of
 -- ApplyStyle), Diag(e) -> one /adbars diag line, PreviewModes(rec),
--- PreviewBuild(e), PreviewApply(e, loop, t, fresh).
+-- PreviewBuild(e), PreviewApply(e, loop, t, fresh), FillUnder(e, name) and
+-- FillLift(rec) (its own fill looks among the bar's triggers, Bars\AD_BarTriggers.lua).
 Bars.KINDS = {}
 function Bars.RegisterKind(kind, handler) Bars.KINDS[kind] = handler end
 
@@ -34,6 +35,24 @@ function Bars.RegisterKind(kind, handler) Bars.KINDS[kind] = handler end
 function Bars.RectHidden(r)
     if not (r and r.GetWidth and issecretvalue) then return false end
     return issecretvalue(r:GetWidth()) and true or false
+end
+
+-- f's alpha from up to three flags that may be secret, judged by the game:
+-- hide and over take the look away while true, show while false. Each is only
+-- nil-tested; one flag alone is one call.
+function Bars.FadeBy(f, a, hide, over, show)
+    if not f.SetAlphaFromBoolean then return f:SetAlpha(a) end
+    local pick = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
+    if show ~= nil then
+        if hide == nil and over == nil then return f:SetAlphaFromBoolean(show, a, 0) end
+        if pick then a = pick(show, a, 0) end
+    end
+    if over ~= nil then
+        if hide == nil then return f:SetAlphaFromBoolean(over, 0, a) end
+        if pick then a = pick(over, 0, a) end
+    end
+    if hide ~= nil then return f:SetAlphaFromBoolean(hide, 0, a) end
+    f:SetAlpha(a)
 end
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -588,8 +607,45 @@ function Bars.LapBar(entry, half, count, color)
     lb:Show()
 end
 
+-- A step's colour on the time text: its own, else the step's fill colour.
+function Bars.StepText(rec, i, color)
+    return R(rec, "thresholds", "thresh" .. i .. "Text") or color
+end
+
+-- Blend between steps: each step's colour is reached at its time, and above the
+-- highest one the bar's own fades in over the gap to the step under it (over
+-- its own length when it is alone), and is there by a full bar where the full
+-- time is known.
+function Bars.BlendOn(rec)
+    return R(rec, "thresholds", "threshBlend") == true and rec.barKind ~= "aura"
+end
+function Bars.BlendLead(bands, full)
+    local n = #bands
+    local top = bands[n].value
+    local lead = (n > 1 and top > bands[n - 1].value) and (top - bands[n - 1].value) or top
+    if full then lead = math.max(math.min(lead, full - top), 1e-4) end
+    return lead
+end
+function Bars.Mix(a, b, k)
+    return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k,
+        (a[4] or 1) + ((b[4] or 1) - (a[4] or 1)) * k
+end
+-- The blended colour at `x` left, for a time that is plain. bands = lowest
+-- first; key = "color" or "text"; rest = the bar's own past them; full = the
+-- whole time, or nil.
+function Bars.BlendAt(bands, x, key, rest, full)
+    local a = bands[1]
+    if x <= a.value then return Bars.Mix(a[key], a[key], 0) end
+    for i = 2, #bands do
+        local b = bands[i]
+        if x <= b.value then return Bars.Mix(a[key], b[key], (x - a.value) / (b.value - a.value)) end
+        a = b
+    end
+    return Bars.Mix(a[key], rest, math.min(1, (x - a.value) / Bars.BlendLead(bands, full)))
+end
+
 -- The time bands of a duration bar, sorted ascending by fraction of the full
--- duration (0 = expired): each { f, secs, color }; nil when off. `ref` is the
+-- duration (0 = expired): each { f, secs, color, text }; nil when off. `ref` is the
 -- full duration in seconds the values convert against (seconds mode needs it
 -- for the fraction, percent mode for the seconds).
 local function DurationBands(rec, ref)
@@ -609,8 +665,8 @@ local function DurationBands(rec, ref)
                 secs = ref > 0 and (v / 100 * ref) or nil
             end
             if f and f > 0.001 and f < 0.999 then
-                list[#list + 1] = { f = f, secs = secs,
-                    color = R(rec, "thresholds", "thresh" .. i .. "Color") or { 1, 1, 1, 1 } }
+                local c = R(rec, "thresholds", "thresh" .. i .. "Color") or { 1, 1, 1, 1 }
+                list[#list + 1] = { f = f, secs = secs, color = c, text = Bars.StepText(rec, i, c) }
             end
         end
     end
@@ -758,16 +814,14 @@ function Bars.StackSegmented(rec)
 end
 
 -- Segmented aura stack bars: one cell per stack, each its own fill the game lights
--- from its stack window (i - 1 .. i), whole pixels apart. Off on a ring, in a
--- packing Aura Bar Group, past 20 stacks, and on clients with no stack window.
+-- from its stack window (i - 1 .. i), whole pixels apart. Off on a ring (its
+-- segments are arcs), past 20 stacks, and on clients with no stack window.
 Bars.SEG_MAX = 20
 function Bars.AuraSegmented(entry)
     local rec = entry and entry.rec
     if not (rec and rec.barKind == "aura" and entry.mode == "stack") then return false end
     if NS.AuraAppWindow ~= true or R(rec, "stacklook", "style") ~= "segmented" then return false end
     if Bars.RingOn and Bars.RingOn(rec) then return false end
-    local ABR = NS.AuraBarRows
-    if ABR and ABR.On and ABR.On(rec) then return false end
     -- the reader is a local defined further down: through its export, at run time
     local M = tonumber(Bars.MaxStacksFor and Bars.MaxStacksFor(rec)) or 5
     return M <= Bars.SEG_MAX
@@ -956,9 +1010,16 @@ local TEXT_DEFS = {
     { key = "name",  pin = "name", show = "nameShow",  size = "nameSize",  anchor = "nameAnchor",
       x = "nameOffsetX", y = "nameOffsetY", colour = "nameColor", outline = "nameOutline", shadow = "nameShadow",
       strata = "nameStrata" },
-    -- ready shares the duration text's styling
-    { key = "ready", pin = "dur", show = "readyShow", size = "durSize",   anchor = "durAnchor",
-      x = "durOffsetX", y = "durOffsetY", colour = "readyColor", outline = "durOutline", shadow = "durShadow",
+    -- a target's or focus's castbar: its name, and who it casts at (Bars\AD_CastUnit.lua)
+    { key = "caster", pin = "caster", other = true, show = "casterShow", size = "casterSize", anchor = "casterAnchor",
+      x = "casterOffsetX", y = "casterOffsetY", colour = "casterColor", outline = "casterOutline", shadow = "casterShadow",
+      strata = "casterStrata" },
+    { key = "castAt", pin = "castAt", other = true, show = "castAtShow", size = "castAtSize", anchor = "castAtAnchor",
+      x = "castAtOffsetX", y = "castAtOffsetY", colour = "castAtColor", outline = "castAtOutline", shadow = "castAtShadow",
+      strata = "castAtStrata" },
+    -- ready shares the duration text's styling, and its place until it has one
+    { key = "ready", pin = "dur", show = "readyShow", size = "durSize",   anchor = "readyAnchor",
+      x = "readyOffsetX", y = "readyOffsetY", colour = "readyColor", outline = "durOutline", shadow = "durShadow",
       strata = "durStrata" },
     -- own run: a resource bar has no duration run to borrow and no stack run
     { key = "res",   pin = "res", show = "resShow",   size = "resSize",   anchor = "resAnchor",
@@ -1095,11 +1156,52 @@ local function TextBands(entry)
     end
     local bands = DurationBands(rec, ref)
     if not bands then return nil end
+    -- Haste moves a length the game tells at almost every cast, and each colour
+    -- recipe is kept: a share's step goes to a tenth of a second, and the full
+    -- time, which only shapes a blend's top, to a half.
+    local told = entry.kind == "cooldown" and ref == entry.cdLenPlain
+    local share = told and R(rec, "thresholds", "threshAsSeconds") == false
+    if told then ref = math.floor(ref * 2 + 0.5) / 2 end
     local out = {}
     for _, b in ipairs(bands) do
-        if b.secs and b.secs > 0 then out[#out + 1] = { t = b.secs, c = b.color } end
+        local t = b.secs
+        if t and share then t = math.floor(t * 10 + 0.5) / 10 end
+        -- two steps on one tenth: the lower one covers both
+        if t and t > 0 and not (out[#out] and out[#out].t == t) then
+            out[#out + 1] = { t = t, c = b.text, value = t, text = b.text }
+        end
     end
     if #out == 0 then return nil end
+    if Bars.BlendOn(rec) then return Bars.BlendRules(out, R(rec, "text", "durColor") or { 0.95, 0.97, 1, 1 }, ref) end
+    return out
+end
+-- The same blend as a curve's points, for a time the game keeps.
+function Bars.BlendPoints(curve, bands, key, rest, full)
+    local was
+    local function Put(x, c)
+        if x == was then return end
+        was = x
+        curve:AddPoint(x, CreateColor(c[1], c[2], c[3], c[4] or 1))
+    end
+    Put(0, bands[1][key])
+    for _, b in ipairs(bands) do Put(b.value, b[key]) end
+    local past = bands[#bands].value + Bars.BlendLead(bands, full)
+    Put(past, rest)
+    Put(past + 1e6, rest)
+end
+-- The countdown's format takes a colour per stretch of time, so a blend is a
+-- run of short stretches between two steps, each in the colour of its middle.
+Bars.BLEND_RUNS = 8
+function Bars.BlendRules(bands, rest, full)
+    local out, N = { { t = bands[1].t, c = bands[1].c } }, Bars.BLEND_RUNS
+    for i = 1, #bands do
+        local lo = bands[i].t
+        local hi = bands[i + 1] and bands[i + 1].t or lo + Bars.BlendLead(bands, full)
+        for k = 1, N do
+            out[#out + 1] = { t = lo + (hi - lo) * k / N,
+                c = { Bars.BlendAt(bands, lo + (hi - lo) * (k - 0.5) / N, "text", rest, full) } }
+        end
+    end
     return out
 end
 
@@ -1119,6 +1221,7 @@ local function TextRunWanted(entry, def)
         end
     end
     if def.key == "dur" and entry.kind == "cooldown" then want = false end
+    if want and def.other and not (NS.Schema and NS.Schema.OtherCast(rec)) then want = false end
     if want and def.countField and (R(rec, "text", def.countField) or 1) < def.count then
         want = false
     end
@@ -1137,6 +1240,71 @@ local function BarRounding(rec)
     local v = R(rec, "text", "durRounding")
     if v == "up" or v == "down" then return v end
     return (NS.Factory and NS.Factory.TimerRounding and NS.Factory.TimerRounding()) or "up"
+end
+
+-- The countdown text's style on the Cooldown that draws it. slot names its pin
+-- and strata hosts; on = the frame its anchor counts from.
+function Bars.StyleCountdown(entry, cd, slot, on, show)
+    local shell, rec = entry.shell, entry.rec
+    cd:SetHideCountdownNumbers(not show)
+    -- Decimals and colour bands come from the shared formatter, applied by
+    -- the engine to the real remaining time. Pushed only on change (the
+    -- Factory caches by recipe, so identity is the signature); nil = stock.
+    if cd.SetCountdownFormatter then
+        local fmt
+        local decOn = show and R(rec, "text", "durDecimalsEnabled") == true
+        local bands = show and TextBands(entry) or nil
+        -- TimerFormatter: the options recipe, or a plain one when the
+        -- Settings > Timers rounding is "down" (the stock rounds up)
+        if NS.Factory and NS.Factory.TimerFormatter then
+            fmt = NS.Factory.TimerFormatter(
+                decOn and (R(rec, "text", "durDecimalThreshold") or 10) or 0, bands,
+                show and (R(rec, "text", "durAbbrev") or 0) or 0, nil, BarRounding(rec))
+        end
+        local sig = fmt or "stock"
+        if cd._adFmtSig ~= sig then
+            cd._adFmtSig = sig
+            cd:SetCountdownFormatter(fmt)
+        end
+    end
+    local fs = cd.GetCountdownFontString and cd:GetCountdownFontString()
+    if fs then
+        if show then
+            local fo = StyleFont(fs, entry, "durcd", R(rec, "text", "durSize") or 12,
+                R(rec, "text", "durOutline") or "OUTLINE",
+                R(rec, "text", "durShadow") == true)
+            -- the widget re-applies its countdown Font object on every
+            -- cooldown start: hand it ours by name and the face sticks
+            if fo and cd.SetCountdownFont and cd._adFontName ~= fo:GetName() then
+                cd._adFontName = fo:GetName()
+                cd:SetCountdownFont(fo:GetName())
+            end
+            local c = R(rec, "text", "durColor") or { 0.95, 0.97, 1, 1 }
+            fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+            local an = R(rec, "text", "durAnchor") or "RIGHT"
+            local dx, dy = R(rec, "text", "durOffsetX"), R(rec, "text", "durOffsetY")
+            -- pinned, it rides a carrier under the widget, which still hides
+            -- it with itself (the editor's preview keeps it on the bar)
+            local TA = NS.TextAnchor
+            if TA and not entry.isPreview then
+                local o = OUTER_POINTS[an]
+                TA.Place(fs, shell, "bar:" .. slot, R(rec, "text", "durPinTo"), R(rec, "text", "durPinTarget"),
+                    o and o[1] or an, o and o[2] or an, dx or 0, dy or 0,
+                    function() PlaceText(fs, on, an, dx, dy) end)
+            else
+                PlaceText(fs, on, an, dx, dy)
+            end
+            if NS.TextDrag and not entry.isPreview then
+                NS.TextDrag.Note(fs, rec, "bar", "text", "durOffsetX", "durOffsetY", 1, shell)
+            end
+            -- the countdown on its own strata: a child of the widget, which
+            -- keeps driving it (the editor's preview keeps it home)
+            if TA and TA.Strata then
+                TA.Strata(shell, fs, "bar:" .. slot, (not entry.isPreview) and R(rec, "text", "durStrata") or nil,
+                    cd)
+            end
+        end
+    end
 end
 
 local function ApplyTexts(entry)
@@ -1204,69 +1372,15 @@ local function ApplyTexts(entry)
     -- so a Cooldown widget with the swipe off renders the countdown C-side from
     -- the same durObj; its fontstring takes the bar's duration-text style.
     if entry.durCD then
-        local show = R(rec, "text", "durShow") ~= false
-        entry.durCD:SetHideCountdownNumbers(not show)
-        -- Decimals and colour bands come from the shared formatter, applied by
-        -- the engine to the real remaining time. Pushed only on change (the
-        -- Factory caches by recipe, so identity is the signature); nil = stock.
-        if entry.durCD.SetCountdownFormatter then
-            local fmt
-            local decOn = show and R(rec, "text", "durDecimalsEnabled") == true
-            local bands = show and TextBands(entry) or nil
-            -- TimerFormatter: the options recipe, or a plain one when the
-            -- Settings > Timers rounding is "down" (the stock rounds up)
-            if NS.Factory and NS.Factory.TimerFormatter then
-                fmt = NS.Factory.TimerFormatter(
-                    decOn and (R(rec, "text", "durDecimalThreshold") or 10) or 0, bands,
-                    show and (R(rec, "text", "durAbbrev") or 0) or 0, nil, BarRounding(rec))
-            end
-            local sig = fmt or "stock"
-            if entry.durCD._adFmtSig ~= sig then
-                entry.durCD._adFmtSig = sig
-                entry.durCD:SetCountdownFormatter(fmt)
-            end
-        end
-        local fs = entry.durCD.GetCountdownFontString and entry.durCD:GetCountdownFontString()
-        if fs then
-            if show then
-                local fo = StyleFont(fs, entry, "durcd", R(rec, "text", "durSize") or 12,
-                    R(rec, "text", "durOutline") or "OUTLINE",
-                    R(rec, "text", "durShadow") == true)
-                -- the widget re-applies its countdown Font object on every
-                -- cooldown start: hand it ours by name and the face sticks
-                if fo and entry.durCD.SetCountdownFont and entry.durCD._adFontName ~= fo:GetName() then
-                    entry.durCD._adFontName = fo:GetName()
-                    entry.durCD:SetCountdownFont(fo:GetName())
-                end
-                local c = R(rec, "text", "durColor") or { 0.95, 0.97, 1, 1 }
-                fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
-                local an = R(rec, "text", "durAnchor") or "RIGHT"
-                local dx, dy = R(rec, "text", "durOffsetX"), R(rec, "text", "durOffsetY")
-                -- on the bar, or on the charge that refills
-                local on = Bars.ChargeBox(entry) or entry.durCD
-                -- pinned, it rides a carrier under the widget, which still hides
-                -- it with itself (the editor's preview keeps it on the bar)
-                local TA = NS.TextAnchor
-                if TA and not entry.isPreview then
-                    local o = OUTER_POINTS[an]
-                    TA.Place(fs, shell, "bar:durcd", R(rec, "text", "durPinTo"), R(rec, "text", "durPinTarget"),
-                        o and o[1] or an, o and o[2] or an, dx or 0, dy or 0,
-                        function() PlaceText(fs, on, an, dx, dy) end)
-                else
-                    PlaceText(fs, on, an, dx, dy)
-                end
-                if NS.TextDrag and not entry.isPreview then
-                    NS.TextDrag.Note(fs, rec, "bar", "text", "durOffsetX", "durOffsetY", 1, shell)
-                end
-                -- the countdown on its own strata: a child of the widget, which
-                -- keeps driving it (the editor's preview keeps it home)
-                if TA and TA.Strata then
-                    TA.Strata(shell, fs, "bar:durcd", (not entry.isPreview) and R(rec, "text", "durStrata") or nil,
-                        entry.durCD)
-                end
-            end
-        end
+        -- on a ring each charge has its own copy (Bars\AD_RingStack.lua)
+        local own = Bars.Ring and Bars.Ring.OwnTexts(entry)
+        -- on the bar, or on the charge that refills
+        Bars.StyleCountdown(entry, entry.durCD, "durcd", Bars.ChargeBox(entry) or entry.durCD,
+            not own and R(rec, "text", "durShow") ~= false)
+        if Bars.Ring then Bars.Ring.StyleCountdowns(entry) end
     end
+    -- a charge count in its colour for a spell that can't be used
+    if entry.kind == "cooldown" and Bars.StackUsable then Bars.StackUsable.Styled(entry) end
 end
 
 -- "Stack hides at zero": a charge count is secret in restricted content, so
@@ -1509,11 +1623,11 @@ local function ApplyStyle(entry)
     local cellStyle = CellStyle(entry)
     local pipsOn = cellStyle ~= nil
     entry.pipsOn = pipsOn
-    -- cells that wear the background and border themselves
-    local ownDress = pipsOn and not (cellStyle == "segmented" and Bars.SegWhole(rec))
-    if ownDress or not pipsOn then entry.segTrim = nil end
     local ring = Bars.RingOn(rec)
     entry.ring = ring
+    -- cells that wear the background and border themselves
+    local ownDress = pipsOn and not ring and not (cellStyle == "segmented" and Bars.SegWhole(rec))
+    if ownDress or ring or not pipsOn then entry.segTrim = nil end
 
     -- The background defaults to the fill's texture, dimmed, so the empty
     -- part of the bar shows the pattern faintly; a ring's is its picture.
@@ -1829,10 +1943,20 @@ local function BuildCooldownCurve(entry)
             b.color[4] or 1)
     end
     hash = hash .. string.format("|%.2f,%.2f,%.2f,%.2f", base[1], base[2], base[3], base[4] or 1)
+    local blend = Bars.BlendOn(rec)
+    if blend then hash = hash .. "|blend" end
     if entry.curve and entry.curveHash == hash then return entry.curve, hash end
 
     local curve = C_CurveUtil.CreateColorCurve()
     local EPS = 0.0001
+    if blend then
+        local up = {}
+        for i = #bands, 1, -1 do
+            up[#up + 1] = { value = asSec and (bands[i].value / ref) or (bands[i].value / 100), color = bands[i].color }
+        end
+        Bars.BlendPoints(curve, up, "color", base, 1)
+        return curve, hash
+    end
     local lowest = bands[#bands]
     curve:AddPoint(0, CreateColor(lowest.color[1], lowest.color[2], lowest.color[3], lowest.color[4] or 1))
     for i = #bands, 1, -1 do
@@ -2093,6 +2217,7 @@ function Bars.ChargeBox(entry)
         box.bar = bar
         entry.chargeBox = box
     end
+    if entry.ring and Bars.Ring then return Bars.Ring.LastBox(entry) end
     return box
 end
 
@@ -2104,13 +2229,26 @@ local function HideSlots(entry)
         s.full:Hide()
         s.detector:SetValue(0)
     end
+    if Bars.Ring then Bars.Ring.SlotsOff(entry, 1) end
 end
 
 local function LayoutSlots(entry)
     if entry.mode ~= "stack" or not entry.slotHost then return end
-    if Bars.RectHidden(entry.shell.fill) then return end   -- pinned to a nameplate
     local rec = entry.rec
     local n = entry.slots or 1
+    if entry.ring and Bars.Ring then
+        for i = 1, n do EnsureSlot(entry, i) end
+        for i = n + 1, #entry.slotList do
+            local s = entry.slotList[i]
+            s.recharge:Hide()
+            s.full:Hide()
+            s.detector:SetValue(0)
+        end
+        Bars.Ring.Slots(entry, n, R(rec, "segments", "segmentsShow") ~= false and Bars.ChargeGap(rec) or 0)
+        return
+    end
+    if entry.ringMid then Bars.Ring.SlotsOff(entry, 1) end
+    if Bars.RectHidden(entry.shell.fill) then return end   -- pinned to a nameplate
     local totalW = entry.shell.fill:GetWidth() or 0
     local totalH = entry.shell.fill:GetHeight() or 0
     if totalW <= 0 or totalH <= 0 then return end
@@ -2167,6 +2305,7 @@ local function LayoutSlots(entry)
             sb:SetSize(w, totalH)
             sb:SetOrientation("HORIZONTAL")
             sb:SetRotatesTexture(rot)
+            if Bars.Ring then Bars.Ring.Flat(sb) end
             if sb._adTex ~= texPath then
                 sb._adTex = texPath
                 sb:SetStatusBarTexture(texPath)
@@ -2249,6 +2388,7 @@ local function CooldownChargeState(entry)
     -- charge-ness may have flipped (talent swap): the color ticker's frozen
     -- source and targets are stale - stop it, the next refresh restarts it
     StopColorTicker(entry, false)
+    if Bars.StackUsable then Bars.StackUsable.Styled(entry) end
 end
 
 local function CooldownPushState(entry)
@@ -2632,6 +2772,7 @@ local function CooldownRefresh(entry)
         else
             entry.durCD:Clear()
         end
+        if Bars.Ring then Bars.Ring.FeedCountdowns(entry, textDur) end
     end
 
     CooldownPushState(entry)
@@ -2668,10 +2809,8 @@ local function BuildPlainBands(rec)
     for i = 2, 1 + BandCount(rec, "thresholds", "threshCount") do
         local v = R(rec, "thresholds", "thresh" .. i .. "Value") or 0
         if v > 0 then
-            bands[#bands + 1] = {
-                value = v,
-                color = R(rec, "thresholds", "thresh" .. i .. "Color") or { 1, 1, 1, 1 },
-            }
+            local c = R(rec, "thresholds", "thresh" .. i .. "Color") or { 1, 1, 1, 1 }
+            bands[#bands + 1] = { value = v, color = c, text = Bars.StepText(rec, i, c) }
         end
     end
     if #bands == 0 then return nil end
@@ -2687,6 +2826,7 @@ local function BuildPlainBands(rec)
         -- the countdown text takes the band colour too (plain math here)
         text = R(rec, "thresholds", "threshText") == true,
         textBase = R(rec, "text", "durColor") or { 0.95, 0.97, 1, 1 },
+        blend = Bars.BlendOn(rec),
     }
 end
 
@@ -2733,24 +2873,24 @@ local function RunTimedFill(entry, duration, onDone)
             if pt then
                 local x = pt.asSeconds and remaining
                     or (remaining / entry.duration * 100)
-                local col, hit = pt.base, false
+                local fs = pt.text and shell.texts.dur
+                if pt.blend then
+                    local full = pt.asSeconds and entry.duration or 100
+                    if pt.fill ~= false then bar:SetStatusBarColor(Bars.BlendAt(pt.bands, x, "color", pt.base, full)) end
+                    if fs then fs:SetTextColor(Bars.BlendAt(pt.bands, x, "text", pt.textBase, full)) end
+                    return
+                end
+                local col, tc = pt.base, pt.textBase
                 for i = 1, #pt.bands do
                     if x <= pt.bands[i].value then
-                        col = pt.bands[i].color
-                        hit = true
+                        col, tc = pt.bands[i].color, pt.bands[i].text
                         break
                     end
                 end
                 if pt.fill ~= false then
                     bar:SetStatusBarColor(col[1], col[2], col[3], col[4] or 1)
                 end
-                if pt.text then
-                    local fs = shell.texts.dur
-                    if fs then
-                        local tc = hit and col or pt.textBase
-                        fs:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1)
-                    end
-                end
+                if fs then fs:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1) end
             end
         end
     end)
@@ -3179,7 +3319,7 @@ local function LayoutCostIcons(entry)
     local range = Bars.PlainMax(entry)
     local items = want and ResourceCostList and ResourceCostList(entry, range) or nil
     local IT = Bars.ItemTicks
-    if ticksOn and IT and not entry.pipsOn and not Bars.RingOn(rec) then items = IT.Icons(entry, range, items) end
+    if ticksOn and IT and not entry.pipsOn then items = IT.Icons(entry, range, items) end
     local fill = shell.fill
     local W, H = fill:GetWidth() or 0, fill:GetHeight() or 0
     if not items or W <= 1 or H <= 1 then
@@ -3191,7 +3331,8 @@ local function LayoutCostIcons(entry)
     local rev = R(rec, "fill", "reverseFill") == true
     local side = R(rec, "ticks", "tickIconSide") or "TOP"
     local size = R(rec, "ticks", "tickIconSize") or 0
-    if size <= 0 then size = vertical and W or H end
+    local ring = Bars.Ring ~= nil and entry.ring == true
+    if size <= 0 then size = ring and Bars.Ring.Band(entry) or (vertical and W or H) end
     local px = Px(shell)
     local len = vertical and H or W
     local dimOn = R(rec, "ticks", "tickIconDim") == true
@@ -3217,7 +3358,9 @@ local function LayoutCostIcons(entry)
         -- on the tick position, measured from the fill origin
         local pos = (math.floor(len * it.frac / px + 0.5) - lead) * px
         ci.f:ClearAllPoints()
-        if vertical then
+        if ring then
+            Bars.Ring.PlaceIcon(ci.f, entry, it.frac, side, size, gap, ox, oy)
+        elseif vertical then
             local y = rev and -pos or pos
             local edge = rev and "TOP" or "BOTTOM"
             if side == "TOP" then
@@ -3340,9 +3483,9 @@ local function LayoutTicks(entry)
     -- pixels before the mark's spot, counted from the fill origin: centring
     -- an odd count would put both edges on half pixels, so its spare pixel
     -- goes right of the spot (below on a standing bar), either fill direction;
-    -- a resource bar's mark may start or end at its spot instead
+    -- a resource or cast bar's mark may start or end at its spot instead
     local lead = (vertical == rev) and math.floor(tn / 2) or (tn - math.floor(tn / 2))
-    if entry.kind == "resource" then
+    if entry.kind == "resource" or entry.kind == "cast" then
         local ta = R(rec, "ticks", "tickThicknessAnchor")
         if ta == "start" then lead = 0 elseif ta == "end" then lead = tn end
     end
@@ -3599,7 +3742,7 @@ local RES_RUNS = {
     { key = "res3", fmt = "res3Format", n = 3 },
 }
 
-local function ResourceRunText(entry, key, fmt, cur, range)
+local function ResourceRunText(entry, key, fmt, cur, range, change)
     local shell = entry.shell
     if fmt == "none" then
         SetRunText(shell, key, "")
@@ -3608,20 +3751,26 @@ local function ResourceRunText(entry, key, fmt, cur, range)
     -- Destruction's shards in tenths ("3.4"); whole shards when that fails
     local RP = Bars.ResPowers
     if (fmt == "value" or fmt == "valuemax") and RP and RP.Decimal(entry)
-        and RP.ShardText(shell.texts[key], range, fmt == "valuemax") then
+        and RP.ShardText(shell.texts[key], range, fmt == "valuemax", change) then
         return
     end
-    if fmt == "abbreviated" and AbbreviateNumbers then
-        SetRunText(shell, key, AbbreviateNumbers(cur))   -- takes secrets
-        return
+    local s
+    if fmt == "abbreviated" and AbbreviateNumbers and (not NS.Caps or NS.Caps.OK(cur, "Format")) then
+        s = AbbreviateNumbers(cur)
     elseif fmt == "percent" or fmt == "pctnum" then
-        local s = PercentText(entry.powerType, fmt == "pctnum")
-        if s ~= nil then SetRunText(shell, key, s) return end
+        s = PercentText(entry.powerType, fmt == "pctnum")
     elseif fmt == "valuemax" then
-        local s = ValueMaxText(cur, range)
-        if s ~= nil then SetRunText(shell, key, s) return end
+        s = ValueMaxText(cur, range)
     end
-    SetRunText(shell, key, cur)   -- the raw value is always a legal SetText
+    if change then
+        if s == nil then
+            s = SecretSafeText(cur, change)
+        elseif C_StringUtil and C_StringUtil.WrapString then
+            s = C_StringUtil.WrapString(s, nil, change)
+        end
+    end
+    if s == nil then s = cur end   -- the raw value is always a legal SetText
+    SetRunText(shell, key, s)
 end
 
 local function ResourceText(entry, cur, range)
@@ -3629,7 +3778,8 @@ local function ResourceText(entry, cur, range)
     local count = R(rec, "text", "resCount") or 1
     for _, run in ipairs(RES_RUNS) do
         if run.n <= count then
-            ResourceRunText(entry, run.key, R(rec, "text", run.fmt) or "value", cur, range)
+            ResourceRunText(entry, run.key, R(rec, "text", run.fmt) or "value", cur, range,
+                run.n == 1 and entry.chText or nil)
         end
     end
 end
@@ -3690,6 +3840,11 @@ end
 -- count (combo points 5, not mana 5000). Resource bars have no typed count.
 local function ResourceSegmentCount(entry, range)
     return (range and range >= 2 and range <= 20) and math.floor(range) or 1
+end
+-- the cells it lays: half of them when folded
+function Bars.PointCount(entry)
+    local n = ResourceSegmentCount(entry, Bars.PlainMax(entry))
+    return Bars.ResCells and Bars.ResCells.CellCount(entry, n) or n
 end
 
 -- The current value. Combo points on Forever are target-bound (classic rules):
@@ -3887,6 +4042,17 @@ local function FeedCells(entry, v)
     end
 end
 
+-- After the cells took their places, in a row or round a ring: each one's extra
+-- layers (recharge text, second lap), then the paint.
+function Bars.PipsPlaced(entry, n)
+    local res = entry.kind == "resource"
+    for i = n + 1, #(entry.pips or {}) do entry.pips[i].f:Hide() end
+    entry.pipCount = n
+    if res and Bars.ResCells then Bars.ResCells.PipsLaid(entry) end
+    PaintPips(entry)
+    if res and Bars.ResPowers then Bars.ResPowers.PipsLaid(entry) end   -- re-windowed rune cells feed again
+end
+
 -- Geometry, dress and shape for every cell, on size or setting changes only:
 -- the Border and Background blocks dress each cell, the Fill texture lights it.
 local function LayoutPips(entry)
@@ -3910,8 +4076,7 @@ local function LayoutPips(entry)
     local fill = shell.fill
     local n
     if res then
-        n = ResourceSegmentCount(entry, Bars.PlainMax(entry))
-        if Bars.ResCells then n = Bars.ResCells.CellCount(entry, n) end   -- half when folded
+        n = Bars.PointCount(entry)
     elseif entry.kind == "aura" then
         n = math.floor(tonumber(Bars.MaxStacksFor(rec)) or 5)
     else
@@ -3919,6 +4084,12 @@ local function LayoutPips(entry)
         n = math.floor(tonumber(entry.cellCount) or 1)
     end
     if n > 20 then n = 20 elseif n < 1 then n = 1 end
+    -- a resource ring: an arc per point
+    if entry.ring and res and Bars.Ring then
+        Bars.Ring.Points(entry, n, EnsurePip)
+        Bars.PipsPlaced(entry, n)
+        return
+    end
     local vertical = (R(rec, "fill", "orientation") or "HORIZONTAL") == "VERTICAL"
     local rev = R(rec, "fill", "reverseFill") == true
     local px = Px(shell)
@@ -4055,6 +4226,7 @@ local function LayoutPips(entry)
     local at = math.floor(endPad / px / 2 + 0.25) * px
     for i = 1, n do
         local p = EnsurePip(entry, i)
+        if p.arc then Bars.Ring.PointFlat(p) end
         local cell = lens[i]
         if i > 1 then at = at + lens[i - 1] + gap end
         -- overlapping segments climb, each over the one before; the rest share a level
@@ -4065,20 +4237,14 @@ local function LayoutPips(entry)
         -- corner anchors, never LEFT / BOTTOM: a centred anchor halves an
         -- odd size difference into a half pixel
         if vertical then
-            p.f:SetSize(cross, cell)
-            if rev then
-                p.f:SetPoint("TOPLEFT", entry.pipHost, "TOPLEFT", 0, -at)
-            else
-                p.f:SetPoint("BOTTOMLEFT", entry.pipHost, "BOTTOMLEFT", 0, at)
-            end
+            p.pt, p.ox, p.oy = rev and "TOPLEFT" or "BOTTOMLEFT", 0, rev and -at or at
         else
-            p.f:SetSize(cell, cross)
-            if rev then
-                p.f:SetPoint("TOPRIGHT", entry.pipHost, "TOPRIGHT", -at, 0)
-            else
-                p.f:SetPoint("TOPLEFT", entry.pipHost, "TOPLEFT", at, 0)
-            end
+            p.pt, p.ox, p.oy = rev and "TOPRIGHT" or "TOPLEFT", rev and -at or at, 0
         end
+        -- kept for a packed bar's copy of the cell (Drivers\AD_AuraBarRows.lua)
+        p.w, p.h = vertical and cross or cell, vertical and cell or cross
+        p.f:SetSize(p.w, p.h)
+        p.f:SetPoint(p.pt, entry.pipHost, p.pt, p.ox, p.oy)
         -- outer size: a square is the cell; a circle the smaller side; a
         -- diamond that side scaled so its corners touch the cell's edges
         local cw, chh = (vertical and cross or cell), (vertical and cell or cross)
@@ -4182,6 +4348,9 @@ local function LayoutPips(entry)
             p.maskLit:SetPoint("CENTER", lb, "CENTER", 0, 0)
             p.maskLit:SetSize(iw, ih)
         end
+        -- the lit look, for a layer the game draws over this cell
+        p.cut = not square and maskPath or nil
+        p.cutW, p.cutH, p.rot = iw, ih, rot
         -- the ring's hole: exactly the background's rect, kept outside it (CLAMPTOWHITE)
         local hole = p.maskHole
         hole:SetTexture(Bars.PIP_HOLE .. ((shape == "circle") and "circle" or "square"), "CLAMPTOWHITE", "CLAMPTOWHITE",
@@ -4189,12 +4358,7 @@ local function LayoutPips(entry)
         PlaceTex(hole, iw, ih, th)
         p.f:Show()
     end
-    for i = n + 1, #(entry.pips or {}) do entry.pips[i].f:Hide() end
-    entry.pipCount = n
-    -- each cell's extra layers (recharge text, second lap) before the paint
-    if res and Bars.ResCells then Bars.ResCells.PipsLaid(entry) end
-    PaintPips(entry)
-    if res and Bars.ResPowers then Bars.ResPowers.PipsLaid(entry) end   -- re-windowed rune cells feed again
+    Bars.PipsPlaced(entry, n)
 end
 
 -- The per-tick path: max, colour, value and text only; re-running visibility
@@ -4278,23 +4442,36 @@ local function ResourceRefresh(entry)
         -- the texts: a row's colour, the bar's colour, or their own colours
         ResourceTextTint(entry, r, g, b, barMoved)
     end
+    -- text 1 wears the cast's color over any other; its own comes back with the next pass
+    if entry.chText and shell.texts.res then
+        local c = entry.chColor
+        shell.texts.res:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+        entry.txMode = nil
+    end
     -- glows of rows that read secret follow the power through the client's alpha
     if entry.crGlowHidden and Bars.Glow and Bars.Glow.RowsAlpha then Bars.Glow.RowsAlpha(entry) end
     if entry.restOn then Bars.Rest.Feed(entry) end
 
-    local cur = ResourceCurrent(pt)
-    if cur == nil then return end
+    local cur, words = ResourceCurrent(pt), nil
+    -- a count only the game may draw: our own cells stand empty under its
+    -- layer, and the texts take the count as it is
+    if Bars.GameCount then cur, words = Bars.GameCount.Take(entry, cur) end
+    if cur == nil then
+        if words ~= nil then ResourceText(entry, words, range) end
+        return
+    end
     -- Displayed, never compared; smoothing is the engine's interpolation.
     -- Pips keep the continuous fill empty and light their cells instead.
     if not entry.pipsOn then
         local interp = (R(rec, "fill", "smoothing") ~= false) and INTERP_SMOOTH or INTERP_NONE
         -- under bar-style rune / essence slots the count steps, never glides
-        if Bars.ResCells and Bars.ResCells.NoSmooth(entry) then interp = INTERP_NONE end
+        if words ~= nil or (Bars.ResCells and Bars.ResCells.NoSmooth(entry)) then interp = INTERP_NONE end
         local shown = (Bars.ResCells and Bars.ResCells.SlotsDrawAll(entry)) and 0 or cur
         if interp then shell.fill:SetValue(shown, interp) else shell.fill:SetValue(shown) end
     end
     -- the readout may take another read of the same power (whole shards)
-    ResourceText(entry, (RP and RP.Owns(pt) and RP.TextValue(pt, cur)) or cur, range)
+    if words == nil then words = (RP and RP.Owns(pt) and RP.TextValue(pt, cur)) or cur end
+    ResourceText(entry, words, range)
     if entry.pipsOn and not (RP and RP.OwnsPips(entry)) then
         -- the value straight into every lit bar: the widget lights the cell
         -- whose window it falls in, nothing is read back
@@ -4379,6 +4556,8 @@ local function SpellCostFor(spellID, pt)
         if c.type == pt then
             local v = c.cost
             if v ~= nil and not (issecretvalue and issecretvalue(v)) and type(v) == "number" and v > 0 then
+                -- five shards is the most you can hold: a bigger cost came in tenths
+                if pt == 7 and v > 5 then v = v / 10 end
                 return v
             end
         end
@@ -4489,7 +4668,9 @@ function PredictLayout(entry)
     local range = entry.lastMax or (entry.powerType and cachedMax[entry.powerType]) or 0
     local fill = shell.fill
     local W, H = fill:GetWidth() or 0, fill:GetHeight() or 0
-    if folded or range <= 0 or W <= 1 or H <= 1 then cost, gain = nil, nil end
+    -- nor has it on a ring: a strip there would need the angle of a hidden power
+    -- nor on cells, whose fill stands empty
+    if folded or entry.ring or entry.pipsOn or range <= 0 or W <= 1 or H <= 1 then cost, gain = nil, nil end
     if (cost or gain) and not entry.predClip then
         local clip = CreateFrame("Frame", nil, shell)
         clip:SetAllPoints(fill)
@@ -4524,11 +4705,45 @@ function Bars.GainFor(pt, spellID)
     local g = Bars.Gains()[pt .. ":" .. spellID]
     return (type(g) == "number" and g > 0) and g or nil
 end
--- the player's power, or nil while it is secret
+-- the player's power in points, or nil while it is secret
 function Bars.PlainPower(pt)
-    local v = UnitPower("player", pt)
+    local RP = Bars.ResPowers
+    if RP and RP.Pseudo(pt) then return nil end
+    -- Destruction's shards come in tenths, and a cast adds two or three of those
+    local scale = RP and RP.Scale(pt) or 1
+    local v
+    if scale > 1 then v = UnitPower("player", pt, true) else v = UnitPower("player", pt) end
     if type(v) ~= "number" or (issecretvalue and issecretvalue(v)) then return nil end
-    return v
+    return v / scale
+end
+
+-- The change beside text 1 while a cast runs, in that text's own terms.
+function Bars.ChangeWord(entry, n)
+    local fmt = R(entry.rec, "text", "resFormat")
+    if fmt == "percent" or fmt == "pctnum" then
+        local max = entry.lastMax or 0
+        if max <= 0 then return nil end
+        return math.floor(n / max * 100 + 0.5) .. (fmt == "percent" and "%" or "")
+    end
+    if fmt == "abbreviated" and AbbreviateNumbers then return AbbreviateNumbers(n) end
+    n = math.floor(n * 10 + 0.5) / 10
+    return n == math.floor(n) and ("%d"):format(n) or ("%.1f"):format(n)
+end
+function Bars.SyncChange(entry)
+    local rec = entry.rec
+    local text, color
+    if R(rec, "text", "resChange") == true and R(rec, "text", "resShow") ~= false then
+        local cost = entry.predCost or entry.predQCost
+        local n = cost or entry.predGain
+        local word = n and Bars.ChangeWord(entry, n)
+        if word then
+            text = (cost and " (-" or " (+") .. word .. ")"
+            if cost then color = R(rec, "text", "resCostColor") else color = R(rec, "text", "resGainColor") end
+        end
+    end
+    if text == entry.chText and color == entry.chColor then return end
+    entry.chText, entry.chColor = text, color
+    ResourceRefresh(entry)
 end
 -- the cast landed: its powers are watched for their first rise
 function Bars.GainLanded(spellID)
@@ -4568,6 +4783,8 @@ local function PredictStart(spellID)
     ForEach("resource", function(e)
         local cost = R(e.rec, "predict", "predictEnabled") == true
         local gain = R(e.rec, "predict", "predictGain") == true
+        local words = R(e.rec, "text", "resChange") == true
+        cost, gain = cost or words, gain or words
         if cost then e.predCost = SpellCostFor(spellID, e.powerType) end -- raw-id: the cast the game reports
         if gain then
             e.predGain = Bars.GainFor(e.powerType, spellID)
@@ -4580,6 +4797,7 @@ local function PredictStart(spellID)
             end
         end
         if cost or gain then PredictLayout(e) end
+        if words then Bars.SyncChange(e) end
     end)
     Bars.gainCast = base and { castID = spellID, base = base } or nil -- raw-id: the cast the game reports
     Bars.predSpell = spellID
@@ -4591,13 +4809,14 @@ local function PredictClear()
             e.predCost, e.predGain = nil, nil
             PredictLayout(e)
         end
+        Bars.SyncChange(e)
     end)
 end
 
 local function AnyPredict()
     for _, e in pairs(live) do
         if e.kind == "resource" and (R(e.rec, "predict", "predictEnabled") == true
-            or R(e.rec, "predict", "predictGain") == true) then
+            or R(e.rec, "predict", "predictGain") == true or R(e.rec, "text", "resChange") == true) then
             return true
         end
     end
@@ -4617,6 +4836,7 @@ local function PredictQueue()
         if e.predQCost ~= c then
             e.predQCost = c
             PredictLayout(e)
+            Bars.SyncChange(e)
         end
     end)
 end
@@ -6540,7 +6760,7 @@ local function AuraPlan(entry)
         -- the text formatter bakes the band seconds and colours
         if R(rec, "thresholds", "threshText") == true and bands then
             for _, b in ipairs(bands) do
-                parts[#parts + 1] = string.format("b%.1f:%s", b.secs or 0, ColorKey(b.color))
+                parts[#parts + 1] = string.format("b%.1f:%s", b.secs or 0, ColorKey(b.text))
             end
         end
     end
@@ -6580,6 +6800,8 @@ local function AuraPlan(entry)
     local ABR = NS.AuraBarRows
     entry.chain = (ABR ~= nil and ABR.On(rec)) or nil
     if entry.chain then entry.chromeOwned = true end
+    -- its segments share the one button (ABR.Cells)
+    entry.auraPack = entry.chain and entry.auraCells or nil
     entry.auraLanes = Bars.AuraLanes(entry)
     if #entry.auraLanes > 1 then parts[#parts + 1] = "u" .. Bars.Units.Sig(entry.auraLanes) end
     Events.Coalesce("adbars_auraunits", function() Bars.SyncAuraUnits() end)
@@ -6727,6 +6949,8 @@ end
 -- s.mask / s.sheen / s.dur / s.stk.
 local function AuraStyleSlot(entry, s)
     local rec = entry.rec
+    -- the hidden bar a packed bar's segments hang on keeps its own look
+    if s.drive then return Bars.StyleTexts(entry, s) end
     local L = (s.i > 0) and entry.auraPlan and entry.auraPlan[s.i] or nil
     local kind = L and L.kind or "base"
     local bar = s.bar
@@ -6910,18 +7134,19 @@ end
 
 -- Segmented: each cell's background and border copy, on its cell's own rect,
 -- in the values the cells' layout last drew (entry.cellDress).
-function Bars.OwnCellsSync(entry, oc)
+function Bars.OwnCellsSync(entry, oc, geo)
     local dr = entry.cellDress
     for i, cc in ipairs(oc.cells or {}) do
         local p = entry.pips and entry.pips[i]
         local on = p ~= nil and dr ~= nil and entry.pipsOn == true and i <= (entry.pipCount or 0)
         if on then
             local th, b, g = dr.th or 0, dr.bc, dr.bg
+            local f = geo and NS.AuraBarRows.CellAt(entry, geo, i) or p.f
             cc.bg:SetTexture(dr.bgPath)
             cc.bg:SetVertexColor(g[1], g[2], g[3], g[4])
             cc.bg:ClearAllPoints()
-            cc.bg:SetPoint("TOPLEFT", p.f, "TOPLEFT", th, -th)
-            cc.bg:SetPoint("BOTTOMRIGHT", p.f, "BOTTOMRIGHT", -th, th)
+            cc.bg:SetPoint("TOPLEFT", f, "TOPLEFT", th, -th)
+            cc.bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -th, th)
             local E = cc.edges
             for _, k in ipairs(EDGE_KEYS) do
                 E[k]:SetColorTexture(b[1], b[2], b[3], b[4])
@@ -6929,17 +7154,17 @@ function Bars.OwnCellsSync(entry, oc)
                 E[k]:SetShown(th > 0)
             end
             -- top and bottom full width, the sides between them: no corner drawn twice
-            E.top:SetPoint("TOPLEFT", p.f, "TOPLEFT")
-            E.top:SetPoint("TOPRIGHT", p.f, "TOPRIGHT")
+            E.top:SetPoint("TOPLEFT", f, "TOPLEFT")
+            E.top:SetPoint("TOPRIGHT", f, "TOPRIGHT")
             E.top:SetHeight(th)
-            E.bottom:SetPoint("BOTTOMLEFT", p.f, "BOTTOMLEFT")
-            E.bottom:SetPoint("BOTTOMRIGHT", p.f, "BOTTOMRIGHT")
+            E.bottom:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT")
+            E.bottom:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT")
             E.bottom:SetHeight(th)
-            E.left:SetPoint("TOPLEFT", p.f, "TOPLEFT", 0, -th)
-            E.left:SetPoint("BOTTOMLEFT", p.f, "BOTTOMLEFT", 0, th)
+            E.left:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -th)
+            E.left:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, th)
             E.left:SetWidth(th)
-            E.right:SetPoint("TOPRIGHT", p.f, "TOPRIGHT", 0, -th)
-            E.right:SetPoint("BOTTOMRIGHT", p.f, "BOTTOMRIGHT", 0, th)
+            E.right:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -th)
+            E.right:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, th)
             E.right:SetWidth(th)
         end
         cc.bg:SetShown(on)
@@ -7003,7 +7228,7 @@ function Bars.OwnChromeSync(entry, s, oc)
     else
         oc.borderF:Hide()
     end
-    Bars.OwnCellsSync(entry, oc)
+    Bars.OwnCellsSync(entry, oc, s.geo)
     if oc.bgHost._adCells then Bars.Ring.Dress(oc.bgHost, A, A.fill, entry, entry.ringEach == true) end
     -- the marks, name and icon are not built yet
     if not oc.tickHost then return end
@@ -7082,6 +7307,12 @@ local function AuraLayoutLayers(entry)
     local sub = entry.auraSub
     local plan = (sub and sub.sig ~= entry.auraSig) and sub.plan or entry.auraPlan
     if not plan or #plan == 0 then return end
+    -- a packed bar's segments stand where its cells do: no size read
+    if sub and sub.pack then
+        local s = sub.slots[1]
+        if s and AuraTouchable(s.button) then NS.AuraBarRows.LayCells(entry, sub.slots) end
+        return
+    end
     local fill = shell.fill
     if Bars.RectHidden(fill) then return end   -- pinned to a nameplate
     local W, H = fill:GetWidth() or 0, fill:GetHeight() or 0
@@ -7344,7 +7575,8 @@ local function AuraBarEnsure(entry)
     end
     -- The sub exists before the slots: the initializer runs inside
     -- AddAuraSlot and must already find it. It is its own first lane.
-    sub = Lane({ spellID = d.spellID, idSig = Bars.AuraIDSig(d), sig = wantSig, plan = plan }, 1, c)
+    sub = Lane({ spellID = d.spellID, idSig = Bars.AuraIDSig(d), sig = wantSig, plan = plan,
+        pack = entry.auraPack }, 1, c)
     sub.lanes = { sub }
     for n = 2, #want do
         local box = Box(want[n].unit, entry.unitFill._adDim)
@@ -7462,13 +7694,15 @@ local function AuraBarEnsure(entry)
                 b:SetAllPoints(sh.fill)
             end
         end
-        local s = { i = i, button = b, geo = e2.chain and sh or nil }
+        local s = { i = i, button = b, geo = e2.chain and sh or nil, drive = sub.pack }
 
         local rung = base + Bars.AuraRung(plan, i)
         local bar = Bars.CreateFrame("StatusBar", nil, b)
         bar:SetFrameLevel(rung)
         s.bar = bar
-        if kind == "track" or (kind == "tcover" and L.x1 >= 1) then
+        if s.drive then
+            NS.AuraBarRows.Drive(bar, sh, lane.container, #plan)
+        elseif kind == "track" or (kind == "tcover" and L.x1 >= 1) then
             bar:SetAllPoints(sh.fill)                          -- full length, masked to the window
         elseif kind == "step" or kind == "pop" then
             bar:SetAllPoints(AuraLayerHost(e2, i, sh).stepRect)    -- the overhang, masked to [0..X]
@@ -7482,7 +7716,8 @@ local function AuraBarEnsure(entry)
         -- texture object leaves no fill. The object is read back here, in the
         -- init window (the one allowed read); exact-edge sampling for seams.
         -- A ring's picture and render mode go on before the binding.
-        local ringArt = ((i == 0 or (L.ring and kind ~= "pop")) and Bars.RingOn(rec)) and Bars.RingArt(rec) or nil
+        local ringArt = not s.drive and ((i == 0 or (L.ring and kind ~= "pop")) and Bars.RingOn(rec))
+            and Bars.RingArt(rec) or nil
         bar:SetStatusBarTexture(ringArt or WHITE)
         local t = bar:GetStatusBarTexture()
         if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
@@ -7494,6 +7729,7 @@ local function AuraBarEnsure(entry)
             if L then Bars.Ring.Length(t, L.len) end
         end
 
+        local cells = s.drive and NS.AuraBarRows.Cells(s, lane.container, plan, base)
         if kind == "pop" then
             Bars.Ring.Wire(s, bar, win)
         elseif kind == "late" then
@@ -7543,7 +7779,7 @@ local function AuraBarEnsure(entry)
 
         -- The sheen rides the fill texture, covering only the filled part; it
         -- is anchored to GetStatusBarTexture before the bar is bound.
-        if i == topIndex then
+        if i == topIndex and not cells then
             local sn = bar:CreateTexture(nil, "OVERLAY")
             sn:SetAllPoints(t)
             sn:SetTexture(WHITE)
@@ -7553,10 +7789,10 @@ local function AuraBarEnsure(entry)
 
         -- the binding: stack layers take an applications window (shown from
         -- minA, full at maxA); duration layers the base's direction + timer
-        local li = (L and L.imm) and (INTERP_NONE or interp) or interp
+        local li = (cells or (L and L.imm)) and (INTERP_NONE or interp) or interp
         if stackMode then
             local win = L and kind ~= "shade"
-            local o = { maxApplications = win and L.maxA or M }
+            local o = { maxApplications = cells and #plan or win and L.maxA or M }
             -- 12.1.0 does not know the field; every layer it gets starts at 0
             if NS.AuraAppWindow == true then o.minApplications = win and L.minA or 0 end
             if li then o.interpolation = li end
@@ -7614,14 +7850,20 @@ local function AuraBarEnsure(entry)
         -- wired slots, so wired > slots means an initializer threw (the engine
         -- calls it through securecallfunction: silent with scriptErrors off).
         lane.slots[#lane.slots + 1] = s
+        for _, c in ipairs(cells or {}) do
+            AuraStyleSlot(e2, c)
+            lane.slots[#lane.slots + 1] = c
+        end
+        if cells then NS.AuraBarRows.LayCells(e2, cells) end
     end
 
-    -- slot 0: the base fill (one unit: the texts too); one slot per colour layer
+    -- slot 0: the base fill (one unit: the texts too); one slot per colour layer,
+    -- none for the segments of a packed bar: they ride slot 0's button
     for n, lane in ipairs(sub.lanes) do
         local filter = Bars.LaneFilter(d, lane)
         local cf = { includeSpellIDs = lane.parked and { [0] = true } or Bars.AuraIDs(d) }
         local box = lane.container
-        for i = 0, #plan do
+        for i = 0, sub.pack and 0 or #plan do
             local k = keyBase .. (n > 1 and ("_u" .. n) or "") .. "_" .. i
             lane.keys[#lane.keys + 1] = k
             box:AddAuraSlot(k, filter, {
@@ -7714,13 +7956,16 @@ function Bars.SyncAuraUnits()
     Events.On("UNIT_AURA", "adbars", OnUnitAura, wide and AuraUnitList() or PLAYER)
 end
 
--- Restyles every bar once (coalesced): a resource bar's style pass paints
--- Fill color, so its power or state colour goes back on after it.
+-- Restyles every bar once (coalesced): a style pass paints each bar's own
+-- colours, so what its power, health or count colours goes back on after it.
 function Bars.RestyleAll()
     Events.Coalesce("adbars_media", function()
         ForEach(nil, function(e)
             ApplyStyle(e)
-            if e.kind == "resource" then ResourceEnsure(e) end
+            if e.kind == "resource" then ResourceEnsure(e)
+            elseif e.kind == "health" then HB.Ensure(e) end
+            local K = Bars.KINDS[e.kind]
+            if K and K.Refresh and not K.Styled then K.Refresh(e) end
         end)
     end)
 end
@@ -8148,6 +8393,7 @@ function Bars.EnsureBar(rec, holder)
     if Bars.Triggers then Bars.Triggers.Styled(e) end
     -- a resource bar's colour rules, on the settled fill (Bars\AD_ResColors.lua)
     if e.kind == "resource" and Bars.ResColor then Bars.ResColor.Styled(e) end
+    if e.kind == "resource" and Bars.GameCount then Bars.GameCount.Styled(e) end
 end
 
 function Bars.EachLive(fn)
@@ -8184,7 +8430,7 @@ function Bars.Release(barId)
     if e.predTex then e.predTex:Hide() end
     -- a hidden frame's animation keeps running
     if e.hpPulse then e.hpPulse.ag:Stop() end
-    e.predCost = nil
+    e.predCost, e.predGain, e.chText, e.chColor = nil, nil, nil, nil
     -- cost-icon detectors are UIParent children too
     if e.costIcons then
         for _, ci in ipairs(e.costIcons) do ci.det:Hide() ci.f:Hide() end
@@ -8212,6 +8458,8 @@ function Bars.Release(barId)
     if Bars.Glow then Bars.Glow.Release(e) end
     if Bars.Triggers then Bars.Triggers.Release(e) end
     if e.kind == "resource" and Bars.ResColor then Bars.ResColor.Release(e) end
+    if e.kind == "resource" and Bars.GameCount then Bars.GameCount.Release(e) end
+    if e.kind == "cooldown" and Bars.StackUsable then Bars.StackUsable.Release(e) end
     ReleaseSharedEvents()
     ReleaseSwingEvents()
     ReleasePredictEvents()
@@ -8388,7 +8636,7 @@ function PV.DurationColor(e, frac, ref)
     local bands = DurationBands(e.rec, ref)
     if bands then
         for _, b in ipairs(bands) do
-            if frac <= b.f then return b.color, true end
+            if frac <= b.f then return b.color, true, b.text end
         end
     end
     return { BarColorOf(e.rec) }, false
@@ -8590,6 +8838,9 @@ function PV.PaintCharges(e, count, p, rechargeStart, len)
     if e.durCD then
         if count >= n then e.durCD:Clear()
         elseif rechargeStart then e.durCD:SetCooldown(rechargeStart, len) end
+        if Bars.Ring and (count >= n or rechargeStart) then
+            Bars.Ring.FeedCountdowns(e, nil, count < n and rechargeStart or nil, len)
+        end
     end
 end
 
@@ -8599,14 +8850,14 @@ function PV.PaintAuraDuration(e, remaining, len)
     local drain = (R(rec, "fill", "fillMode") or "drain") == "drain"
     shell.fill:SetMinMaxValues(0, len)
     shell.fill:SetValue(remaining <= 0 and 0 or (drain and remaining or (len - remaining)))
-    local col, hit = PV.DurationColor(e, remaining / len, len)
+    local col, hit, txt = PV.DurationColor(e, remaining / len, len)
     local fc = (hit and not Bars.TimeFillOn(rec)) and { BarColorOf(rec) } or col
     shell.fill:SetStatusBarColor(fc[1], fc[2], fc[3], fc[4] or 1)
     SetRunText(shell, "dur", PV.DurText(e, remaining))
     SetRunText(shell, "stk", remaining > 0 and StackCount(rec, 2) or "")
     local fs = shell.texts.dur
     if fs then
-        local tc = (hit and R(rec, "thresholds", "threshText") == true) and col
+        local tc = (hit and R(rec, "thresholds", "threshText") == true) and txt
             or (R(rec, "text", "durColor") or { 0.95, 0.97, 1, 1 })
         fs:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1)
     end
@@ -8654,7 +8905,7 @@ function PV.PaintAuraStack(e, count, M, remaining, len)
     local col, held, lap = PV.StackColor(e, count, M, half)
     local tint, above
     if remaining and len and len > 0 then
-        local tc, hit = PV.DurationColor(e, remaining / len, len)
+        local tc, hit, txt = PV.DurationColor(e, remaining / len, len)
         if hit and Bars.TimeFillOn(rec) then
             -- a time colour covers both laps; under the stacks' own it stays below the second
             tint, above = tc, Bars.StacksAbove(rec)
@@ -8664,7 +8915,7 @@ function PV.PaintAuraStack(e, count, M, remaining, len)
         SetRunText(shell, "dur", PV.DurText(e, remaining))
         local fs = shell.texts.dur
         if fs then
-            local c = (hit and R(rec, "thresholds", "threshText") == true) and tc
+            local c = (hit and R(rec, "thresholds", "threshText") == true) and txt
                 or (R(rec, "text", "durColor") or { 0.95, 0.97, 1, 1 })
             fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
         end
@@ -8874,6 +9125,7 @@ function PV.Build(rec, holder, screen)
         e.pvScale = es
         e.pvCdOn, e.pvCount = nil, nil
         if e.durCD then e.durCD._adFontName = nil end
+        for i = 1, e.ringTextN or 0 do e.ringTexts[i].cd._adFontName = nil end
     end
     if screen then PV.se = e else PV.e = e end
     -- the recipes styling reads, as EnsureBar builds them (no aura plan: the
@@ -8988,6 +9240,7 @@ function PV.Park(e)
     e.shell.fill:SetScript("OnUpdate", nil)
     e.running, e.pvRestartAt = nil, nil
     if e.durCD then e.durCD:Clear() end
+    if Bars.Ring then Bars.Ring.FeedCountdowns(e) end
     e.shell:Hide()
     -- UIParent children (slot and cost detectors) hide with the entry
     for _, s in pairs(e.slotList or {}) do if s.detector then s.detector:Hide() end end
@@ -9161,8 +9414,9 @@ Bars.Kit = {
     LayoutPips = LayoutPips, PaintPips = PaintPips, FeedCells = FeedCells, CellStyle = CellStyle,
     -- a Cooldown that draws only its countdown, in the bar's duration text
     -- style (ApplyTexts styles any entry's durCD): the game draws the numbers
-    TextCooldown = function(shell)
-        local dcd = CreateFrame("Cooldown", nil, shell.overlay, "CooldownFrameTemplate")
+    -- (parent: its own place under the overlay)
+    TextCooldown = function(shell, parent)
+        local dcd = CreateFrame("Cooldown", nil, parent or shell.overlay, "CooldownFrameTemplate")
         dcd:SetAllPoints(shell.overlay)
         dcd:SetDrawSwipe(false)
         dcd:SetDrawEdge(false)
@@ -9191,16 +9445,14 @@ Bars.Kit = {
     -- casts that cannot be interrupted): the alpha is set C-side and the flag
     -- kept on the entry, so whatever hangs off UIParent for this bar can copy
     -- it. nil = shown. Only nil-checked: a secret boolean throws on a test.
-    ShellAlpha = function(e, flag)
+    -- show: a second flag the bar needs true to be seen (its important casts).
+    ShellAlpha = function(e, flag, show)
         local sh = e.shell
-        if flag ~= nil and sh.SetAlphaFromBoolean then
-            sh:SetAlphaFromBoolean(flag, 0, 1)
-        else
-            flag = nil
-            sh:SetAlpha(1)
-        end
-        local had = e.shellGate ~= nil
-        e.shellGate = flag
+        if not sh.SetAlphaFromBoolean then flag, show = nil, nil end
+        Bars.FadeBy(sh, 1, flag, nil, show)
+        local had = e.shellGate ~= nil or e.shellShow ~= nil
+        e.shellGate, e.shellShow = flag, show
+        if show ~= nil then had = true end
         if (had or flag ~= nil) and Bars.Glow then Bars.Glow.Visible(e) end
         if (had or flag ~= nil) and Bars.ResColor and e.kind == "resource" then Bars.ResColor.Visible(e) end
         if (had or flag ~= nil) and Bars.Triggers then Bars.Triggers.Visible(e) end

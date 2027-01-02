@@ -197,6 +197,50 @@ function TP.Tile(rec, art)
     return x, y
 end
 
+-- How grey the picture is, 0 .. 1.
+function TP.Grey(rec)
+    if R(rec, "texlook", "desat") ~= true then return 0 end
+    return math.max(5, math.min(100, tonumber(R(rec, "texlook", "desatAmount")) or 100)) / 100
+end
+
+function TP.SetGrey(t, grey)
+    if grey > 0 and grey < 1 and t.SetDesaturation then t:SetDesaturation(grey) else t:SetDesaturated(grey > 0) end
+end
+
+-- How far in from each edge of the picture a fill runs, as shares of it: left,
+-- right, top, bottom; all 0 = the whole picture.
+function TP.Insets(rec)
+    if TP.Mode(rec) ~= "fill" then return 0, 0, 0, 0 end
+    local function F(v)
+        return math.max(0, math.min(49, tonumber(v) or 0)) / 100
+    end
+    return F(R(rec, "texlook", "fillInsetL")), F(R(rec, "texlook", "fillInsetR")),
+        F(R(rec, "texlook", "fillInsetT")), F(R(rec, "texlook", "fillInsetB"))
+end
+
+-- The part of the picture a fill runs in, from the picture's edges in whole
+-- pixels: L, R, T, B, and x0 .. x1, y0 .. y1 as shares of the picture. nil = the
+-- whole picture, also until the frame has a size (TP.Recrop comes back then).
+function TP.Band(e)
+    local l, r, t, b = TP.Insets(e.rec)
+    if l + r + t + b == 0 then return nil end
+    local W, H = TP.PlainSize(e)
+    if not (W and H) then return nil end
+    local px = K.Px(e.shell)
+    local function Edges(a, z, len)
+        a, z = math.floor(len * a / px + 0.5), math.floor(len * z / px + 0.5)
+        -- a small picture keeps a pixel that runs
+        while a + z > 0 and (a + z + 1) * px > len + 0.001 do
+            if z >= a then z = z - 1 else a = a - 1 end
+        end
+        return a * px, z * px
+    end
+    local L, Rt = Edges(l, r, W)
+    local T, B = Edges(t, b, H)
+    if L + Rt + T + B == 0 then return nil end
+    return { L = L, R = Rt, T = T, B = B, x0 = L / W, x1 = 1 - Rt / W, y0 = T / H, y1 = 1 - B / H }
+end
+
 -- The whole picture's look on a plain texture: the art, colour, blend and grey,
 -- then the turn, flips, zoom, crop and repeat (a fill keeps the picture
 -- upright). dim: the dim copy behind, at its own opacity, tint and grey.
@@ -204,7 +248,8 @@ end
 -- the edges off in place, so the kept part is never stretched. With the size
 -- unknown the crop waits (the whole picture shows) until the frame is laid
 -- out. over: a stack picture or the time-left copy ({ pic, color }).
-function TP.Dress(tex, rec, dim, frame, w, h, over)
+-- part: the piece of a fill's picture this texture is ({ x0, x1, y0, y1 }).
+function TP.Dress(tex, rec, dim, frame, w, h, over, part)
     local art = TP.Art(over and over.pic or TP.PictureOf(rec))
     local tx, ty = TP.Tile(rec, art)
     -- an animated atlas sheet is set as the atlas, as the game's own are
@@ -218,7 +263,7 @@ function TP.Dress(tex, rec, dim, frame, w, h, over)
     end
     local c = (over and over.color) or R(rec, "texlook", "color") or { 1, 1, 1, 1 }
     local cr, cg, cb, a = c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1
-    local grey = (R(rec, "texlook", "desat") == true) and 1 or 0
+    local grey = TP.Grey(rec)
     if dim then
         a = a * (R(rec, "texlook", "bgAlpha") or 0.3)
         if R(rec, "texlook", "bgTint") == true then
@@ -254,9 +299,11 @@ function TP.Dress(tex, rec, dim, frame, w, h, over)
     if TP.FillMode(rec) then
         -- a flipped fill: its copy (DressBar) and the dim copy behind it
         local fl = TP.FillFlipped(rec)
-        local x0 = (fl and R(rec, "texlook", "flipH") == true) and 1 or 0
-        local y0 = (fl and R(rec, "texlook", "flipV") == true) and 1 or 0
-        Map(x0, 1 - x0, y0, 1 - y0)
+        local x0, x1, y0, y1 = 0, 1, 0, 1
+        if part then x0, x1, y0, y1 = part.x0, part.x1, part.y0, part.y1 end
+        if fl and R(rec, "texlook", "flipH") == true then x0, x1 = 1 - x0, 1 - x1 end
+        if fl and R(rec, "texlook", "flipV") == true then y0, y1 = 1 - y0, 1 - y1 end
+        Map(x0, x1, y0, y1)
         if tex.SetRotation then tex:SetRotation(0) end
         return
     end
@@ -293,6 +340,7 @@ end
 -- jump to s * s at the peak. The game plays it, so under an aura's button it
 -- keeps going in combat with that button's shown state as the switch. A
 -- hidden region's animation keeps running, so our own are stopped by hand.
+-- A fill over part of the picture grows from the picture's middle, not its own.
 function TP.Pulse(region, rec, on)
     local g = region._adPulse
     if not (on and R(rec, "texlook", "pulse") == true) then
@@ -312,6 +360,13 @@ function TP.Pulse(region, rec, on)
             an:SetSmoothing("IN_OUT")
         end
         region._adPulse = g
+    end
+    local ox, oy = region._adMidX or 0, region._adMidY or 0
+    if (g.ox or 0) ~= ox or (g.oy or 0) ~= oy then
+        if g:IsPlaying() then g:Stop() end
+        g.ox, g.oy = ox, oy
+        g.up:SetOrigin("CENTER", ox, oy)
+        g.down:SetOrigin("CENTER", ox, oy)
     end
     if g.size ~= s or g.half ~= half then
         if g:IsPlaying() then g:Stop() end
@@ -454,12 +509,20 @@ function TP.Touchable(sub)
     return sub ~= nil and sub.button ~= nil and (not (DA and DA.IsAccessible) or DA.IsAccessible(sub.button))
 end
 
--- The frame's size changed: a crop re-places its picture (an aura's while its
--- button can be touched, else at its next restyle).
+-- The frame's size changed: a crop or a fill's band re-places its picture (an
+-- aura's while its button can be touched, else at its next restyle).
 function TP.Recrop(e)
     local rec = e.rec
     if not rec then return end
-    local l, r, t, b = TP.Crop(rec)
+    local l, r, t, b = TP.Insets(rec)
+    if l + r + t + b > 0 then
+        TP.DressBars(e)
+        if e.isPreview then TP.PreviewApply(e) elseif K.live[rec.id] == e then TP.Paint(e) end
+        local sub = e.tpAura
+        if sub and sub.bar and TP.Touchable(sub) then TP.StyleButton(e, sub) end
+        return
+    end
+    l, r, t, b = TP.Crop(rec)
     if l + r + t + b == 0 then return end
     local w, h = TP.FrameSize(e)
     TP.Dress(e.tpBg, rec, true, e.tpHost, w, h)
@@ -480,7 +543,9 @@ end
 -- atlas or flipped fill: the bar's own fill turns invisible and a copy of the picture,
 -- dressed like the whole picture, is cut to it by a mask (both on the bar,
 -- so the mask may follow the engine's fill). over: the time-left copy.
-function TP.DressBar(bar, rec, over)
+-- band, frame: only part of the picture on `frame` runs (TP.Band): the bar
+-- covers that part with a copy of it, and the rest stands around it.
+function TP.DressBar(bar, rec, over, band, frame)
     local ring = TP.Mode(rec) == "ring"
     local art = TP.Art(over and over.pic or TP.PictureOf(rec))
     local RM = Enum and Enum.StatusBarRenderMode
@@ -494,7 +559,8 @@ function TP.DressBar(bar, rec, over)
         bar:SetReverseFill(dir == "LEFT" or dir == "DOWN")
     end
     bar:SetRotatesTexture(false)
-    local masked = (art.atlas ~= nil or TP.FillFlipped(rec)) and not ring
+    TP.PlaceBar(bar, frame, band)
+    local masked = (art.atlas ~= nil or band ~= nil or TP.FillFlipped(rec)) and not ring
     local want = masked and TP.WHITE or art.file
     if bar._adPic ~= want then
         bar._adPic = want
@@ -509,7 +575,7 @@ function TP.DressBar(bar, rec, over)
     end
     if t then
         t:SetBlendMode(R(rec, "texlook", "blend") == "ADD" and "ADD" or "BLEND")
-        t:SetDesaturated(R(rec, "texlook", "desat") == true)
+        TP.SetGrey(t, TP.Grey(rec))
         if ring then
             t:SetTexCoord(art.l, art.r, art.t, art.b)
             if t.SetRadialProgressBarStartOffset then
@@ -529,8 +595,9 @@ function TP.DressBar(bar, rec, over)
             mp:SetAllPoints(bar)
             bar._adMaskPic = mp
         end
-        TP.Dress(mp, rec, false, nil, nil, nil, over)
-        if t and bar._adRevealOf ~= t then
+        TP.Dress(mp, rec, false, nil, nil, nil, over, band)
+        local way = band and (R(rec, "texlook", "fillDir") or "RIGHT") or nil
+        if t and (bar._adRevealOf ~= t or bar._adRevealWay ~= way) then
             local m = bar._adReveal
             if not m then
                 m = bar:CreateMaskTexture()
@@ -539,14 +606,119 @@ function TP.DressBar(bar, rec, over)
                 mp:AddMaskTexture(m)
             end
             m:ClearAllPoints()
-            m:SetAllPoints(t)
-            bar._adRevealOf = t
+            if way then
+                -- past the copy on every side but the fill's moving edge, so an
+                -- empty fill still cuts all of it
+                m:SetPoint("TOPLEFT", t, "TOPLEFT", way == "LEFT" and 0 or -8, way == "UP" and 0 or 8)
+                m:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", way == "RIGHT" and 0 or 8, way == "DOWN" and 0 or -8)
+            else
+                m:SetAllPoints(t)
+            end
+            bar._adRevealOf, bar._adRevealWay = t, way
         end
         mp:Show()
     elseif mp then
         mp:Hide()
     end
+    TP.DressRest(bar, rec, over, band, frame)
     return t, mp
+end
+
+-- The bar on its frame: the whole of it, or the band that runs.
+function TP.PlaceBar(bar, frame, band)
+    if band then
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", frame, "TOPLEFT", band.L, -band.T)
+        bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -band.R, band.B)
+        bar._adBand = true
+        -- the picture's middle from the band's
+        bar._adMidX, bar._adMidY = (band.R - band.L) / 2, (band.T - band.B) / 2
+    elseif bar._adBand then
+        bar:ClearAllPoints()
+        bar:SetAllPoints(frame)
+        bar._adBand, bar._adMidX, bar._adMidY = nil, nil, nil
+    end
+end
+
+-- The rest of the picture around the band, as up to four pieces: above and
+-- below it the whole width, left and right of it its height. Each is cut from
+-- the picture where it stands, so the pieces and the band meet without a seam.
+function TP.DressRest(bar, rec, over, band, frame)
+    local rest = bar._adRest
+    if not (band or rest) then return end
+    rest = rest or {}
+    bar._adRest = rest
+    local function Piece(i, on, x0, x1, y0, y1)
+        local p = rest[i]
+        if not on then
+            if p then
+                p._adOn = nil
+                p:Hide()
+            end
+            return
+        end
+        if not p then
+            p = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+            rest[i] = p
+        end
+        TP.Dress(p, rec, false, nil, nil, nil, over, { x0 = x0, x1 = x1, y0 = y0, y1 = y1 })
+        p:ClearAllPoints()
+        p._adOn = true
+        p:SetShown(bar._adRestOn == true)
+        return p
+    end
+    local b = band or { L = 0, R = 0, T = 0, B = 0 }
+    local p = Piece(1, b.T > 0, 0, 1, 0, b.y0)
+    if p then
+        p:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        p:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -b.T)
+    end
+    p = Piece(2, b.B > 0, 0, 1, b.y1, 1)
+    if p then
+        p:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, b.B)
+        p:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    end
+    p = Piece(3, b.L > 0, 0, b.x0, b.y0, b.y1)
+    if p then
+        p:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -b.T)
+        p:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", b.L, b.B)
+    end
+    p = Piece(4, b.R > 0, b.x1, 1, b.y0, b.y1)
+    if p then
+        p:SetPoint("TOPLEFT", frame, "TOPRIGHT", -b.R, -b.T)
+        p:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, b.B)
+    end
+end
+
+-- The rest shows while the picture does.
+function TP.ShowRest(bar, on)
+    on = on and true or false
+    if bar._adRestOn == on then return end
+    bar._adRestOn = on
+    if not bar._adRest then return end
+    for _, p in pairs(bar._adRest) do p:SetShown(on and p._adOn == true) end
+end
+
+-- One set of masks over everything a fill draws: the fill, its cut copy (which
+-- keeps the cut) and the rest around a band.
+function TP.MaskBar(bar, list)
+    local t, mp = bar:GetStatusBarTexture(), bar._adMaskPic
+    if t then TP.SetMasks(t, list) end
+    if mp then
+        local ml = { bar._adReveal }
+        for _, m in ipairs(list) do ml[#ml + 1] = m end
+        TP.SetMasks(mp, ml)
+    end
+    if not bar._adRest then return end
+    for _, p in pairs(bar._adRest) do TP.SetMasks(p, list) end
+end
+
+-- Our own two bars: the fill and its time-left copy.
+function TP.DressBars(e)
+    local rec = e.rec
+    local band = TP.Band(e)
+    TP.DressBar(e.tpBar, rec, nil, band, e.tpPicFrame)
+    TP.DressBar(e.tpBarT, rec, { color = R(rec, "texstate", "timeColor") or { 1, 0.25, 0.25, 1 } }, band, e.tpPicFrame)
 end
 
 -- Stack windows. One hidden bar on the aura's button takes the stack count
@@ -766,18 +938,46 @@ function TP.CountFormatter()
     return TP.countFmt or nil
 end
 
+-- The time text's own colours under so many seconds left, as its formatter
+-- takes them; nil = none.
+function TP.TextBands(rec)
+    if R(rec, "texstate", "timeTextOn") ~= true then return nil end
+    local out
+    local n = math.max(1, math.min(4, math.floor(tonumber(R(rec, "texstate", "timeTextCount")) or 1)))
+    for i = 2, 1 + n do
+        local v = tonumber(R(rec, "texstate", "timeText" .. i .. "Value")) or 0
+        if v > 0 then
+            out = out or {}
+            out[#out + 1] = { t = v, c = R(rec, "texstate", "timeText" .. i .. "Color") or { 1, 1, 1, 1 } }
+        end
+    end
+    return out
+end
+-- The sample's colour: the one a countdown has at that many seconds.
+function TP.ColorSample(fs, rec, sec)
+    local best
+    for _, b in ipairs(TP.TextBands(rec) or {}) do
+        if sec < b.t and (not best or b.t < best.t) then best = b end
+    end
+    if best then fs:SetTextColor(best.c[1] or 1, best.c[2] or 1, best.c[3] or 1, 1) end
+end
+
 function TP.DurFormatter(rec)
     local F = NS.Factory
     if not (F and F.TimerFormatter) then return nil end
     local decTo = (R(rec, "pictext", "ptTimeDecimals") == true) and (tonumber(R(rec, "pictext", "ptTimeDecTo")) or 5) or 0
-    return F.TimerFormatter(decTo, nil, 0, "down", K.BarRounding(rec))
+    return F.TimerFormatter(decTo, TP.TextBands(rec), 0, "down", K.BarRounding(rec))
 end
 -- What the countdown's formatter is made from: a change hands it over again.
 function TP.DurSig(rec)
     local F = NS.Factory
     local decTo = (R(rec, "pictext", "ptTimeDecimals") == true) and (tonumber(R(rec, "pictext", "ptTimeDecTo")) or 5) or 0
-    return tostring(decTo) .. "|" .. tostring(K.BarRounding(rec)) .. "|g"
+    local sig = tostring(decTo) .. "|" .. tostring(K.BarRounding(rec)) .. "|g"
         .. tostring(F and F.TimerGap and F.TimerGap() or 0)
+    for _, b in ipairs(TP.TextBands(rec) or {}) do
+        sig = sig .. ("|%g:%.2f,%.2f,%.2f"):format(b.t, b.c[1] or 1, b.c[2] or 1, b.c[3] or 1)
+    end
+    return sig
 end
 
 -- Aura pictures: one slot on a container of our own, the aura icons' shape.
@@ -990,7 +1190,8 @@ function TP.StyleButton(e, sub)
             sub.bar = bar
         end
         bar:Show()
-        local t, mp = TP.DressBar(bar, rec)
+        TP.DressBar(bar, rec, nil, TP.Band(e), pf)
+        TP.ShowRest(bar, true)
         TP.Pulse(bar, rec, true)
         if TP.ByStacks(rec) then
             local M = math.floor(tonumber(R(rec, "texlook", "fillMax")) or 0)
@@ -1001,6 +1202,7 @@ function TP.StyleButton(e, sub)
             if min and min >= M then M = min + 1 end
             appTo = { bar = bar, max = M, min = min, smooth = true }
             if sub.gb then sub.gb:Hide() end
+            TP.MaskBar(bar, {})
         else
             durTo = { bar = bar }
             local wins = TP.Windows(rec)
@@ -1014,13 +1216,10 @@ function TP.StyleButton(e, sub)
                 gb:Show()
                 appTo = { bar = gb, max = M }
                 local fill = gb:GetStatusBarTexture()
-                local m = TP.WindowMask(bar, "w1", fill, wins[1].lo, wins[1].hi, W, M)
-                if t then TP.SetMasks(t, { m }) end
-                if mp then TP.SetMasks(mp, { m, bar._adReveal }) end
+                TP.MaskBar(bar, { TP.WindowMask(bar, "w1", fill, wins[1].lo, wins[1].hi, W, M) })
             else
                 if sub.gb then sub.gb:Hide() end
-                if t then TP.SetMasks(t, {}) end
-                if mp and bar._adReveal then TP.SetMasks(mp, { bar._adReveal }) end
+                TP.MaskBar(bar, {})
             end
         end
     end
@@ -1312,15 +1511,8 @@ function TP.PaintValue(e, edit)
         else
             bar:SetValue(edit and 100 or 0)
         end
-        local m = Cut(bar)
-        local t = bar:GetStatusBarTexture()
-        if t then TP.SetMasks(t, m and { m } or {}) end
-        local mp = bar._adMaskPic
-        if mp then
-            local list = { bar._adReveal }
-            if m then list[2] = m end
-            TP.SetMasks(mp, list)
-        end
+        TP.MaskBar(bar, { Cut(bar) })
+        TP.ShowRest(bar, true)
         e.tpRunning = nil
     else
         e.tpBar:Hide()
@@ -1582,20 +1774,14 @@ local function PaintPicture(e)
         if frac then bars[2] = e.tpBarT end
         for i, bar in ipairs(bars) do
             bar:Show()
-            local t = bar:GetStatusBarTexture()
-            local mp = bar._adMaskPic
             local list = {}
             if frac then
                 after, before = TP.TimeMasks(bar, e.tpTimeBar)
                 list[1] = (i == 2) and after or before
             end
             if gate then list[#list + 1] = gate(bar) end
-            if t then TP.SetMasks(t, list) end
-            if mp then
-                local ml = { bar._adReveal }
-                for _, m in ipairs(list) do ml[#ml + 1] = m end
-                TP.SetMasks(mp, ml)
-            end
+            TP.MaskBar(bar, list)
+            TP.ShowRest(bar, active or edit or (run ~= nil and not byStacks))
             if byStacks then
                 bar:SetMinMaxValues(0, top)
                 bar:SetValue(edit and top or ((active and math.min(stacks, top)) or 0))
@@ -1625,6 +1811,17 @@ local function PaintPicture(e)
     TP.PaintOwnText(e, run, edit)
 end
 
+-- Our own countdown's formatter, made once per style (TP.Styled drops it);
+-- nil keeps the widget's own text.
+function TP.OwnFormatter(e)
+    if e.tpOwnFmt == nil then
+        local rec, F = e.rec, NS.Factory
+        local decTo = (R(rec, "pictext", "ptTimeDecimals") == true) and (tonumber(R(rec, "pictext", "ptTimeDecTo")) or 5) or 0
+        e.tpOwnFmt = F and F.TimerFormatter and F.TimerFormatter(decTo, TP.TextBands(rec), 0, "up", K.BarRounding(rec)) or false
+    end
+    return e.tpOwnFmt or nil
+end
+
 -- A cooldown's or a rule's time text: a countdown of our own (no swipe)
 -- fed the running timer; in edit mode a sample stands in, as for an aura.
 function TP.PaintOwnText(e, run, edit)
@@ -1645,6 +1842,7 @@ function TP.PaintOwnText(e, run, edit)
                 e.tpSample = sample
             end
             TP.StyleText(sample, e, "tpDur")
+            TP.ColorSample(sample, rec, 8)
             TP.PlaceTextOn(sample, e.tpTextHost, rec, "tpDur", e)
             sample:SetText("8")
             sample:Show()
@@ -1677,9 +1875,7 @@ function TP.PaintOwnText(e, run, edit)
         TP.PlaceTextOn(fs, e.tpTextHost, rec, "tpDur", e)
     end
     if cd.SetCountdownFormatter then
-        local F = NS.Factory
-        local decTo = (R(rec, "pictext", "ptTimeDecimals") == true) and (tonumber(R(rec, "pictext", "ptTimeDecTo")) or 5) or 0
-        local f = F and F.TimerFormatter and F.TimerFormatter(decTo, nil, 0, "up", K.BarRounding(rec))
+        local f = TP.OwnFormatter(e)
         -- pushed on change only (the formatters are cached by recipe)
         local sig = f or "stock"
         if cd._adFmtSig ~= sig then
@@ -1948,10 +2144,10 @@ function TP.Styled(e)
     TP.Dress(e.tpPic, rec, false, e.tpPicFrame, w, h)
     -- the main picture again: a custom item's stack picture is dressed anew
     e.tpBandK = 0
+    e.tpOwnFmt = nil
     local tcol = R(rec, "texstate", "timeColor") or { 1, 0.25, 0.25, 1 }
     TP.Dress(e.tpPicT, rec, false, e.tpPicFrame, w, h, { color = tcol })
-    TP.DressBar(e.tpBar, rec)
-    TP.DressBar(e.tpBarT, rec, { color = tcol })
+    TP.DressBars(e)
     TP.LoopsOwn(e)
     local sub = e.tpAura
     if TP.Touchable(sub) then TP.StyleButton(e, sub) end
@@ -1986,6 +2182,7 @@ function TP.PreviewApply(e)
         e.tpBar:Show()
         local t = e.tpBar:GetStatusBarTexture()
         if t then TP.SetMasks(t, {}) end
+        TP.ShowRest(e.tpBar, true)
         e.tpBar:SetMinMaxValues(0, 1)
         e.tpBar:SetValue(0.6)
     else
@@ -2003,6 +2200,7 @@ function TP.PreviewApply(e)
                 e[def.f] = fs
             end
             TP.StyleText(fs, e, def.key)
+            if def.key == "tpDur" then TP.ColorSample(fs, rec, 8) end
             TP.PlaceTextOn(fs, e.tpTextHost, rec, def.key, e)
             fs:SetText(def.text)
             fs:Show()

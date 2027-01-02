@@ -38,8 +38,8 @@ local function PartHolds(key, f, C)
     if OL.STATE_PART[key] then
         local F = NS.Factory
         if not (f and F and F.StateNow) then return false end
-        local now, use = F.StateNow(f)
-        return key == now or key == use
+        local now, use, also = F.StateNow(f)
+        return key == now or key == use or key == also
     end
     return C.Read(key) == true
 end

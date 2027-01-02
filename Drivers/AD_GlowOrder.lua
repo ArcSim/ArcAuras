@@ -164,7 +164,10 @@ function GO.Lanes(rec)
         for _, key in ipairs(NS.Factory.OrderSeq(rec, have)) do State(key) end
     end
     for _, w in ipairs(list) do State(w.key) end
-    Add("charges", "charges", "charges")
+    for n = 1, (NS.Schema.CHARGE_SLOTS or 1) do
+        local key = "charges" .. (n > 1 and n or "")
+        Add(key, key, "charges")
+    end
     for _, s in ipairs(slots) do
         if not s.done then Add("slot" .. s.k, "slot" .. s.k, "slot", s.k, s.miss) end
     end
@@ -181,7 +184,7 @@ local function GlowOn(rec, L)
         local DA = NS.DriverAura
         return A(rec, L.pre .. "Glow") == true and DA.CountGateOK ~= nil and DA.CountGateOK(rec) == true
     end
-    if L.kind == "charges" then return R(rec, "chargesGlow") == true and (R(rec, "chargesRule") or "any") ~= "any" end
+    if L.kind == "charges" then return R(rec, L.pre .. "Glow") == true and (R(rec, L.pre .. "Rule") or "any") ~= "any" end
     return R(rec, L.pre .. "Glow") == true
 end
 

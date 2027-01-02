@@ -280,10 +280,10 @@ end
 
 local function GroupOf(g) return RSO.GROUP[g and g.when or "enough"] or "spell" end
 
--- a fill on an aura: one continuous bar only, the first four such rows
+-- a fill on an aura: one continuous straight bar only, the first four such rows
 local function FillOK(rec)
     local S = NS.Schema
-    return S.ResColorsOK == nil or S.ResColorsOK(rec) == true
+    return S.ResAuraFillOK == nil or S.ResAuraFillOK(rec) == true
 end
 local function MaxAuraFills()
     local C = CRm()

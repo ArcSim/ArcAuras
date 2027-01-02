@@ -373,6 +373,9 @@ function MR.Look(e, v)
         tr:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
         tr:SetReverseFill(reverse)
     end
+    v.entry, v.ring = e, e.ring == true and Bars.Ring ~= nil
+    if v.rspark then v.rspark:Hide() end
+    if v.rtspark then v.rtspark:Hide() end
     v.drain = (K.R(rec, "regen", "fsrDir") or "down") == "down"
     local c = K.R(rec, "regen", "fsrColor")
     if type(c) ~= "table" then c = MR.COLOR end
@@ -382,6 +385,7 @@ function MR.Look(e, v)
     if type(tc) ~= "table" then tc = MR.TICK_COLOR end
     local tn = math.max(1, math.floor(tonumber(K.R(rec, "regen", "tickSparkWidth")) or 2))
     MR.PlaceSpark(v.tspark, shell, v.ttrack:GetStatusBarTexture(), vertical, reverse, tn, tc)
+    v.ruleLook, v.tickLook = { n, c }, { tn, tc }
     v.textOn = (K.R(e.rec, "regen", "fsrText") == true)
     local t = v.text
     local pos = K.R(rec, "regen", "fsrTextPos") or "right"
@@ -429,6 +433,11 @@ end
 function MR.Feed(v, from)
     if v.fedFrom == from then return end
     v.fedFrom = from
+    if v.ring then
+        v.stepped = nil
+        v.rspark = Bars.Ring.Sweep(v.rspark, v.entry, from, MR.RULE, v.drain, v.ruleLook[1], v.ruleLook[2])
+        return
+    end
     v.stepped = MR.FeedTrack(v.track, from, MR.RULE, v.drain)
     if v.stepped then MR.Step(v, GetTime()) end
 end
@@ -441,6 +450,11 @@ end
 function MR.FeedTick(v, start)
     if v.tFed == start then return end
     v.tFed = start
+    if v.ring then
+        v.tStepped = nil
+        v.rtspark = Bars.Ring.Sweep(v.rtspark, v.entry, start, MR.TICK, false, v.tickLook[1], v.tickLook[2])
+        return
+    end
     v.tStepped = MR.FeedTrack(v.ttrack, start, MR.TICK, false)
     if v.tStepped then MR.StepTick(v, GetTime()) end
 end
@@ -451,6 +465,7 @@ end
 
 function MR.Hide(v)
     v.spark:Hide()
+    if v.rspark then v.rspark:Hide() end
     v.text:Hide()
     v.fedFrom = nil
     v.from = nil
@@ -458,6 +473,7 @@ end
 
 function MR.HideTicks(v)
     v.tspark:Hide()
+    if v.rtspark then v.rtspark:Hide() end
     v.ghost:Hide()
     v.tFed, v.rampTo, v.tStepped = nil, nil, nil
 end
@@ -478,7 +494,7 @@ function MR.Show(e)
     end
     v.from = from
     MR.Feed(v, from)
-    v.spark:Show()
+    v.spark:SetShown(not v.ring)
     MR.Text(v, GetTime())
 end
 
@@ -535,12 +551,13 @@ function MR.ShowTicks(e)
     end
     if (K.R(e.rec, "regen", "tickSpark") == true) and not MR.RuleShowing(e) then
         MR.FeedTick(v, to - MR.TICK)
-        v.tspark:Show()
+        v.tspark:SetShown(not v.ring)
     else
         v.tspark:Hide()
+        if v.rtspark then v.rtspark:Hide() end
         v.tFed = nil
     end
-    if (K.R(e.rec, "regen", "incoming") == true) and MR.GhostFeed(e, v, mode) then
+    if (K.R(e.rec, "regen", "incoming") == true) and not v.ring and MR.GhostFeed(e, v, mode) then
         v.ghost:Show()
         MR.Ramp(v, now, to)
     else

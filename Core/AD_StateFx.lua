@@ -36,8 +36,8 @@ end
 
 -- each state's test on the icon's frame; nil = not known yet
 SF.HOLDS = {
-    unusable = function(f, rec) return Castable(f, rec) and f._adUsability == "unusable" end,
-    nomana = function(f, rec) return Castable(f, rec) and f._adUsability == "nomana" end,
+    unusable = function(f, rec) return Castable(f, rec) and (f._adUsability == "unusable" or f._adUsabAlso == "unusable") end,
+    nomana = function(f, rec) return Castable(f, rec) and (f._adUsability == "nomana" or f._adUsabAlso == "nomana") end,
     range = function(f, rec) return Castable(f, rec) and f._adUsability == "range" end,
     toggle = function(f) return f._adToggled == true end,
     proc = function(f) return f._adProcLit == true end,

@@ -162,6 +162,13 @@ function BG.Plan(group, editMode)
     return plan, math.max(1, w), math.max(1, h), ox, oy
 end
 
+-- The whole line, every bar in it, and its padding (Engine.IconsBox): what a
+-- bar measured by this group's bars counts, whatever shows.
+function BG.Box(group)
+    local _, w, h = BG.Plan(group, true)
+    return w, h, Snap(R(group, "padding") or 0, group)
+end
+
 -- The glide: one OnUpdate for every sliding bar, off once the last one lands.
 local glider = CreateFrame("Frame")
 glider:Hide()
@@ -450,8 +457,8 @@ end
 -- registered once both hosts exist (they load earlier)
 if NS.Bars then NS.Bars.ShownHook = BG.Shown end
 if NS.LayoutEngine and NS.LayoutEngine.RegisterGroupKind then
-    NS.LayoutEngine.RegisterGroupKind("bar", { place = BG.Place, release = BG.Release })
+    NS.LayoutEngine.RegisterGroupKind("bar", { place = BG.Place, release = BG.Release, box = BG.Box })
     -- the Aura Bar Group: the same frame and editor-time layout; in play its bars pack
     -- through the game's aura groups (Drivers\AD_AuraBarRows.lua)
-    NS.LayoutEngine.RegisterGroupKind("aurabar", { place = BG.Place, release = BG.Release })
+    NS.LayoutEngine.RegisterGroupKind("aurabar", { place = BG.Place, release = BG.Release, box = BG.Box })
 end

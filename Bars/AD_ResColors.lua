@@ -179,7 +179,7 @@ end
 -- nor refiltered in combat, where druids shift. powered: a row for one power.
 local function Build(list, rec, pt)
     local S = NS.Schema
-    local okFill = S ~= nil and S.ResColorsOK ~= nil and S.ResColorsOK(rec)
+    local okFill = S ~= nil and S.ResAuraFillOK ~= nil and S.ResAuraFillOK(rec)
     local forPower = CR.ForPower(rec)
     local only = PowerFor(rec, pt)
     local out, slot, n, skip, powered = {}, 0, 0, nil, false
@@ -520,7 +520,8 @@ end
 -- True on a bar whose gradient a row's end can change: one continuous fill.
 function CR.EndsOK(rec)
     local S = NS.Schema
-    return S ~= nil and S.ResColorsOK ~= nil and S.ResColorsOK(rec) and K.R(rec, "fill", "useGradient") ~= false
+    return S ~= nil and S.ResColorsOK ~= nil and S.ResColorsOK(rec) and not Bars.RingOn(rec)
+        and K.R(rec, "fill", "useGradient") ~= false
 end
 
 -- Secret power: the end colours that can show and the curve of each, 1 where
@@ -619,7 +620,7 @@ function CR.PaintEnds(e)
     end
     if sh.adEndsOut then
         sh.adEndsOut = nil
-        sheen:SetShown(K.R(e.rec, "fill", "useGradient") ~= false and not e.pipsOn)
+        sheen:SetShown(K.R(e.rec, "fill", "useGradient") ~= false and not e.pipsOn and not e.ring)
     end
     if sheen._adEnd ~= own then K.ApplySheen(sheen, e.rec, e.texApplied, own) end
 end
@@ -1315,7 +1316,7 @@ end
 -- (the login prebuild asks).
 function CR.WantsLanes(rec)
     local S = NS.Schema
-    local okFill = S ~= nil and S.ResColorsOK ~= nil and S.ResColorsOK(rec)
+    local okFill = S ~= nil and S.ResAuraFillOK ~= nil and S.ResAuraFillOK(rec)
     for _, r in ipairs(CR.RowsOf(rec) or {}) do
         if CR.AURA[r.when] and ((okFill and type(r.fill) == "table") or type(r.glow) == "table") then
             return true

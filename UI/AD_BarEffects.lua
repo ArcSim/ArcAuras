@@ -135,29 +135,49 @@ BX.TRIGGERS = {
     ["Channeling"] = { when = "While you channel", line = "While you channel",
         on = function(r) return On(r, "fill", "castChannelOn") end, off = { { "fill", "castChannelOn" } } },
     ["Can't be interrupted"] = { when = "While the cast can't be interrupted", line = "While the cast can't be interrupted",
+        strip = "while it can't be interrupted",
         on = function(r) return On(r, "fill", "castLockOn") end, off = { { "fill", "castLockOn" } } },
+    ["Your interrupt is on cooldown"] = { when = "While your interrupt is on cooldown", line = "While your interrupt is on cooldown",
+        on = function(r) return On(r, "fill", "castKickOn") end, off = { { "fill", "castKickOn" } } },
+    ["Important cast"] = { when = "While the cast is an important one", line = "While the cast is an important one",
+        strip = "on an important cast",
+        on = function(r) return On(r, "fill", "castImpOn") end, off = { { "fill", "castImpOn" } } },
     ["Cast ended"] = { when = "When a cast is interrupted or fails", line = "When a cast is interrupted or fails",
         on = function(r) return On(r, "cast", "holdOn") end, off = { { "cast", "holdOn" } } },
-    ["Which casts"] = { when = "Hides some casts", line = "Hides channels or casts that can't be interrupted",
-        on = function(r) return On(r, "cast", "hideChannels") or On(r, "cast", "lockHide") end,
-        off = { { "cast", "hideChannels" }, { "cast", "lockHide" } } },
+    ["Which casts"] = { when = "Hides some casts", line = "Hides the casts you don't want to see",
+        on = function(r) return On(r, "cast", "hideChannels") or On(r, "cast", "lockHide") or On(r, "cast", "importantOnly") end,
+        off = { { "cast", "hideChannels" }, { "cast", "lockHide" }, { "cast", "importantOnly" } } },
     ["Between casts"] = { when = "While you are not casting" },
     ["Empowered stages"] = { when = "Colors each stage of an empowered cast", line = "Colors each stage of an empowered cast",
         on = function(r) return On(r, "fill", "castStageColors") end, off = { { "fill", "castStageColors" } } },
     ["Procs used"] = { when = "Colors the bar by the procs used" },
     ["Stack Pictures"] = { when = "A picture per stack count", line = "A picture per stack count",
         on = function(r) return (tonumber(R(r, "texstate", "stackBands")) or 0) > 0 end, off = { { "texstate", "stackBands", 0 } } },
-    ["Time Left"] = { when = "A look under a time left", line = "A look under a time left",
-        on = function(r) return On(r, "texstate", "timeOn") end, off = { { "texstate", "timeOn" } } },
+    ["Time Left"] = { when = "Look or text color by time left", line = "Look or text color by time left",
+        strips = { look = "A look under a time left", text = "at each time left" },
+        on = function(r)
+            local S = NS.Schema
+            return (On(r, "texstate", "timeOn") and S.TexTimeLook(r)) or (On(r, "texstate", "timeTextOn") and S.TexTimeText(r))
+        end,
+        chips = function(r)
+            if not (On(r, "texstate", "timeTextOn") and NS.Schema.TexTimeText(r)) then return nil end
+            return Steps(r, "texstate", "timeText", "timeTextCount", " s", "Under %s")
+        end,
+        off = { { "texstate", "timeOn" }, { "texstate", "timeTextOn" } } },
     ["By Value"] = { when = "Shown at or above a value, or below it", line = "Shown at or above a value, or below it",
         on = function(r) return R(r, "texstate", "valShow") ~= "any" end, off = { { "texstate", "valShow", "any" } } },
 }
 BX.TRIGGERS["Channeling"].add = { { "fill", "castChannelOn" } }
-BX.TRIGGERS["Can't be interrupted"].add = { { "fill", "castLockOn" } }
+BX.TRIGGERS["Can't be interrupted"].add = { { "fill", "castLockOn" }, { "fill", "castLockFill" } }
+BX.TRIGGERS["Your interrupt is on cooldown"].add = { { "fill", "castKickOn" } }
+BX.TRIGGERS["Important cast"].add = { { "fill", "castImpOn" }, { "fill", "castImpFill" } }
 BX.TRIGGERS["Cast ended"].add = { { "cast", "holdOn" } }
 BX.TRIGGERS["Empowered stages"].add = { { "fill", "castStageColors" } }
 BX.TRIGGERS["Stack Pictures"].add = { { "texstate", "stackBands", 1 } }
-BX.TRIGGERS["Time Left"].add = { { "texstate", "timeOn" } }
+-- an aura's fill or ring has no look of its own there: its text color starts
+BX.TRIGGERS["Time Left"].add = function(r)
+    return { { "texstate", NS.Schema.TexTimeLook(r) and "timeOn" or "timeTextOn" } }
+end
 BX.TRIGGERS["By Value"].add = { { "texstate", "valShow", "above" } }
 
 -- what adding a trigger switches on (a trigger with no switch of its own has none)
@@ -315,7 +335,10 @@ function BX.Orderable(r, avail)
         end
         Take(F.lock)
         if XT and XT.Takes(r) then for _, k in ipairs(XT.Order(r)) do Take(XT.Key(k)) end end
+        Take(F.kick)
+        Take(F.important)
         Take(F.stages)
+        Take(F.time)
         Take(F.channel)
         return #out > 1 and out or {}
     end
@@ -364,10 +387,10 @@ function BX.Move(r, sub, dir, avail, secs)
     return true
 end
 
--- Effects: Time left and Stacks take a fill color, a text color and a glow
--- (BX.FX_OF). Every other trigger has one tab of its own and no effects to add.
+-- Effects: Time left, Stacks and two of a cast bar's triggers take the ones
+-- BX.FX_OF lists. Every other trigger has one tab of its own and no effects to add.
 BX.FX_WORD = { fill = "Fill color", text = "Text color", look = "Look", alpha = "Opacity", glow = "Glow",
-    mark = "Cost mark" }
+    mark = "Cost mark", border = "Border color" }
 -- a trigger slot's effects, their switches and the words on their strips
 BX.XT_FX = { { fx = "alpha", on = "AlphaOn" }, { fx = "fill", on = "FillOn" }, { fx = "glow", on = "Glow" } }
 BX.XT_STRIP = { alpha = "Opacity while it holds", fill = "Fill color while it holds", glow = "Glow while it holds" }
@@ -382,13 +405,19 @@ function BX.XtCan(r, k, fx)
     if fx == "fill" then return BT ~= nil and BT.FillOK(r) end
     return true
 end
--- the two triggers' effects: the switch each one is, and the bars that take it
--- (Time left's glow rides the game's button, so an aura bar's alone)
+-- those triggers' effects: the switch each one is, and the bars that take it
+-- (Time left's glow rides the game's button, so an aura bar's alone; a bar
+-- with no border has none to color)
 BX.FX_OF = {
     ["Time left"] = { section = "thresholds", { fx = "fill", on = "threshFill" }, { fx = "text", on = "threshText" },
         { fx = "glow", on = "threshGlow", ok = function(r) return r.barKind == "aura" end } },
     ["Stacks"] = { section = "stackcolors", { fx = "fill", on = "scFill" }, { fx = "text", on = "scText" },
         { fx = "glow", on = "scGlow" } },
+    ["Can't be interrupted"] = { section = "fill", { fx = "fill", on = "castLockFill" },
+        { fx = "border", on = "castLockBorder", ok = function(r) return R(r, "look", "borderEnabled") ~= false end } },
+    ["Important cast"] = { section = "fill", { fx = "fill", on = "castImpFill" }, { fx = "glow", on = "castImpGlow" } },
+    ["Time Left"] = { section = "texstate", { fx = "look", on = "timeOn", ok = function(r) return NS.Schema.TexTimeLook(r) end },
+        { fx = "text", on = "timeTextOn", ok = function(r) return NS.Schema.TexTimeText(r) end } },
 }
 local function FxOf(r, sub, fx)
     for _, d in ipairs(BX.FX_OF[sub] or {}) do
@@ -618,7 +647,9 @@ function BX.Add(r, sub, secs)
         return
     end
     ShownOf(r)[sub] = true
-    for _, f in ipairs(BX.Def(sub).add or {}) do
+    local add = BX.Def(sub).add or {}
+    if type(add) == "function" then add = add(r) end
+    for _, f in ipairs(add) do
         local v = f[3]
         if v == nil then v = true end
         Store.SetOverride(r, f[1], f[2], v)
@@ -716,6 +747,11 @@ function BX.Cells(r, sub)
             end
         end
         for i = 1, 10 do out[i] = (best and best.color) or fill end
+        return out
+    end
+    -- its steps color the text alone
+    if sub == "Time Left" then
+        for i = 1, 10 do out[i] = fill end
         return out
     end
     if sub == "Stacks" then
@@ -1607,10 +1643,11 @@ function BX.Build(pg, ctx, vis, avail, secs, under, owner)
             if cardRm:IsShown() then
                 cardRm._fx = open
                 local rmw = (open == "text" and "Remove text color") or (open == "alpha" and "Remove opacity")
-                    or (open == "glow" and "Remove glow") or (open == "mark" and "Remove cost mark") or "Remove fill color"
+                    or (open == "glow" and "Remove glow") or (open == "mark" and "Remove cost mark")
+                    or (open == "border" and "Remove border color") or (open == "look" and "Remove look") or "Remove fill color"
                 cardRm:SetWords(Tr(rmw))
                 -- where both sides' words would meet, the strip's say what goes
-                if O and 13 + W11(cardWords:GetText()) + 8 + (cardRm:GetWidth() or 0) + 7 > rowW - 2 * CARD_X then
+                if 13 + W11(cardWords:GetText()) + 8 + (cardRm:GetWidth() or 0) + 7 > rowW - 2 * CARD_X then
                     cardRm:SetWords(Tr("Remove"))
                     -- the open tab names the effect when neither fits
                     cardWords:SetShown(13 + W11(cardWords:GetText()) + 8 + (cardRm:GetWidth() or 0) + 7 <= rowW - 2 * CARD_X)
@@ -1819,7 +1856,8 @@ end
 
 -- A colour step's swatch: a pick writes, a cancel puts back what was there.
 -- undo: what a cancel does where putting the first color back is not it.
-local function PickColor(get, set, undo)
+-- solid: no opacity to pick
+local function PickColor(get, set, undo, solid)
     AT.CloseDropdown()
     if not (ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow) then return end
     local c = get()
@@ -1828,13 +1866,13 @@ local function PickColor(get, set, undo)
     local function pick()
         if not ready then return end
         local r, g, b = ColorPickerFrame:GetColorRGB()
-        local v = { r, g, b, ColorPickerFrame:GetColorAlpha() or was[4] }
+        local v = { r, g, b, solid and 1 or ColorPickerFrame:GetColorAlpha() or was[4] }
         if last and last[1] == v[1] and last[2] == v[2] and last[3] == v[3] and last[4] == v[4] then return end
         last = v
         set(v)
     end
     ColorPickerFrame:SetupColorPickerAndShow({
-        r = c[1], g = c[2], b = c[3], hasOpacity = true, opacity = was[4],
+        r = c[1], g = c[2], b = c[3], hasOpacity = not solid, opacity = was[4],
         swatchFunc = pick, opacityFunc = pick,
         -- nothing picked, nothing to put back
         cancelFunc = function()
@@ -1855,6 +1893,8 @@ BX.PickColor = PickColor
 local function ValueField(cfg, i) return cfg.prefix .. (i + 1) .. "Value" end
 local function ColorField(cfg, i) return cfg.prefix .. (i + 1) .. "Color" end
 local function EndField(cfg, i) return cfg.prefix .. (i + 1) .. "End" end
+-- ... and its color on the text
+local function TextField(cfg, i) return cfg.prefix .. (i + 1) .. "Text" end
 
 -- Removing a step moves the later ones up, so the saved steps stay in a run.
 function BX.RemoveStep(r, cfg, i)
@@ -1867,9 +1907,14 @@ function BX.RemoveStep(r, cfg, i)
             Store.SetOverride(r, cfg.section, EndField(cfg, k), BX.HasEnd(r, cfg, k + 1)
                 and R(r, cfg.section, EndField(cfg, k + 1)) or nil)
         end
+        if cfg.txt then
+            Store.SetOverride(r, cfg.section, TextField(cfg, k), BX.HasOwn(r, cfg, TextField(cfg, k + 1))
+                and R(r, cfg.section, TextField(cfg, k + 1)) or nil)
+        end
     end
-    -- the step that comes back later starts without an end of its own
+    -- the step that comes back later starts without an end or a text color of its own
     if cfg.fin then Store.SetOverride(r, cfg.section, EndField(cfg, n), nil) end
+    if cfg.txt then Store.SetOverride(r, cfg.section, TextField(cfg, n), nil) end
     Store.SetOverride(r, cfg.section, cfg.count, n - 1)
     return true
 end
@@ -1881,14 +1926,16 @@ end
 BX.STEP_W = 169
 -- ... and its gradient end's box
 BX.END_W = 46
--- step i has an end of its own (else it keeps the bar's)
-function BX.HasEnd(r, cfg, i)
-    local f = EndField(cfg, i)
+-- a step's field f is set (else it follows another color)
+function BX.HasOwn(r, cfg, f)
     if r._adMulti then r = Store.Get(r._adIds[1]) or r end
     local own, lay, kind = Store.SavedTables(r, cfg.section)
     return ((own and own[f] ~= nil) or (lay and lay[f] ~= nil) or (kind and kind[f] ~= nil)) and true or false
 end
-function BX.StepsRows(pg, ctx, vis, cfg, copy)
+-- step i has an end of its own (else it keeps the bar's)
+function BX.HasEnd(r, cfg, i) return BX.HasOwn(r, cfg, EndField(cfg, i)) end
+-- onText: the card of the text color, whose swatches are the steps' colors on it
+function BX.StepsRows(pg, ctx, vis, cfg, copy, onText)
     local Schema = NS.Schema
     local Kit = Options.EffectsTab.Kit
     local function Relay() AT.LayoutPage(pg) end
@@ -1928,10 +1975,13 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
             local r = ctx()
             return r ~= nil and i <= Count(r, cfg)
         end
-        local vf, cf = ValueField(cfg, i), ColorField(cfg, i)
+        local vf, cf = ValueField(cfg, i), onText and TextField(cfg, i) or ColorField(cfg, i)
         local row = AT.AddRow(pg, 26, Vis)
         local lbl = AT.RowLabel(row, Tr(cfg.label))
-        if not copy then row._adMeta = { family = "bar", section = cfg.section, field = vf, def = defs[vf], baseVis = vis } end
+        if not copy then
+            row._adMeta = { family = "bar", section = cfg.section, field = vf, def = defs[vf], baseVis = vis,
+                reveal = cfg.reveal and function() cfg.reveal(ctx()) end or nil }
+        end
         local function Step(r) return (cfg.step and cfg.step(r)) or 1 end
         local function Max(r) return (cfg.top and cfg.top(r)) or defs[vf].max or 99 end
         local function Save(r, v)
@@ -2027,14 +2077,24 @@ function BX.StepsRows(pg, ctx, vis, cfg, copy)
             self:ClearFocus()
             Relay()
         end)
-        sw:SetScript("OnClick", function()
+        local function Unset(r)
+            Store.SetOverride(r, cfg.section, cf, nil)
+            Relay()
+        end
+        if onText then
+            sw:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            AT.Tooltip(sw, "Text color", "Right-click to use this step's fill color.")
+        end
+        sw:SetScript("OnClick", function(_, btn)
             local r = ctx()
             if not r then return end
+            if onText and btn == "RightButton" then return Unset(r) end
+            local follows = onText and not BX.HasOwn(r, cfg, cf)
             PickColor(function() return R(r, cfg.section, cf) end, function(v)
                 Wake(r)
                 Store.SetOverride(r, cfg.section, cf, v)
                 Relay()
-            end)
+            end, follows and function() Unset(r) end or nil, onText)
         end)
         x:SetScript("OnClick", function()
             local r = ctx()
@@ -2098,10 +2158,16 @@ BX.STEPS = {
             local n = NS.Bars and NS.Bars.MaxStacksFor and NS.Bars.MaxStacksFor(r)
             return tonumber(n) or 99
         end },
-    time = { section = "thresholds", on = "threshEnabled", prefix = "thresh", count = "threshCount", max = 3, label = "Time left under",
+    time = { section = "thresholds", on = "threshEnabled", prefix = "thresh", count = "threshCount", max = 3, txt = true, label = "Time left under",
         addWord = "+ Add step",
         unit = function(r) return On(r, "thresholds", "threshAsSeconds") and "s" or "%" end,
-        step = function(r) return r.barKind == "swing" and 0.1 or 1 end },
+        step = function(r)
+            return (r.barKind == "swing" or (r.barKind == "cast" and On(r, "thresholds", "threshAsSeconds"))) and 0.1 or 1
+        end },
+    -- a texture's time text: its own colors, nothing else to follow
+    texTime = { section = "texstate", on = "timeTextOn", prefix = "timeText", count = "timeTextCount", max = 4, label = "Time left under",
+        addWord = "+ Add step", unit = function() return "s" end,
+        reveal = function(r) if r then BX.PickFx(r, "Time Left", "text") end end },
     health = { section = "healththresholds", on = "hpthEnabled", prefix = "hpth", count = "hpthCount", max = 3, fin = true, label = "Threshold (%)",
         base = "Normal", addWord = "+ Add threshold" },
 }
@@ -2216,7 +2282,8 @@ local function CardOf(ctx, vis, sub)
     return Card, Reveal
 end
 
--- Time left's cards. Fill color: the steps. Text color: the same steps. Glow:
+-- Time left's cards. Fill color: the steps. Text color: the same steps, with
+-- colors of their own or the fill's. Glow:
 -- the time it starts under. The aura's length and how the times count stand in
 -- each. The card is the switch: no row for Color duration text too.
 -- SectionRows: the editor's row builder.
@@ -2231,10 +2298,24 @@ function BX.TimeRows(pg, ctx, vis, SectionRows)
     end
     SectionRows(pg, "bar", "thresholds", ctx, vis, { "threshRef" })
     BX.StepsRows(pg, ctx, Only("fill"), BX.STEPS.time)
-    BX.StepsRows(pg, ctx, Only("text"), BX.STEPS.time, true)
+    BX.StepsRows(pg, ctx, Only("text"), BX.STEPS.time, true, true)
     SectionRows(pg, "bar", "thresholds", ctx, Card("glow"), { "threshGlowAt" }, Reveal("glow"))
-    SectionRows(pg, "bar", "thresholds", ctx, vis, { "threshAsSeconds", "threshCdSeconds" })
+    SectionRows(pg, "bar", "thresholds", ctx, vis, { "threshAsSeconds", "threshCdSeconds", "threshBlend" })
     SectionRows(pg, "bar", "thresholds", ctx, Card("glow"), { "threshGlowType", "threshGlowColor" }, Reveal("glow"))
+end
+
+-- A texture's Time Left. Look: the picture's color and opacity under one time
+-- left. Text color: the time text's steps, in seconds.
+function BX.TexTimeRows(pg, ctx, vis, SectionRows)
+    local Card, Reveal = CardOf(ctx, vis, "Time Left")
+    SectionRows(pg, "bar", "texstate", ctx, Card("look"), { "timeUnit", "timePct", "timeSec", "timeLen", "timeColor" }, Reveal("look"))
+    local text = Card("text")
+    AT.RowDesc(pg, "Turn on Time left text on the Text tab to see these colors.", 20, function()
+        if not text() then return false end
+        local r = ctx()
+        return r ~= nil and not On(r, "pictext", "ptTimeShow")
+    end)
+    BX.StepsRows(pg, ctx, text, BX.STEPS.texTime)
 end
 
 -- Stacks' cards. Fill color and Text color: the same colours by count, so one
@@ -2246,6 +2327,15 @@ function BX.StackCards(pg, ctx, vis, SectionRows, steps)
     BX.StackRows(pg, ctx, colors, SectionRows, steps)
     SectionRows(pg, "bar", "stackcolors", ctx, colors, { "maxColorEnabled", "maxColor" })
     SectionRows(pg, "bar", "stackcolors", ctx, Card("glow"), { "scGlowFrom", "scGlowType", "scGlowColor" }, Reveal("glow"))
+end
+
+-- a cast bar's two triggers with more than one effect: a card per effect, the
+-- card the switch. rows = { [effect] = its rows }
+function BX.CastRows(pg, ctx, vis, SectionRows, sub, rows)
+    local Card, Reveal = CardOf(ctx, vis, sub)
+    for _, d in ipairs(BX.FX_OF[sub]) do
+        SectionRows(pg, "bar", "fill", ctx, Card(d.fx), rows[d.fx], Reveal(d.fx))
+    end
 end
 
 -- Remove trigger on While: its conditions, both lists' Any / All, the range

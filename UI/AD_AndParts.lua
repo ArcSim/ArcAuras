@@ -640,35 +640,27 @@ function AP.Add(r)
     return key
 end
 
--- The picker's groups with ticks: the states, the aura and the conditions
--- take them; what stands on a spell, an aura or a list of its own is one click.
--- nil: an icon whose parts cannot all be joined keeps its one click tiles.
-function AP.Groups(r, groups)
+-- The picker's groups (EF.Offers, by id) take ticks: the states and the aura,
+-- with the conditions beside them; what stands on a spell, an aura or a list
+-- of its own is one click. False: an icon whose parts cannot all be joined
+-- keeps one click everywhere.
+function AP.Ticks(r, by)
     local CT, OL, XT = NS.CombinedTriggers, NS.OwnLooks, NS.ExtTriggers
-    if not (One(r) and CT and OL and XT and CT.Takes(r) and XT.Takes(r)) then return nil end
-    local out, more = {}, { title = "MORE TRIGGERS", tiles = {} }
-    for _, g in ipairs(groups) do
-        if g.title:find("^WHEN") or g.title == "AURA ON THE ICON" then
-            for _, t in ipairs(g.tiles) do t.tick, t.added = true, nil end
-            g.side = nil
-            out[#out + 1] = g
-        else
-            for _, t in ipairs(g.tiles) do
-                -- the usual conditions stand over it as ticks
-                if t.key == "xt:while" then
-                    t.name = Tr("Another condition")
-                    if not t.blocked then t.line = Tr("One from the full list") end
-                end
-                more.tiles[#more.tiles + 1] = t
-            end
+    if not (One(r) and CT and OL and XT and CT.Takes(r) and XT.Takes(r)) then return false end
+    for _, id in ipairs({ "states", "aura" }) do
+        for _, t in ipairs(by[id] and by[id].tiles or EMPTY) do t.tick, t.added = true, nil end
+    end
+    for _, t in ipairs(by["while"] and by["while"].tiles or EMPTY) do
+        -- the usual conditions stand beside it as ticks
+        if t.key == "xt:while" then
+            t.name = Tr("Another condition")
+            if not t.blocked then t.line = Tr("One from the full list") end
         end
     end
-    out[#out + 1] = { title = "WHILE", conds = OL.CONDITIONS }
-    if more.tiles[1] then out[#out + 1] = more end
-    return out
+    return true
 end
 
--- a tick box drawn on a tile: the tile takes the click
+-- a tick box drawn on a row: the row takes the click
 function AP.Box(parent, size)
     local b = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     b:SetSize(size, size)
@@ -689,11 +681,11 @@ function AP.Box(parent, size)
     return b
 end
 
-local COND_H, COND_STEP = 22, 25
+AP.COND_H, AP.COND_STEP = 19, 20
 AP.conds = {}
 local function PaintCond(b, hot)
     local on = b._on
-    local bg, e = on and COL.sel or (hot and COL.btn or COL.well), (on or hot) and COL.arc or COL.line
+    local bg, e = on and COL.sel or COL.btn, (on or hot) and COL.arc or COL.line2
     b:SetBackdropColor(bg[1], bg[2], bg[3], 1)
     b:SetBackdropBorderColor(e[1], e[2], e[3], 1)
     local ink = (b._dim and not hot) and COL.faint or COL.ink
@@ -703,11 +695,10 @@ local function CondBox(i, picker, Rec, Relay)
     local b = AP.conds[i]
     if b then return b end
     b = CreateFrame("Button", nil, picker, "BackdropTemplate")
-    AT.Skin(b, COL.well, COL.line)
+    AT.Skin(b, COL.btn, COL.line2)
     b.fs = EF().Kit.Font(b, 11, COL.ink)
-    b.fs:SetPoint("LEFT", 7, 0)
+    b.fs:SetWordWrap(true)
     b.box = AP.Box(b, 14)
-    b.box:SetPoint("TOPRIGHT", -5, -4)
     b:SetScript("OnEnter", function(self) PaintCond(self, true) end)
     b:SetScript("OnLeave", function(self) PaintCond(self, false) end)
     b:SetScript("OnClick", function(self)
@@ -721,29 +712,31 @@ local function CondBox(i, picker, Rec, Relay)
     return b
 end
 
--- The conditions as small boxes from (x, y) in the picker, w wide: as many to a
--- row as their words leave room for; returns their bottom.
+-- The conditions down one column from (x, y) in the picker, w wide, words that
+-- do not fit on a line wrapping; returns their bottom.
 function AP.LayConds(r, picker, list, x, y, w, Rec, Relay)
-    local CT, wide = NS.CombinedTriggers, 0
-    for _, c in ipairs(list) do wide = math.max(wide, W11(CT.CondWord(c.key))) end
-    local need = 7 + wide + 4 + 14 + 5
-    local cols = w >= 684 and 6 or 3
-    while cols > 1 and math.floor((w - 3 * (cols - 1)) / cols) < need do cols = cols - 1 end
-    local bw = math.floor((w - 3 * (cols - 1)) / cols)
-    AP.condCols = cols
+    local CT, room = NS.CombinedTriggers, w - 7 - 4 - 14 - 5
     for i, c in ipairs(list) do
-        local b = CondBox(i, picker, Rec, Relay)
+        local b, words = CondBox(i, picker, Rec, Relay), CT.CondWord(c.key)
+        local nl = EF().WrapLines(words, room, W11)
+        local h = AP.COND_H + (nl - 1) * 13
         b._key, b._on, b._dim = c.key, AP.Ticked(r, c.key), AP.Clashes(r, c.key)
-        b.fs:SetText(CT.CondWord(c.key))
+        b.fs:SetText(words)
+        b.fs:SetWidth(room)
+        b.fs:ClearAllPoints()
+        b.fs:SetPoint("TOPLEFT", 7, -math.floor((h - nl * 13) / 2))
         b.box:SetOn(b._on)
-        b:SetSize(bw, COND_H)
+        b.box:ClearAllPoints()
+        b.box:SetPoint("TOPRIGHT", -5, -math.floor((h - 14) / 2 + 0.5))
+        b:SetSize(w, h)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", picker, "TOPLEFT", x + ((i - 1) % cols) * (bw + 3), y - math.floor((i - 1) / cols) * COND_STEP)
+        b:SetPoint("TOPLEFT", picker, "TOPLEFT", x, y)
         PaintCond(b, false)
         b:Show()
+        y = y - h - (AP.COND_STEP - AP.COND_H)
     end
     for i = #list + 1, #AP.conds do AP.conds[i]:Hide() end
-    return y - (math.ceil(#list / cols) - 1) * COND_STEP - COND_H
+    return y + (AP.COND_STEP - AP.COND_H)
 end
 function AP.HideConds()
     for _, b in ipairs(AP.conds) do b:Hide() end

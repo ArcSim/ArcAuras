@@ -138,7 +138,7 @@ function Store.Init()
     ArcAurasDB = ArcAurasDB or {}
     DB = ArcAurasDB
     -- An Arc UI Forever setup moves in whole, before the defaults below fill gaps.
-    if NS.Migrate then NS.Migrate.FromArcUI(DB) end
+    local moved = NS.Migrate and NS.Migrate.FromArcUI(DB)
     DB.nextId = DB.nextId or 0
     DB.records = DB.records or {}
     DB.newDefaults = DB.newDefaults or {}
@@ -164,24 +164,13 @@ function Store.Init()
         Store.FreeImportedFonts()
         DB.importFontsFreed = true
     end
-    -- Time left colours did not draw on aura stack bars before: once per saved
-    -- table, a stack bar that already reads them on keeps its look.
-    if not DB.stackTimeKept then
-        Store.KeepStackTimeOff()
-        DB.stackTimeKept = true
-    end
-    -- A stack bar drew straight whatever its Shape said before stack bars
-    -- could be rings: once per saved table, one that says ring stays straight.
-    if not DB.stackShapeKept then
-        Store.KeepStackStraight()
-        DB.stackShapeKept = true
-    end
-    -- A ring drew no tick marks, an aura's time ring no Time left colours, and
-    -- a totem bar was straight whatever it said: once per saved table, each
-    -- keeps its look.
-    if not DB.ringLookKept then
-        Store.KeepRingLook()
-        DB.ringLookKept = true
+    -- a bar keeps the look it had before its settings started to draw: once per
+    -- saved table for each step, and on a setup that just moved in
+    for _, step in ipairs(Store.LOOK_STEPS) do
+        if moved or not DB[step.key] then
+            Store.KeepLooks(step)
+            DB[step.key] = true
+        end
     end
     -- Moving a Bar Group to another layout used to leave its bars behind, and
     -- the cleanup below then drops them from its list: once per saved table,
@@ -212,61 +201,125 @@ function Store.AdoptSmartGear()
     end
 end
 
--- Every aura stack bar whose Time left colours read on (its own, a saved
--- default) gets them off as its own value. Returns how many.
-function Store.KeepStackTimeOff()
-    local n = 0
-    for _, r in pairs(DB.records or {}) do
-        if r.type == "bar" and r.barKind == "aura" and r.barMode == "stack"
-            and Store.Resolve(r, "thresholds", "threshEnabled") == true then
-            r.o = type(r.o) == "table" and r.o or {}
-            r.o.thresholds = type(r.o.thresholds) == "table" and r.o.thresholds or {}
-            r.o.thresholds.threshEnabled = false
-            n = n + 1
+-- Settings that drew nothing until a version learned to: a bar made before it
+-- that reads one on gets what it drew until then as its own value. run(rec,
+-- read, own): read(section, field) is what the bar reads, own(section, field,
+-- value) writes. In this order, once per saved table (the key) and on every
+-- string made before: by a version older than `v`, or with a `looks` (the
+-- payload's Store.LOOKS) under the step's. A new step takes the next `looks`.
+Store.LOOKS = 1
+Store.LOOK_STEPS = {
+    -- an aura's stack bar had no Time left colours
+    { key = "stackTimeKept", v = "3.3.6", run = function(r, read, own)
+        if r.barKind == "aura" and r.barMode == "stack" and read("thresholds", "threshEnabled") == true then
+            own("thresholds", "threshEnabled", false)
         end
-    end
-    return n
-end
-
--- Every stack bar whose Shape reads ring (its own, a saved default) gets the
--- straight bar as its own value. Returns how many.
-function Store.KeepStackStraight()
-    local n = 0
-    for _, r in pairs(DB.records or {}) do
-        if r.type == "bar" and r.barMode == "stack" and Schema.BarRing(r) then
-            r.o = type(r.o) == "table" and r.o or {}
-            r.o.fill = type(r.o.fill) == "table" and r.o.fill or {}
-            r.o.fill.shape = "bar"
-            n = n + 1
+    end },
+    -- a stack bar was straight whatever its Shape said
+    { key = "stackShapeKept", v = "3.5.8", run = function(r, read, own)
+        if r.barMode == "stack" and Schema.CanRing(r.barKind) and read("fill", "shape") == "ring" then
+            own("fill", "shape", "bar")
         end
-    end
-    return n
-end
+    end },
+    -- so was a charge or resource bar
+    { key = "pointShapeKept", looks = 1, run = function(r, read, own)
+        if (r.barKind == "resource" or (r.barKind == "cooldown" and r.barMode == "stack"))
+            and read("fill", "shape") == "ring" then
+            own("fill", "shape", "bar")
+        end
+    end },
+    -- a totem bar too; a time ring had no tick marks, an aura's no Time left colours
+    { key = "ringLookKept", v = "3.5.8", run = function(r, read, own)
+        if r.barMode == "stack" or not Schema.CanRing(r.barKind) or read("fill", "shape") ~= "ring" then return end
+        if r.barKind == "totembar" then
+            own("fill", "shape", "bar")
+            return
+        end
+        if read("ticks", "ticksShow") == true then own("ticks", "ticksShow", false) end
+        if r.barKind == "aura" and read("thresholds", "threshEnabled") == true then own("thresholds", "threshEnabled", false) end
+    end },
+    -- a castbar had no Time left colours and centred its tick marks
+    { key = "castLookKept", looks = 1, run = function(r, read, own)
+        if r.barKind ~= "cast" then return end
+        if read("thresholds", "threshEnabled") == true then own("thresholds", "threshEnabled", false) end
+        if (read("ticks", "tickThicknessAnchor") or "center") ~= "center" then own("ticks", "tickThicknessAnchor", "center") end
+    end },
+}
 
--- Every time ring that reads tick marks on, or on an aura Time left colours,
--- gets them off as its own value; a totem bar that reads ring, the straight
--- bar. Returns how many settings that took.
-function Store.KeepRingLook()
+-- One step on one bar. Returns how many settings that took.
+local function LookStep(step, r, read)
     local n = 0
-    local function Own(r, sec, field, v)
+    step.run(r, read, function(sec, field, v)
         r.o = type(r.o) == "table" and r.o or {}
         r.o[sec] = type(r.o[sec]) == "table" and r.o[sec] or {}
         r.o[sec][field] = v
         n = n + 1
+    end)
+    return n
+end
+
+-- What a bar outside the account reads: its own value, then its layout's
+-- (find(id) gives the layout), then base's (the saved defaults). Nothing here
+-- has passed Normalize, so every table is looked at first.
+local function RawReader(r, find, base)
+    local function At(t, sec, field)
+        t = type(t) == "table" and t[sec]
+        if type(t) == "table" then return t[field] end
     end
-    for _, r in pairs(DB.records or {}) do
-        if r.type == "bar" and r.barMode ~= "stack" and Schema.BarRing(r) then
-            if r.barKind == "totembar" then
-                Own(r, "fill", "shape", "bar")
-            else
-                if Store.Resolve(r, "ticks", "ticksShow") == true then Own(r, "ticks", "ticksShow", false) end
-                if r.barKind == "aura" and Store.Resolve(r, "thresholds", "threshEnabled") == true then
-                    Own(r, "thresholds", "threshEnabled", false)
-                end
+    return function(sec, field)
+        local v = At(r.o, sec, field)
+        if v ~= nil then return v end
+        local lay = r.layoutId ~= nil and find(r.layoutId)
+        local inh = type(lay) == "table" and lay.inh
+        v = At(type(inh) == "table" and inh.bar, sec, field)
+        if v ~= nil then return v end
+        return At(base, sec, field)
+    end
+end
+
+-- A step over the account's bars, and over the ones an update's undo would
+-- bring back (a step with a version came out before, its undos may be newer).
+-- Returns how many settings that took.
+function Store.KeepLooks(step)
+    local n = 0
+    for _, r in pairs(DB.records) do
+        if r.type == "bar" then
+            n = n + LookStep(step, r, function(sec, field) return Store.Resolve(r, sec, field) end)
+        end
+    end
+    for _, u in pairs(not step.v and type(DB.undo) == "table" and DB.undo or {}) do
+        local recs = type(u) == "table" and type(u.recs) == "table" and u.recs or {}
+        local function find(id) return recs[id] or DB.records[id] end
+        for _, r in pairs(recs) do
+            if type(r) == "table" and r.type == "bar" then
+                n = n + LookStep(step, r, RawReader(r, find, DB.newDefaults["bar:" .. tostring(r.barKind)]))
             end
         end
     end
     return n
+end
+
+-- A string's bars read as they drew where it was made, so an import, an update
+-- and a preview of it all show that.
+function Store.KeepStringLooks(payload)
+    local has = tonumber(payload.looks) or 0
+    local byId = {}
+    for _, r in ipairs(payload.records) do
+        if type(r) == "table" and r.id ~= nil then byId[r.id] = r end
+    end
+    for _, step in ipairs(Store.LOOK_STEPS) do
+        local old
+        if step.v then
+            old = has == 0 and Store.VersionBefore(payload.made, step.v)
+        else
+            old = has < step.looks
+        end
+        for _, r in ipairs(old and payload.records or {}) do
+            if type(r) == "table" and r.type == "bar" then
+                LookStep(step, r, RawReader(r, function(id) return byId[id] end))
+            end
+        end
+    end
 end
 
 -- A bar's effect triggers in its Effects order, top first (higher wins):
@@ -309,8 +362,10 @@ end
 -- caller has, spell and aura triggers ("xt<k>") in their own order (xtOrder),
 -- which holds whatever fxOrder says. One the saved order lacks starts in its
 -- place: can't be interrupted on top, a trigger beside its neighbours or right
--- under that, the stages right over the channel, the channel last.
-Store.CAST_FX = { lock = "Can't be interrupted", stages = "Empowered stages", channel = "Channeling" }
+-- under that, then your interrupt's cooldown, an important cast, the stages,
+-- the time left, and the channel last.
+Store.CAST_FX = { lock = "Can't be interrupted", kick = "Your interrupt is on cooldown", important = "Important cast",
+    stages = "Empowered stages", time = "Time left", channel = "Channeling" }
 function Store.CastFxSeq(rec, names)
     local F = Store.CAST_FX
     local have, seq, placed, xts = {}, {}, {}, {}
@@ -335,8 +390,15 @@ function Store.CastFxSeq(rec, names)
         table.insert(seq, i, n)
         placed[n] = true
     end
-    if have[F.channel] and not placed[F.channel] then Put(F.channel, #seq + 1) end
-    if have[F.stages] and not placed[F.stages] then Put(F.stages, At(F.channel) or #seq + 1) end
+    -- each right over the first one below it that is there
+    local under = { F.channel, F.time, F.stages, F.important, F.kick }
+    for i, n in ipairs(under) do
+        if have[n] and not placed[n] then
+            local at
+            for j = i - 1, 1, -1 do at = at or At(under[j]) end
+            Put(n, at or #seq + 1)
+        end
+    end
     if have[F.lock] and not placed[F.lock] then Put(F.lock, 1) end
     for i = #xts, 1, -1 do
         if not placed[xts[i]] then
@@ -1274,6 +1336,17 @@ local function VersionNums(v)
     return #t > 0 and t or nil
 end
 
+-- Whether a string's maker was older than version v; one that names none is.
+function Store.VersionBefore(made, v)
+    local a, b = VersionNums(made), VersionNums(v)
+    if not a then return true end
+    for i = 1, #b do
+        local x = a[i] or 0
+        if x ~= b[i] then return x < b[i] end
+    end
+    return false
+end
+
 -- The version that made a string, when it is newer than this one: what this
 -- version does not know yet is left out of an import.
 function Store.NewerMaker(made)
@@ -2165,6 +2238,32 @@ function Store.SavedTables(rec, section)
     return rec.o and rec.o[section], li and li[section], nd and nd[section]
 end
 
+-- Which of a trigger's slots have `part` saved anywhere (pre .. part, pre .. 2 ..
+-- part, ...), lowest first. Every other slot sits at its default, so a redraw asks
+-- only these. The list is shared when empty: read it, never write to it.
+local slotKeys, NO_SLOTS = {}, {}
+function Store.SlotsSaved(rec, section, pre, part, slots)
+    local own, lay, kind = Store.SavedTables(rec, section)
+    if not (own or lay or kind) then return NO_SLOTS end
+    local byPart = slotKeys[pre]
+    if not byPart then byPart = {} slotKeys[pre] = byPart end
+    local keys = byPart[part]
+    if not keys then keys = {} byPart[part] = keys end
+    local out
+    for n = 1, slots or 1 do
+        local k = keys[n]
+        if not k then
+            k = pre .. (n > 1 and n or "") .. part
+            keys[n] = k
+        end
+        if (own and own[k] ~= nil) or (lay and lay[k] ~= nil) or (kind and kind[k] ~= nil) then
+            out = out or {}
+            out[#out + 1] = n
+        end
+    end
+    return out or NO_SLOTS
+end
+
 function Store.SetOverride(rec, section, field, value)
     -- the layout editor's rows write through a proxy (Store.LayoutProxy):
     -- the value lands in the layout, for everything inside it
@@ -2270,9 +2369,10 @@ function Store.SetBarStanding(rec, stand)
 end
 
 -- A bar becomes a ring or a straight bar again (fill.shape). A ring starts
--- square at RING_SIZE with its time in the middle, on a stack bar its count
--- with the time below; back to a bar, a square size and the time's place
--- return to the bar's defaults. written: the editor has stored the shape already.
+-- square at RING_SIZE with its time in the middle, on a stack or charge bar its
+-- count with the time below, on a resource bar its first text; back to a bar, a
+-- square size and the time's place return to the bar's defaults. written: the
+-- editor has stored the shape already.
 Store.RING_SIZE = 100
 function Store.SetBarShape(rec, shape, written)
     -- several bars at once: each its own size and text
@@ -2280,7 +2380,7 @@ function Store.SetBarShape(rec, shape, written)
         for _, id in ipairs(rec._adIds or {}) do Store.SetBarShape(DB.records[id], shape, written) end
         return
     end
-    if not rec or rec.type ~= "bar" or not Schema.CanRing(rec.barKind, rec.barMode) then return end
+    if not rec or rec.type ~= "bar" or not Schema.CanRing(rec.barKind) then return end
     local ring, stack = shape == "ring", rec.barMode == "stack"
     if not written then Store.SetOverride(rec, "fill", "shape", ring and "ring" or "bar") end
     local w = Store.Resolve(rec, "size", "width")
@@ -2290,11 +2390,20 @@ function Store.SetBarShape(rec, shape, written)
             Store.SetOverride(rec, "size", "width", Store.RING_SIZE)
             Store.SetOverride(rec, "size", "height", Store.RING_SIZE)
         end
-        if stack then
+        if rec.barKind == "resource" then
+            if Store.Resolve(rec, "text", "resAnchor") ~= "CENTER" then
+                Store.SetOverride(rec, "text", "resAnchor", "CENTER")
+            end
+        elseif stack then
             Store.SetOverride(rec, "text", "stkAnchor", "CENTER")
-            -- in the middle or on the ring itself: under it, out of the way
+            -- in the middle or on the ring itself: under it, out of the way;
+            -- on the charge that refills it has a place of its own
             local at = Store.Resolve(rec, "text", "durAnchor")
-            if at == "CENTER" or at == "RIGHT" then Store.SetOverride(rec, "text", "durAnchor", "OUTERBOTTOM") end
+            if rec.barKind == "cooldown" and Store.Resolve(rec, "text", "durOnCharge") == true then
+                if at == "RIGHT" then Store.SetOverride(rec, "text", "durAnchor", "CENTER") end
+            elseif at == "CENTER" or at == "RIGHT" then
+                Store.SetOverride(rec, "text", "durAnchor", "OUTERBOTTOM")
+            end
             -- a row of cells becomes the ring's segments
             local s = Store.Resolve(rec, "stacklook", "style")
             if s == "pips" or s == "icons" then Store.SetOverride(rec, "stacklook", "style", "segmented") end
@@ -2306,7 +2415,7 @@ function Store.SetBarShape(rec, shape, written)
         end
     else
         if w == h then Store.ResetSection(rec, "size", { "width", "height" }) end
-        if Store.Resolve(rec, "text", "durAnchor") == (stack and "OUTERBOTTOM" or "CENTER") then
+        if rec.barKind ~= "resource" and Store.Resolve(rec, "text", "durAnchor") == (stack and "OUTERBOTTOM" or "CENTER") then
             Store.ResetSection(rec, "text", { "durAnchor" })
         end
     end
@@ -8324,14 +8433,15 @@ function Store.Export(ids, keep)
         DropPersonal(rec)
     end
     -- at: when it was made, so a later string can tell newer from older;
-    -- made / need: the version that made it and the format it needs;
+    -- made / need: the version that made it and the format it needs; looks:
+    -- the settings that draw where it was made (Store.LOOK_STEPS);
     -- game: the game it was made on; info: the maker's pack name, version,
     -- notes and link; disp: the maker's screen and scale (older versions skip both)
     local exIds = {}
     for i, rec in ipairs(recs) do exIds[i] = rec.id end
     local infoLay = Store.PackInfoLayout(exIds)
     local payload = { v = 1, kind = "adlayout", records = recs, at = time and time() or 0,
-        made = Store.AddonVersion(), need = Store.FORMAT, game = Store.Game(), disp = Store.DisplayInfo(),
+        made = Store.AddonVersion(), need = Store.FORMAT, looks = Store.LOOKS, game = Store.Game(), disp = Store.DisplayInfo(),
         info = infoLay and Store.CleanPackInfo(Store.PackInfo(infoLay.id)) or nil,
         skins = NS.BarSkins and NS.BarSkins.ForExport(recs) or nil }
     local out = {}
@@ -8390,6 +8500,7 @@ local function DecodeString(text)
         return nil, ("this string was made with Arc Auras %s and needs a newer version: update Arc Auras to import it")
             :format(tostring(payload.made or "(newer)"))
     end
+    Store.KeepStringLooks(payload)
     return payload
 end
 
